@@ -1411,6 +1411,8 @@ async function ensureGoalsSchema(connStr) {
     neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS annual_books_goal INTEGER DEFAULT 24").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_minutes_goal INTEGER DEFAULT 30").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS goals_config TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_hash TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_expires_at TIMESTAMPTZ").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS target_finish_date TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_duration_minutes INTEGER").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_current_minutes INTEGER DEFAULT 0").catch(() => {})
@@ -1520,6 +1522,109 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         return { status: 401, data: { ok: false, error: "Email ou mot de passe incorrect." } };
       }
       const u = rows[0];
+      const isAdmin = u.is_admin === true || u.is_admin === "t" || u.is_admin === "true" || Number(u.id) === 1;
+      const token = createAuthToken({ ...u, is_admin: isAdmin }, connStr);
+      return {
+        status: 200,
+        data: {
+          ok: true,
+          token,
+          user: { uid: Number(u.id), email: u.email, name: u.display_name || u.email, admin: isAdmin }
+        }
+      };
+    }
+
+    // 3b. Mot de passe oublié — Étape 1 : Demande de code à 6 chiffres par email (Resend)
+    if (action === "auth_forgot_request") {
+      await ensureGoalsSchema(connStr);
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!email || !email.includes("@")) {
+        return { status: 400, data: { ok: false, error: "Veuillez saisir une adresse email valide." } };
+      }
+      const resendKey = (env && env.RESEND_API_KEY) || process.env.RESEND_API_KEY || "";
+      if (!resendKey) {
+        return {
+          status: 503,
+          data: {
+            ok: false,
+            error: "L'envoi d'email automatique n'est pas encore activé sur cette instance. Demandez une réinitialisation à l'administrateur."
+          }
+        };
+      }
+      const rows = await neonQuery(connStr, "SELECT id, email, display_name FROM users WHERE LOWER(email) = $1 LIMIT 1", [email]);
+      if (rows.length > 0) {
+        const u = rows[0];
+        const code = String(crypto.randomInt(100000, 1000000));
+        const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        await neonQuery(
+          connStr,
+          "UPDATE users SET reset_code_hash = $1, reset_code_expires_at = $2 WHERE id = $3",
+          [codeHash, expiresAt, Number(u.id)]
+        );
+        const fromAddr = ((env && env.RESEND_FROM) || process.env.RESEND_FROM || "").trim() || "StaTome <onboarding@resend.dev>";
+        const emailResp = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${resendKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            from: fromAddr,
+            to: [u.email],
+            subject: "StaTome — Votre code de réinitialisation",
+            html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:14px;">
+              <h2 style="margin:0 0 12px;color:#818cf8;">📖 StaTome</h2>
+              <p>Bonjour ${u.display_name || ""},</p>
+              <p>Voici votre code à 6 chiffres pour réinitialiser votre mot de passe (valable <b>15 minutes</b>) :</p>
+              <div style="font-size:32px;font-weight:800;letter-spacing:8px;text-align:center;padding:16px;margin:18px 0;background:#1e293b;border-radius:10px;color:#38bdf8;">${code}</div>
+              <p style="font-size:12px;color:#94a3b8;">Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.</p>
+            </div>`
+          })
+        });
+        if (!emailResp.ok) {
+          const errTxt = await emailResp.text().catch(() => "");
+          console.error("Resend error:", emailResp.status, errTxt);
+          return { status: 502, data: { ok: false, error: "Impossible d'envoyer l'email pour le moment. Réessayez ou contactez l'administrateur." } };
+        }
+      }
+      return {
+        status: 200,
+        data: {
+          ok: true,
+          message: "Si un compte existe avec cet email, un code à 6 chiffres vient d'être envoyé (valable 15 min)."
+        }
+      };
+    }
+
+    // 3c. Mot de passe oublié — Étape 2 : Vérification du code et nouveau mot de passe
+    if (action === "auth_forgot_confirm") {
+      await ensureGoalsSchema(connStr);
+      const email = String(body.email || "").trim().toLowerCase();
+      const code = String(body.code || "").replace(/\D/g, "");
+      const newPassword = String(body.new_password || "");
+      if (!email || code.length !== 6) {
+        return { status: 400, data: { ok: false, error: "Veuillez saisir votre email et le code à 6 chiffres reçu." } };
+      }
+      if (newPassword.length < 4) {
+        return { status: 400, data: { ok: false, error: "Le nouveau mot de passe doit contenir au moins 4 caractères." } };
+      }
+      const rows = await neonQuery(connStr, "SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1", [email]);
+      if (!rows.length || !rows[0].reset_code_hash || !rows[0].reset_code_expires_at) {
+        return { status: 400, data: { ok: false, error: "Code invalide ou expiré. Demandez un nouveau code." } };
+      }
+      const u = rows[0];
+      const expMs = new Date(u.reset_code_expires_at).getTime();
+      const providedHash = crypto.createHash("sha256").update(code).digest("hex");
+      if (isNaN(expMs) || Date.now() > expMs || providedHash !== u.reset_code_hash) {
+        return { status: 400, data: { ok: false, error: "Code invalide ou expiré. Demandez un nouveau code." } };
+      }
+      const pwHash = hashPassword(newPassword);
+      await neonQuery(
+        connStr,
+        "UPDATE users SET password_hash = $1, reset_code_hash = NULL, reset_code_expires_at = NULL WHERE id = $2",
+        [pwHash, Number(u.id)]
+      );
       const isAdmin = u.is_admin === true || u.is_admin === "t" || u.is_admin === "true" || Number(u.id) === 1;
       const token = createAuthToken({ ...u, is_admin: isAdmin }, connStr);
       return {
@@ -1668,6 +1773,21 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         neonQuery(connStr, "DELETE FROM books WHERE user_id = $1", [targetId]),
         neonQuery(connStr, "DELETE FROM users WHERE id = $1", [targetId])
       ]);
+      return { status: 200, data: { ok: true } };
+    }
+
+    if (action === "auth_change_password") {
+      const currentPass = String(body.current_password || "");
+      const newPass = String(body.new_password || "");
+      if (!currentPass || newPass.length < 4) {
+        return { status: 400, data: { ok: false, error: "Saisissez votre mot de passe actuel et un nouveau mot de passe (4 caractères min)." } };
+      }
+      const rows = await neonQuery(connStr, "SELECT password_hash FROM users WHERE id = $1 LIMIT 1", [userId]);
+      if (!rows.length || !verifyPassword(currentPass, rows[0].password_hash)) {
+        return { status: 401, data: { ok: false, error: "Le mot de passe actuel est incorrect." } };
+      }
+      const pwHash = hashPassword(newPass);
+      await neonQuery(connStr, "UPDATE users SET password_hash = $1 WHERE id = $2", [pwHash, userId]);
       return { status: 200, data: { ok: true } };
     }
 

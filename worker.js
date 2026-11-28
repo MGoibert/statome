@@ -3,7 +3,7 @@
  * Works out-of-the-box with `npx wrangler deploy` on Cloudflare Workers & Pages.
  */
 import apiModule from "./api/index.js";
-import { BUILD_DATABASE_URL, BUILD_GOOGLE_BOOKS_API_KEY } from "./build-env.js";
+import { BUILD_DATABASE_URL, BUILD_GOOGLE_BOOKS_API_KEY, BUILD_RESEND_API_KEY, BUILD_RESEND_FROM } from "./build-env.js";
 
 const CORS_HEADERS = {
   "Content-Type": "application/json",
@@ -77,7 +77,9 @@ export default {
       const mergedEnv = {
         ...(env || {}),
         DATABASE_URL: (env && env.DATABASE_URL) || BUILD_DATABASE_URL || "",
-        GOOGLE_BOOKS_API_KEY: (env && env.GOOGLE_BOOKS_API_KEY) || BUILD_GOOGLE_BOOKS_API_KEY || ""
+        GOOGLE_BOOKS_API_KEY: (env && env.GOOGLE_BOOKS_API_KEY) || BUILD_GOOGLE_BOOKS_API_KEY || "",
+        RESEND_API_KEY: (env && env.RESEND_API_KEY) || BUILD_RESEND_API_KEY || "",
+        RESEND_FROM: (env && env.RESEND_FROM) || BUILD_RESEND_FROM || ""
       };
 
       const handler = apiModule.handleApiRequest || apiModule;

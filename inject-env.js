@@ -9,10 +9,12 @@ const dbUrl = isPreviewBranch
   ? (process.env.PREVIEW_DATABASE_URL || process.env.DATABASE_URL || "")
   : (process.env.DATABASE_URL || "");
 const googleBooksApiKey = process.env.GOOGLE_BOOKS_API_KEY || "";
+const resendApiKey = process.env.RESEND_API_KEY || "";
+const resendFrom = process.env.RESEND_FROM || "";
 
 fs.writeFileSync(
   "build-env.js",
-  `export const BUILD_DATABASE_URL = ${JSON.stringify(dbUrl)};\nexport const BUILD_GOOGLE_BOOKS_API_KEY = ${JSON.stringify(googleBooksApiKey)};\n`,
+  `export const BUILD_DATABASE_URL = ${JSON.stringify(dbUrl)};\nexport const BUILD_GOOGLE_BOOKS_API_KEY = ${JSON.stringify(googleBooksApiKey)};\nexport const BUILD_RESEND_API_KEY = ${JSON.stringify(resendApiKey)};\nexport const BUILD_RESEND_FROM = ${JSON.stringify(resendFrom)};\n`,
   "utf8"
 );
 
@@ -22,9 +24,13 @@ if (dbUrl && fs.existsSync("wrangler.toml")) {
   if (!currentToml.includes("[vars]")) {
     let extra = `\n[vars]\nDATABASE_URL = ${JSON.stringify(dbUrl)}\n`;
     if (googleBooksApiKey) extra += `GOOGLE_BOOKS_API_KEY = ${JSON.stringify(googleBooksApiKey)}\n`;
+    if (resendApiKey) extra += `RESEND_API_KEY = ${JSON.stringify(resendApiKey)}\n`;
+    if (resendFrom) extra += `RESEND_FROM = ${JSON.stringify(resendFrom)}\n`;
     if (isPreviewBranch && !currentToml.includes("[previews.vars]")) {
       extra += `\n[previews.vars]\nDATABASE_URL = ${JSON.stringify(dbUrl)}\n`;
       if (googleBooksApiKey) extra += `GOOGLE_BOOKS_API_KEY = ${JSON.stringify(googleBooksApiKey)}\n`;
+      if (resendApiKey) extra += `RESEND_API_KEY = ${JSON.stringify(resendApiKey)}\n`;
+      if (resendFrom) extra += `RESEND_FROM = ${JSON.stringify(resendFrom)}\n`;
     }
     fs.appendFileSync("wrangler.toml", extra, "utf8");
   }

@@ -5337,6 +5337,37 @@ function renderAuthView(statusObj = null) {
         <button class="btn btn-primary" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitLogin()">
           🔓 Se connecter (Session permanente 1 an)
         </button>
+        <div style="text-align:center;margin-top:12px;">
+          <a href="#" onclick="event.preventDefault();window.setAuthScreenMode('forgot');" style="font-size:0.8rem;color:var(--primary-light);text-decoration:none;font-weight:600;">
+            🔑 Mot de passe oublié ?
+          </a>
+        </div>
+      ` : authScreenMode === "forgot" ? `
+        <div style="font-weight:700;font-size:0.95rem;margin-bottom:6px;color:var(--primary-light);">🔑 Réinitialiser mon mot de passe</div>
+        <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;line-height:1.4;">
+          Recevez un code à 6 chiffres par email (valable 15 min) pour choisir un nouveau mot de passe.
+        </div>
+        <label>Votre email</label>
+        <input type="email" id="forgot-email" value="${escapeHtml(window._forgotEmail || "")}" placeholder="votre@email.com" />
+        <button class="btn btn-primary" style="width:100%;margin-top:12px;padding:11px;" onclick="window.submitForgotRequest()">
+          📧 Envoyer le code par email
+        </button>
+        <div id="forgot-msg-box" style="margin-top:10px;font-size:0.8rem;"></div>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+          <div style="font-size:0.8rem;font-weight:700;margin-bottom:4px;">Déjà reçu votre code ?</div>
+          <label>Code à 6 chiffres</label>
+          <input type="text" inputmode="numeric" maxlength="6" id="forgot-code" placeholder="Ex: 482910" style="letter-spacing:4px;font-weight:700;" />
+          <label>Nouveau mot de passe</label>
+          <input type="password" id="forgot-new-pass" placeholder="4 caractères minimum" onkeydown="if(event.key==='Enter')window.submitForgotConfirm()" />
+          <button class="btn btn-success" style="width:100%;margin-top:12px;padding:12px;" onclick="window.submitForgotConfirm()">
+            ✅ Valider et me connecter
+          </button>
+        </div>
+        <div style="text-align:center;margin-top:12px;">
+          <a href="#" onclick="event.preventDefault();window.setAuthScreenMode('login');" style="font-size:0.8rem;color:var(--muted);text-decoration:none;">
+            ← Retour à la connexion
+          </a>
+        </div>
       ` : `
         <label>Code d'invitation Bêta *</label>
         <input id="reg-code" placeholder="Entrez votre code d'invitation" style="border-color:var(--primary-light);font-weight:700;" />
@@ -5393,6 +5424,68 @@ window.submitLogin = async function () {
   } catch (e) {
     setSyncStatus(false, "Verrouillé");
     alert(e.message);
+  }
+};
+
+window.submitForgotRequest = async function () {
+  const email = (document.getElementById("forgot-email")?.value || "").trim();
+  const box = document.getElementById("forgot-msg-box");
+  if (!email || !email.includes("@")) {
+    if (box) box.innerHTML = `<span style="color:#FCA5A5;">⚠️ Veuillez saisir une adresse email valide.</span>`;
+    return;
+  }
+  window._forgotEmail = email;
+  if (box) box.innerHTML = `<span style="color:var(--muted);">⏳ Envoi en cours...</span>`;
+  try {
+    const res = await apiCall("auth_forgot_request", { email });
+    if (box) box.innerHTML = `<span style="color:#34D399;">✅ ${escapeHtml(res.message || "Code envoyé !")}</span>`;
+  } catch (e) {
+    if (box) box.innerHTML = `<span style="color:#FCA5A5;">⚠️ ${escapeHtml(e.message)}</span>`;
+  }
+};
+
+window.submitForgotConfirm = async function () {
+  const email = (document.getElementById("forgot-email")?.value || window._forgotEmail || "").trim();
+  const code = (document.getElementById("forgot-code")?.value || "").trim();
+  const new_password = document.getElementById("forgot-new-pass")?.value || "";
+  if (!email || !code || new_password.length < 4) {
+    return alert("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (4 caractères min).");
+  }
+  setSyncStatus(true, "Réinitialisation...");
+  try {
+    const res = await apiCall("auth_forgot_confirm", { email, code, new_password });
+    localStorage.setItem(AUTH_TOKEN_KEY, res.token);
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
+    showAppShell(true);
+    await window.syncFromServer();
+  } catch (e) {
+    setSyncStatus(false, "Erreur");
+    alert(e.message);
+  }
+};
+
+window.submitChangeMyPassword = async function () {
+  const current_password = document.getElementById("chg-cur-pass")?.value || "";
+  const new_password = document.getElementById("chg-new-pass")?.value || "";
+  const confirm_password = document.getElementById("chg-conf-pass")?.value || "";
+  const msgEl = document.getElementById("chg-pass-msg");
+  if (!current_password || new_password.length < 4) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisissez votre mot de passe actuel et un nouveau (4 caractères min).</span>`;
+    return;
+  }
+  if (new_password !== confirm_password) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Les deux nouveaux mots de passe ne correspondent pas.</span>`;
+    return;
+  }
+  if (msgEl) msgEl.innerHTML = `<span style="color:var(--muted);">⏳ Mise à jour...</span>`;
+  try {
+    await apiCall("auth_change_password", { current_password, new_password });
+    document.getElementById("chg-cur-pass").value = "";
+    document.getElementById("chg-new-pass").value = "";
+    document.getElementById("chg-conf-pass").value = "";
+    if (msgEl) msgEl.innerHTML = `<span style="color:#34D399;">✅ Mot de passe modifié avec succès !</span>`;
+  } catch (e) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ ${escapeHtml(e.message)}</span>`;
   }
 };
 
@@ -5463,6 +5556,23 @@ window.openAccountModal = async function () {
         <button class="btn btn-primary" style="font-size:0.8rem;padding:9px;" onclick="window.openCsvImportModal()">📥 Importer CSV</button>
         <button class="btn" style="font-size:0.8rem;padding:9px;" onclick="window.exportLibraryCsv()">📤 Exporter CSV</button>
       </div>
+
+      <details style="margin-top:10px;background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
+        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">🔑 Changer mon mot de passe</summary>
+        <div style="margin-top:8px;">
+          <label style="margin-top:4px;">Mot de passe actuel</label>
+          <input type="password" id="chg-cur-pass" placeholder="••••••••" />
+          <label>Nouveau mot de passe</label>
+          <input type="password" id="chg-new-pass" placeholder="4 caractères minimum" />
+          <label>Confirmer le nouveau mot de passe</label>
+          <input type="password" id="chg-conf-pass" placeholder="••••••••" />
+          <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:9px;font-size:0.82rem;" onclick="window.submitChangeMyPassword()">
+            💾 Mettre à jour le mot de passe
+          </button>
+          <div id="chg-pass-msg" style="margin-top:7px;font-size:0.78rem;"></div>
+        </div>
+      </details>
+
       <button class="btn btn-danger" style="width:100%;margin-top:8px;font-size:0.8rem;padding:9px;" onclick="window.logoutUser()">🚪 Déconnexion</button>
       ${!isAdmin ? `
         <button class="btn btn-danger" style="width:100%;margin-top:8px;font-size:0.76rem;padding:8px;" onclick="window.deleteMyBetaAccount()">

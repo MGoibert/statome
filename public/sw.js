@@ -1,5 +1,5 @@
-const CACHE_NAME = "statome-pwa-v33";
-const STATIC_ASSETS = ["/", "/index.html", "/styles.css?v=33", "/app.js?v=33", "/export-cards.js?v=33", "/csv-import.js?v=33", "/zbar-wasm.js?v=33", "/zbar.wasm", "/html5-qrcode.min.js?v=33", "/manifest.json"];
+const CACHE_NAME = "statome-pwa-v34";
+const STATIC_ASSETS = ["/", "/index.html", "/styles.css?v=34", "/app.js?v=34", "/export-cards.js?v=34", "/csv-import.js?v=34", "/zbar-wasm.js?v=34", "/zbar.wasm", "/html5-qrcode.min.js?v=34", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
