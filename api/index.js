@@ -556,6 +556,37 @@ function parseKiosque378(raw) {
   return { code: digits, price };
 }
 
+function detectKnownMagazineFrequency(text = "") {
+  const t = String(text || "").toLowerCase();
+  if (!t) return "";
+  const rules = [
+    [/\bfluide\s+glacial\b/, "monthly"],
+    [/\bbifrost\b/, "quarterly"],
+    [/\bm[ée]tal\s+hurlant\b/, "quarterly"],
+    [/\bscience\s*(?:&|et)\s*vie\b/, "monthly"],
+    [/\bepsiloon\b/, "monthly"],
+    [/\bcanard\s*pc\b/, "monthly"],
+    [/\bcourrier\s+international\b/, "weekly"],
+    [/\bsociety\b/, "biweekly"],
+    [/\bles\s+inrockuptibles\b/, "monthly"],
+    [/\bmad\s+movies\b/, "monthly"],
+    [/\bcasus\s+belli\b/, "bimonthly"],
+    [/\bphilosophie\s+magazine\b/, "monthly"],
+    [/\bsciences\s+humaines\b/, "monthly"],
+    [/\blire\s+magazine\b/, "monthly"],
+    [/\bgeo\s+magazine\b/, "monthly"],
+    [/\bnational\s+geographic\b/, "monthly"],
+    [/\bcharlie\s+hebdo\b/, "weekly"],
+    [/\ble\s+canard\s+encha[îi]n[ée]\b/, "weekly"],
+    [/\bt[ée]l[ée]rama\b/, "weekly"],
+    [/\ble\s+point\b|\bl['’]express\b|\ble\s+nouvel\s+obs\b/, "weekly"]
+  ];
+  for (const [re, freq] of rules) {
+    if (re.test(t)) return freq;
+  }
+  return "";
+}
+
 function parseBnfPeriodicity(field326 = "", field110 = "", fallbackText = "") {
   const fromText = (txt) => {
     const t = String(txt || "").toLowerCase();
@@ -1074,7 +1105,7 @@ async function fetchBnfMagazineSuggestions(queryStr) {
       seen.add(key);
       const issn = getField("011", "a").replace(/\s+/g, "");
       const publisher = getField("214", "c") || getField("210", "c") || "";
-      const magFreq = parseBnfPeriodicity(getField("326", "a"), getField("110", "a"), rawTitle);
+      const magFreq = detectKnownMagazineFrequency(title) || parseBnfPeriodicity(getField("326", "a"), getField("110", "a"), rawTitle);
       const cover = arkId && body.toLowerCase().includes("couverture")
         ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1`
         : "";
@@ -1357,9 +1388,6 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
     result.detected_format = "Magazine / Revue";
-    if (bnfData.magazine_frequency || parseBnfPeriodicity("", "", magCheckText)) {
-      result.magazine_frequency = bnfData.magazine_frequency || parseBnfPeriodicity("", "", magCheckText);
-    }
     if (!result.genres || result.genres.length === 0 || (result.genres.length === 1 && result.genres[0] === "Littérature & Contemporain")) {
       result.genres = ["Presse & Magazines"];
     }
@@ -1390,6 +1418,18 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
       result.series_name = baseMagTitle;
       result.series_volume = null;
     }
+    let resolvedFreq =
+      detectKnownMagazineFrequency(baseMagTitle || magCheckText) ||
+      bnfData.magazine_frequency ||
+      parseBnfPeriodicity("", "", magCheckText);
+    if (!resolvedFreq && (baseMagTitle || result.title)) {
+      try {
+        const perHits = await fetchBnfMagazineSuggestions(baseMagTitle || result.title);
+        const withFreq = perHits.find((h) => h.magazine_frequency);
+        if (withFreq) resolvedFreq = withFreq.magazine_frequency;
+      } catch {}
+    }
+    if (resolvedFreq) result.magazine_frequency = resolvedFreq;
   }
 
   if (parsedLink.detectedFormat) {
