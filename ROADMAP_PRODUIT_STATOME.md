@@ -7,7 +7,7 @@
 ## 🎯 P1 — Indispensables avant le lancement payant (Adoption & Support)
 
 - [x] **Import CSV en 1 clic (Goodreads / StoryGraph / Babelio / générique)** *(livré — auto-détection encodage & séparateur, dédoublonnage, guide export intégré, enrichissement progressif couvertures/genres dans `👤 Mon Compte`)*
-- [x] **Mot de passe oublié & gestion du mot de passe** *(livré sur `staging` — changement dans `👤 Mon Compte` + réinitialisation par code 6 chiffres via Resend sur l'écran de connexion)*
+- [x] **Mot de passe oublié & gestion du mot de passe** *(livré — changement dans `👤 Mon Compte` + réinitialisation par code 6 chiffres via Resend sur l'écran de connexion)*
 
 ---
 
