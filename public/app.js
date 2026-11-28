@@ -2252,12 +2252,12 @@ function renderAddView() {
     .map(
       (r, idx) => `
       <div class="lib-card" onclick="window.applyEnrichedBook(${idx})">
-        ${r.cover_url ? `<img src="${escapeHtml(r.cover_url)}" style="width:48px;height:72px;object-fit:cover;border-radius:6px;" />` : `<div style="width:48px;height:72px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;">📖</div>`}
+        ${r.cover_url ? `<img src="${escapeHtml(r.cover_url)}" style="width:48px;height:72px;object-fit:cover;border-radius:6px;flex-shrink:0;" />` : `<div style="width:48px;height:72px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`}
         <div style="flex:1;min-width:0;">
-          <div style="font-weight:700;font-size:0.9rem;">${escapeHtml(r.title)}</div>
-          <div style="font-size:0.78rem;color:var(--muted);">${escapeHtml(r.author)} • ${r.page_count} p.</div>
+          <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.title)}</div>
+          <div style="font-size:0.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.author)} • ${r.page_count} p.</div>
         </div>
-        <span style="color:var(--primary-light);font-weight:700;font-size:0.8rem;">Choisir</span>
+        <span style="color:var(--primary-light);font-weight:700;font-size:0.8rem;flex-shrink:0;">Choisir</span>
       </div>
     `
     )
@@ -5102,12 +5102,12 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
       ${bookNotes.length > 0
         ? bookNotes.map((n) => `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.82rem;">
-              <div style="flex:1;">
+              <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
                 <b style="color:var(--primary-light);">${escapeHtml(n.note_type)}</b> ${n.page_number ? `(p. ${n.page_number})` : ""}<br/>
                 <span>${escapeHtml(n.content)}</span>
               </div>
-              <button class="btn" style="padding:4px 8px;font-size:0.75rem;" title="Exporter en Carte Citation" onclick="window.exportQuoteStory(${n.id})">📸</button>
-              <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;" onclick="window.deleteNoteFromDetail(${n.id}, ${book.id})">🗑️</button>
+              <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" title="Exporter en Carte Citation" onclick="window.exportQuoteStory(${n.id})">📸</button>
+              <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteNoteFromDetail(${n.id}, ${book.id})">🗑️</button>
             </div>
           `).join("")
         : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune note enregistrée.</div>`
@@ -5119,11 +5119,11 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
             const dStr = s.start_time ? new Date(s.start_time).toLocaleDateString("fr-FR") : "";
             const mTag = s.is_focused !== false ? "🎯 Focus" : "🛋️ Détente";
             return `
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:0.8rem;">
-                <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--border);font-size:0.8rem;">
+                <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
                   <b>${dStr}</b> (${mTag}) : +${s.pages_read} p. (p.${s.start_page}→${s.end_page}) • ${s.duration_minutes} min • ⚡ ${s.pages_per_hour} p/h
                 </div>
-                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;" onclick="window.deleteSessionFromDetail(${s.id}, ${book.id})">✕</button>
+                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteSessionFromDetail(${s.id}, ${book.id})">✕</button>
               </div>
             `;
           }).join("")
@@ -5134,11 +5134,11 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
 
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;">
-      <div>
-        <h3 style="margin:0;">${escapeHtml(book.title)}</h3>
-        <div style="font-size:0.83rem;color:var(--muted);">${escapeHtml(book.author)}</div>
+      <div style="flex:1;min-width:0;">
+        <h3 style="margin:0;overflow-wrap:anywhere;">${escapeHtml(book.title)}</h3>
+        <div style="font-size:0.83rem;color:var(--muted);overflow-wrap:anywhere;">${escapeHtml(book.author)}</div>
       </div>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;flex-shrink:0;" onclick="window.closeModal()">✕</button>
     </div>
 
     <div class="pills-row" style="margin:10px 0 8px;">

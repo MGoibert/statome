@@ -382,15 +382,22 @@
     let line = "";
     let lineCount = 0;
     let curY = y;
+    const drawTrimmed = (str, py) => {
+      let out = str;
+      while (out.length > 2 && ctx.measureText(out).width > maxWidth) {
+        out = out.slice(0, -2) + "…";
+      }
+      ctx.fillText(out, x, py);
+    };
     for (let i = 0; i < words.length; i++) {
       const testLine = line ? `${line} ${words[i]}` : words[i];
       if (ctx.measureText(testLine).width > maxWidth && line) {
         lineCount++;
         if (lineCount >= maxLines) {
-          ctx.fillText(line.slice(0, -1) + "…", x, curY);
+          drawTrimmed(line.slice(0, -1) + "…", curY);
           return curY + lineHeight;
         }
-        ctx.fillText(line, x, curY);
+        drawTrimmed(line, curY);
         line = words[i];
         curY += lineHeight;
       } else {
@@ -398,7 +405,7 @@
       }
     }
     if (line) {
-      ctx.fillText(line, x, curY);
+      drawTrimmed(line, curY);
       curY += lineHeight;
     }
     return curY;

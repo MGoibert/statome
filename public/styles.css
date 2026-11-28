@@ -19,6 +19,11 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+html, body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -62,6 +67,17 @@ body {
   padding: 4px 10px;
   border-radius: 99px;
   border: 1px solid var(--border);
+  max-width: 52vw;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sync-badge #sync-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sync-dot {
@@ -94,6 +110,9 @@ body {
   padding: 16px;
   margin-bottom: 14px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Chart Card — Title in HTML so it NEVER overlaps with Plotly legends */
@@ -158,18 +177,30 @@ body {
   font-weight: 700;
   line-height: 1.25;
   color: var(--text);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .book-author {
   font-size: 0.88rem;
   color: var(--muted);
   margin-top: 2px;
+  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .book-series {
   font-size: 0.78rem;
   color: var(--primary-light);
   margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .progress-row {
@@ -348,6 +379,8 @@ body {
 
 input:not([type="range"]):not([type="checkbox"]), select, textarea {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: rgba(15, 23, 42, 0.8);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: var(--text);
@@ -355,6 +388,12 @@ input:not([type="range"]):not([type="checkbox"]), select, textarea {
   border-radius: 10px;
   font-size: 0.92rem;
   font-family: inherit;
+}
+
+select {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 input[type="range"] {
@@ -373,14 +412,18 @@ label {
 
 .grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
 .grid-3 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.grid-2 > *, .grid-3 > *, .kpi-grid > * {
+  min-width: 0;
 }
 
 /* Filter Pills & Subtabs */
@@ -443,13 +486,13 @@ label {
 /* Library Grid */
 .lib-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
 @media (min-width: 560px) {
   .lib-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -463,6 +506,9 @@ label {
   align-items: center;
   cursor: pointer;
   transition: border-color 0.15s;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .lib-card:hover {
@@ -480,17 +526,17 @@ label {
 /* Stats KPIs */
 .kpi-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 14px;
 }
 
 @media (min-width: 640px) {
   .kpi-grid-4 {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .kpi-grid-3 {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -499,24 +545,29 @@ label {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 13px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .kpi-label {
   font-size: 0.75rem;
   color: var(--muted);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .kpi-value {
   font-size: 1.35rem;
   font-weight: 800;
   margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 
 .kpi-sub {
   font-size: 0.72rem;
   color: var(--muted);
   margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 
 /* Camera Scanner Box */
@@ -631,9 +682,17 @@ dialog {
   border-radius: 16px;
   padding: 18px;
   width: min(95vw, 600px);
+  max-width: 95vw;
   max-height: 90vh;
   overflow-y: auto;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+}
+
+dialog h3 {
+  overflow-wrap: anywhere;
+  line-height: 1.28;
 }
 
 dialog::backdrop {
