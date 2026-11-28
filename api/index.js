@@ -1326,6 +1326,33 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
     if (!result.genres || result.genres.length === 0 || (result.genres.length === 1 && result.genres[0] === "Littérature & Contemporain")) {
       result.genres = ["Presse & Magazines"];
     }
+    // Normaliser un numéro individuel (ex: "Bifrost n° 112" ou "Fluide Glacial HS 14") vers la fiche-revue unique + pré-remplir le numéro détecté
+    const rawMagT = String(result.title || cleanInput || "").trim();
+    const issueProbe = `${rawMagT} ${cleanInput || ""}`;
+    const hsM = issueProbe.match(/\b(?:hors[- ]?s[ée]rie|hs)\s*(?:n[°o.]?\s*)?(\d+)\b/i);
+    const numM =
+      rawMagT.match(/(?:\bn[°o.]|\bnum[ée]ro|\bvol\.?|\btome|#)\s*(\d+)\b/i) ||
+      rawMagT.match(/\s+(\d{1,4})(?:\s*[-:,].*)?$/) ||
+      String(cleanInput || "").match(/(?:\bn[°o.]|\bnum[ée]ro|\bvol\.?|\btome|#)\s*(\d+)\b/i) ||
+      String(cleanInput || "").match(/\s+(\d{1,4})(?:\s*[-:,].*)?$/);
+    if (hsM) {
+      result.detected_issue_number = `HS ${hsM[1]}`;
+    } else if (numM) {
+      result.detected_issue_number = numM[1];
+    } else if (result.series_volume) {
+      result.detected_issue_number = String(result.series_volume);
+    }
+    const baseMagTitle = rawMagT
+      .replace(/\s*[-:,–—]?\s*\b(?:hors[- ]?s[ée]rie|hs)\s*(?:n[°o.]?\s*)?\d+.*$/i, "")
+      .replace(/\s*[-:,–—]?\s*(?:\bn[°o.]|\bnum[ée]ro|\bvol\.?|\btome|#)\s*\d+.*$/i, "")
+      .replace(/\s+\d{1,4}(?:\s*[-:,–—].*)?$/, "")
+      .replace(/\s*[-:,–—]\s*$/, "")
+      .trim();
+    if (baseMagTitle.length >= 3) {
+      result.title = baseMagTitle;
+      result.series_name = baseMagTitle;
+      result.series_volume = null;
+    }
   }
 
   if (parsedLink.detectedFormat) {

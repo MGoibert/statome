@@ -2716,6 +2716,7 @@ function populateDraftFromMeta(meta) {
     page_count: meta.page_count || 320,
     price: meta.price !== null && meta.price !== undefined ? meta.price : "",
     format: resolvedFormat,
+    magazine_issues_raw: meta.detected_issue_number ? String(meta.detected_issue_number) : state.addDraft.magazine_issues_raw,
     genres: Array.isArray(meta.genres) ? meta.genres.join(", ") : (meta.genres || "Fantasy"),
     tags: Array.isArray(meta.tags) ? meta.tags.join(", ") : (meta.tags || ""),
     fantasy_subgenres: Array.isArray(meta.fantasy_subgenres) ? meta.fantasy_subgenres : [],
@@ -2738,6 +2739,9 @@ function forceSyncDraftToDom() {
   setVal("add-chaps", d.chapter_count);
   setVal("add-price", d.price);
   setVal("add-format", d.format);
+  setVal("add-mag-issues-raw", d.magazine_issues_raw);
+  const magRow = document.getElementById("add-mag-issues-row");
+  if (magRow) magRow.style.display = d.format === "Magazine / Revue" ? "block" : "none";
   setVal("add-publisher", d.publisher);
   setVal("add-country", d.author_country);
   setVal("add-isbn", d.isbn);
@@ -3583,6 +3587,28 @@ window.pickAutocompleteSuggestion = async function (idx) {
   try {
     const data = await apiCall("enrich_book", { q: enrichQ });
     if (data && data.best) {
+      if (data.best.format === "Magazine / Revue" && data.best.title) {
+        const normT = data.best.title.toLowerCase().trim();
+        const existingMag = state.books.find(
+          (b) => b.format === "Magazine / Revue" && (b.title || "").toLowerCase().trim() === normT
+        );
+        if (existingMag) {
+          setSyncStatus(false, "Synchronisé");
+          window.openBookDetailModal(existingMag.id, "issues");
+          if (data.best.detected_issue_number) {
+            const numInp = document.getElementById("mag-add-num");
+            const hsChk = document.getElementById("mag-add-hs");
+            const rawN = String(data.best.detected_issue_number);
+            if (/^hs\b/i.test(rawN)) {
+              if (hsChk) hsChk.checked = true;
+              if (numInp) numInp.value = rawN.replace(/^hs\s*/i, "").trim();
+            } else if (numInp) {
+              numInp.value = rawN;
+            }
+          }
+          return;
+        }
+      }
       populateDraftFromMeta(data.best);
       if (!state.addDraft.cover_url && item.cover_url) state.addDraft.cover_url = item.cover_url;
     }
