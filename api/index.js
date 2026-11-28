@@ -576,6 +576,14 @@ async function fetchFromBnf(isbnOrQuery) {
 
     const recMatch = xml.match(/<mxc:record[^>]*id="([^"]+)"/i);
     const arkId = recMatch ? recMatch[1] : "";
+    const leaderMatch = xml.match(/<mxc:leader>([\s\S]*?)<\/mxc:leader>/i);
+    const leaderStr = leaderMatch ? leaderMatch[1] : "";
+    const hasIssnField = getFieldBlocks("011").length > 0;
+    const isBnfSerial = Boolean(issn || hasIssnField || (leaderStr.length >= 8 && leaderStr[7].toLowerCase() === "s"));
+    if (isBnfSerial) {
+      data.format = "Magazine / Revue";
+      data.is_magazine = true;
+    }
 
     // 010: ISBN ($a), format ($b), price ($d)
     for (const b of getFieldBlocks("010")) {
@@ -1068,17 +1076,19 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
   if (kiosque378) {
     result.title = "";
     result.author = "Rédaction / Collectif";
+    result.genres = ["Presse & Magazines"];
     return { best: result, results: [result] };
   }
 
   if (detectedIssn) {
     const bnfMag = await fetchFromBnf(detectedIssn);
     for (const [k, v] of Object.entries(bnfMag)) {
-      if (k === "original_title" || k === "bnf_subjects" || k === "summary") continue;
+      if (k === "original_title" || k === "bnf_subjects" || k === "summary" || k === "is_magazine") continue;
       if (v !== null && v !== undefined && v !== "") result[k] = v;
     }
     result.format = "Magazine / Revue";
     result.detected_format = "Magazine / Revue";
+    result.genres = ["Presse & Magazines"];
     if (result.title && !result.series_name) result.series_name = result.title;
     if (!result.author) result.author = result.publisher || "Rédaction / Collectif";
     return { best: result, results: [result] };
@@ -1232,6 +1242,21 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
         return parents.length === 0 || parents.includes(primaryGenre);
       }).slice(0, 3)
     : rawSubgenres.slice(0, 3);
+
+  // Détection automatique Magazine / Revue même sur recherche par titre (périodique BnF ou titre presse)
+  const magCheckText = `${cleanInput} ${result.title || ""} ${result.publisher || ""} ${bnfData.bnf_subjects || ""}`;
+  const looksLikeMagazine =
+    Boolean(bnfData.is_magazine) ||
+    /\b(?:magazine|revue|mensuel|bimensuel|trimestriel|hebdomadaire|hors[- ]série|hors[- ]serie|périodique|periodique)\b/i.test(magCheckText) ||
+    /\b(?:fluide glacial|bifrost|métal hurlant|metal hurlant|science\s*&\s*vie|science et vie|epsiloon|canard pc|courrier international|society|les inrockuptibles|mad movies|casus belli|philosophie magazine|sciences humaines|lire magazine|geo\s+magazine|national geographic)\b/i.test(magCheckText);
+
+  if (looksLikeMagazine && !parsedLink.detectedFormat) {
+    result.format = "Magazine / Revue";
+    result.detected_format = "Magazine / Revue";
+    if (!result.genres || result.genres.length === 0 || (result.genres.length === 1 && result.genres[0] === "Littérature & Contemporain")) {
+      result.genres = ["Presse & Magazines"];
+    }
+  }
 
   if (parsedLink.detectedFormat) {
     result.format = parsedLink.detectedFormat;

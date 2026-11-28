@@ -132,6 +132,17 @@ const GENRE_TAXONOMY = {
     "Biographie / Mémoires",
     "Art, Culture & Pop-Culture",
     "Économie & Business"
+  ],
+  "Presse & Magazines": [
+    "Sciences & Tech",
+    "Actualité & Société",
+    "Histoire & Géographie",
+    "Culture, Arts & Cinéma",
+    "Littérature & Critique",
+    "BD & Humour",
+    "Pop Culture & Jeux vidéo",
+    "Lifestyle, Cuisine & Voyage",
+    "Nature, Sport & Santé"
   ]
 };
 
@@ -3314,6 +3325,11 @@ let extAutocompleteSeq = 0;
 window.setQuickAddFormat = function (fmt) {
   state.quickFormatChoice = fmt;
   state.addDraft.format = fmt;
+  if (fmt === "Magazine / Revue" && (!state.addDraft.genres || state.addDraft.genres === "Fantasy")) {
+    state.addDraft.genres = "Presse & Magazines";
+    const gEl = document.getElementById("add-genres");
+    if (gEl) gEl.value = "Presse & Magazines";
+  }
   const sel = document.getElementById("add-format");
   if (sel) sel.value = fmt;
   const audioRow = document.getElementById("add-audio-dur-row");
