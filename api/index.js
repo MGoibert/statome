@@ -124,7 +124,9 @@ function normalizeBook(row) {
       } catch {
         return [];
       }
-    })()
+    })(),
+    magazine_frequency: row.magazine_frequency || "",
+    magazine_last_release_date: row.magazine_last_release_date ? String(row.magazine_last_release_date).slice(0, 10) : ""
   };
 }
 
@@ -554,6 +556,30 @@ function parseKiosque378(raw) {
   return { code: digits, price };
 }
 
+function parseBnfPeriodicity(field326 = "", field110 = "", fallbackText = "") {
+  const fromText = (txt) => {
+    const t = String(txt || "").toLowerCase();
+    if (!t) return "";
+    if (/\bhebdomadaire\b/.test(t)) return "weekly";
+    if (/\bbimensuel\b|\bquinzaine\b|2\s*fois\s*par\s*mois/.test(t)) return "biweekly";
+    if (/\bbimestriel\b|tous\s*les\s*2\s*mois/.test(t)) return "bimonthly";
+    if (/\bmensuel\b/.test(t)) return "monthly";
+    if (/\btrimestriel\b/.test(t)) return "quarterly";
+    if (/\bsemestriel\b/.test(t)) return "semiannual";
+    if (/\bannuel\b/.test(t)) return "annual";
+    return "";
+  };
+  const by326 = fromText(field326);
+  if (by326) return by326;
+  const f110 = String(field110 || "");
+  if (f110.length >= 2) {
+    const code = f110[1].toLowerCase();
+    const map = { c: "weekly", d: "biweekly", e: "biweekly", f: "monthly", g: "bimonthly", h: "quarterly", j: "semiannual", k: "annual" };
+    if (map[code]) return map[code];
+  }
+  return fromText(fallbackText);
+}
+
 async function fetchFromBnf(isbnOrQuery) {
   const data = {};
   try {
@@ -723,6 +749,12 @@ async function fetchFromBnf(isbnOrQuery) {
       };
       if (langMap[origLang]) data.author_country = langMap[origLang];
     }
+
+    // 110 / 326: Périodicité (revues / magazines)
+    const f326 = getFieldBlocks("326").map((b) => getSub(b, "a")).filter(Boolean).join(" ");
+    const f110 = getFieldBlocks("110").map((b) => getSub(b, "a")).filter(Boolean)[0] || "";
+    const detectedFreq = parseBnfPeriodicity(f326, f110, data.title || "");
+    if (detectedFreq) data.magazine_frequency = detectedFreq;
 
     // 856: BnF official HD cover
     if (arkId) {
@@ -1042,6 +1074,7 @@ async function fetchBnfMagazineSuggestions(queryStr) {
       seen.add(key);
       const issn = getField("011", "a").replace(/\s+/g, "");
       const publisher = getField("214", "c") || getField("210", "c") || "";
+      const magFreq = parseBnfPeriodicity(getField("326", "a"), getField("110", "a"), rawTitle);
       const cover = arkId && body.toLowerCase().includes("couverture")
         ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1`
         : "";
@@ -1054,6 +1087,7 @@ async function fetchBnfMagazineSuggestions(queryStr) {
         cover_url: cover,
         format: "Magazine / Revue",
         detected_format: "Magazine / Revue",
+        magazine_frequency: magFreq,
         genres: ["Presse & Magazines"],
         series_name: title,
         series_volume: null,
@@ -1323,6 +1357,9 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
     result.detected_format = "Magazine / Revue";
+    if (bnfData.magazine_frequency || parseBnfPeriodicity("", "", magCheckText)) {
+      result.magazine_frequency = bnfData.magazine_frequency || parseBnfPeriodicity("", "", magCheckText);
+    }
     if (!result.genres || result.genres.length === 0 || (result.genres.length === 1 && result.genres[0] === "Littérature & Contemporain")) {
       result.genres = ["Presse & Magazines"];
     }
@@ -1600,7 +1637,9 @@ async function ensureGoalsSchema(connStr) {
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS read_history TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_to TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_at TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_issues TEXT").catch(() => {})
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_issues TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_frequency TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_last_release_date TEXT").catch(() => {})
   ]);
   goalsSchemaReady = true;
 }
@@ -2349,8 +2388,8 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         `INSERT INTO books
          (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
           page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url,
-          status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes, magazine_issues)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+          status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes, magazine_issues, magazine_frequency, magazine_last_release_date)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
          RETURNING id`,
         [
           userId,
@@ -2378,7 +2417,9 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
           body.status === "En cours" ? new Date().toISOString().slice(0, 10) : null,
           body.audio_duration_minutes ? Math.max(1, Math.round(Number(body.audio_duration_minutes))) : null,
           Number(body.audio_current_minutes || 0),
-          Array.isArray(body.magazine_issues) ? JSON.stringify(body.magazine_issues) : null
+          Array.isArray(body.magazine_issues) ? JSON.stringify(body.magazine_issues) : null,
+          body.magazine_frequency || null,
+          body.magazine_last_release_date || null
         ]
       );
       return { status: 200, data: { ok: true, id: rows[0] ? Number(rows[0].id) : null } };
@@ -2399,7 +2440,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         "status", "pal_month", "pal_year", "format", "price", "popularity_score", "cover_url",
         "started_at", "finished_at", "target_finish_date", "rating_global", "rating_pacing", "rating_chars",
         "rating_world", "rating_writing", "rating_plot", "final_review",
-        "read_history", "loaned_to", "loaned_at", "magazine_issues",
+        "read_history", "loaned_to", "loaned_at", "magazine_issues", "magazine_frequency", "magazine_last_release_date",
         "genres", "tags", "fantasy_subgenre"
       ];
 
