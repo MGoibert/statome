@@ -1327,6 +1327,10 @@ function renderReadingView() {
       ? `Départ : <b>${formatAudioHM(audioCur)}</b>`
       : `Départ : <b>p. ${curP}</b>`;
 
+    const endBtnLabel = isPctMode
+      ? "🏁 Fin du livre (100%)"
+      : (useAudioTracking ? `🏁 Fin du livre (${formatAudioHM(audioTotal)})` : `🏁 Fin du livre (p. ${totP})`);
+
     validationHtml = `
       <div class="card" style="border-color: var(--primary);">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
@@ -1343,6 +1347,11 @@ function renderReadingView() {
           ${isAudio ? "<b>🎧 Audio</b>" : `Mode : <b>${isFoc ? "🎯 Focus" : "🛋️ Détente"}</b>`} • ${startBadge}
         </div>
         ${inputBlockHtml}
+        <div style="margin-top:8px;">
+          <button type="button" class="btn" style="padding:5px 10px;font-size:0.76rem;color:#34D399;border-color:rgba(52,211,153,0.45);" onclick="window.fillEndOfBookInput('timer', ${book.id})">
+            ${endBtnLabel}
+          </button>
+        </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px;">
           <button class="btn btn-success" onclick="window.confirmTimerSession(${book.id}, ${curP})">✅ Enregistrer</button>
           <button class="btn btn-danger" onclick="window.resetTimer()">🗑️ Effacer (00:00)</button>
@@ -1516,6 +1525,41 @@ window.resetTimer = function () {
   apiCall("clear_timer", {}).catch(() => {});
 };
 
+window.fillEndOfBookInput = function (context, bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const totP = Math.max(1, Number(book.page_count || 1));
+  const audioTotal = Number(book.audio_duration_minutes || 0);
+  if (context === "timer") {
+    const pctEl = document.getElementById("val-new-pct");
+    const ahEl = document.getElementById("val-audio-h");
+    const amEl = document.getElementById("val-audio-m");
+    const pageEl = document.getElementById("val-new-page");
+    if (pctEl) {
+      pctEl.value = 100;
+      window.updateValPctPreview(bookId);
+    } else if (ahEl && amEl && audioTotal > 0) {
+      ahEl.value = Math.floor(audioTotal / 60);
+      amEl.value = audioTotal % 60;
+    } else if (pageEl) {
+      pageEl.value = totP;
+    }
+  } else {
+    const pctEl = document.getElementById("m-sess-end-pct");
+    const ahEl = document.getElementById("m-sess-audio-h");
+    const amEl = document.getElementById("m-sess-audio-m");
+    const pageEl = document.getElementById("m-sess-end");
+    if (pctEl) {
+      pctEl.value = 100;
+    } else if (ahEl && amEl && audioTotal > 0) {
+      ahEl.value = Math.floor(audioTotal / 60);
+      amEl.value = audioTotal % 60;
+    } else if (pageEl) {
+      pageEl.value = totP;
+    }
+  }
+};
+
 window.setValInputMode = function (mode) {
   state.valInputMode = mode === "pct" ? "pct" : "default";
   renderReadingView();
@@ -1608,6 +1652,10 @@ window.confirmTimerSession = async function (bookId, startPage) {
       audio_end_minutes: audioEndMinutes
     });
     await window.syncFromServer();
+    const reachedEnd = useAudioTracking ? (audioEndMinutes !== null && audioEndMinutes >= audioTotal) : (endPage >= totP);
+    if (reachedEnd && book && book.status === "En cours") {
+      window.openFinishBookModal(bookId);
+    }
   } catch (err) {
     setSyncStatus(false, "Erreur sync");
     alert("Erreur lors de la sauvegarde : " + err.message);
@@ -4888,6 +4936,11 @@ window.openManualSessionModal = function (bookId, inputMode = "default") {
       </select>
     ` : `<div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">🎧 Session audio (exclue de la vitesse Focus pages/h).</div>`}
     ${inputsHtml}
+    <div style="margin-top:8px;">
+      <button type="button" class="btn" style="padding:5px 10px;font-size:0.76rem;color:#34D399;border-color:rgba(52,211,153,0.45);" onclick="window.fillEndOfBookInput('manual', ${book.id})">
+        ${isPctMode ? "🏁 Fin du livre (100%)" : (useAudioTracking ? `🏁 Fin du livre (${formatAudioHM(audioTotal)})` : `🏁 Fin du livre (p. ${totP})`)}
+      </button>
+    </div>
     <label>Durée réelle de la session (minutes)</label>
     <input type="number" id="m-sess-dur" value="30" />
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
@@ -4935,6 +4988,10 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
   window.closeModal();
   await apiCall("add_session", { book_id: bookId, start_page, end_page, duration_minutes, is_focused, audio_end_minutes });
   await window.syncFromServer();
+  const reachedEnd = useAudioTracking ? (audio_end_minutes !== null && audio_end_minutes >= audioTotal) : (end_page >= totP);
+  if (reachedEnd && book && book.status === "En cours") {
+    window.openFinishBookModal(bookId);
+  }
 };
 
 // ------------------------------------------
