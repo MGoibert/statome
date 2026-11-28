@@ -1242,6 +1242,9 @@ function renderReadingView() {
   const seriesHtml = book.series_name
     ? `<div class="book-series">${escapeHtml(book.series_name)}${book.series_volume ? ` • Tome ${book.series_volume}` : ""}</div>`
     : "";
+  const rereadBadgeHtml = Array.isArray(book.read_history) && book.read_history.length > 0
+    ? `<div style="margin-top:4px;"><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:0.7rem;font-weight:700;background:rgba(56,189,248,0.16);color:#38BDF8;border:1px solid rgba(56,189,248,0.4);">🔁 Relecture #${book.read_history.length + 1}</span></div>`
+    : "";
 
   // Rappel discret des notes/personnages des tomes précédents (uniquement si tome > 1 et notes existantes)
   let prevSagaNotesHtml = "";
@@ -1371,6 +1374,7 @@ function renderReadingView() {
           <div class="book-title">${escapeHtml(book.title)}</div>
           <div class="book-author">${escapeHtml(book.author)}</div>
           ${seriesHtml}
+          ${rereadBadgeHtml}
           <div class="progress-row">
             ${progressRowLeft}
             <span style="color:var(--primary-light); font-weight:700;">${pct}%</span>
@@ -2097,6 +2101,7 @@ function renderLibraryResultsOnly() {
     if (state.libFilter === "Wishlist") return b.status === "Wishlist";
     if (state.libFilter === "À acheter") return b.status === "À acheter";
     if (state.libFilter === "DNF") return b.status === "DNF";
+    if (state.libFilter === "🤝 Prêtés") return Boolean((b.loaned_to || "").trim());
     return true;
   });
 
@@ -2136,6 +2141,12 @@ function renderLibraryResultsOnly() {
       const subgLine = (b.fantasy_subgenres && b.fantasy_subgenres.length > 0)
         ? `<div style="font-size:0.71rem;color:#E879F9;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">✨ ${escapeHtml(b.fantasy_subgenres.join(" • "))}</div>`
         : "";
+      const rereadTag = Array.isArray(b.read_history) && b.read_history.length > 0
+        ? `<span style="margin-left:5px;font-size:0.68rem;font-weight:700;color:#38BDF8;">🔁 ×${b.read_history.length + (b.status === "Terminé" ? 1 : 0)}</span>`
+        : "";
+      const loanLine = (b.loaned_to || "").trim()
+        ? `<div style="font-size:0.71rem;color:#FBBF24;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🤝 Prêté à ${escapeHtml(b.loaned_to)}${b.loaned_at ? ` (${b.loaned_at.split("-").reverse().slice(0, 2).join("/")})` : ""}</div>`
+        : "";
       const footer = b.status === "En cours"
         ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
            <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${curP} / ${totP} p. (${pct}%)</div>`
@@ -2146,13 +2157,17 @@ function renderLibraryResultsOnly() {
           ${cover}
           <div style="flex:1;min-width:0;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
-              <span class="status-badge" style="background:${col}22;color:${col};border:1px solid ${col}55;">${escapeHtml(b.status)}</span>
+              <div>
+                <span class="status-badge" style="background:${col}22;color:${col};border:1px solid ${col}55;">${escapeHtml(b.status)}</span>
+                ${rereadTag}
+              </div>
               ${rating}
             </div>
             <div style="font-weight:700;font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.title)}</div>
             <div style="font-size:0.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.author)}</div>
             ${series}
             ${subgLine}
+            ${loanLine}
             ${footer}
           </div>
         </div>
@@ -2170,7 +2185,8 @@ function renderLibraryResultsOnly() {
 
 function renderLibraryView() {
   const el = document.getElementById("view-library");
-  const pills = ["Tous", "En cours", "À lire", "PAL du mois", "🐉 Mes Sagas", "Terminé", "Wishlist", "À acheter", "DNF"];
+  const hasLoaned = state.books.some((b) => Boolean((b.loaned_to || "").trim()));
+  const pills = ["Tous", "En cours", "À lire", "PAL du mois", "🐉 Mes Sagas", ...(hasLoaned ? ["🤝 Prêtés"] : []), "Terminé", "Wishlist", "À acheter", "DNF"];
 
   // Monte le squelette de recherche une seule fois pour ne JAMAIS détruire l'<input> ni fermer le clavier mobile !
   if (!document.getElementById("lib-search-input")) {
@@ -5052,6 +5068,50 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
       <label>URL Couverture</label>
       <input id="m-ed-cover" value="${escapeHtml(book.cover_url || "")}" />
 
+      <div style="margin-top:12px;padding:10px;background:rgba(245,158,11,0.1);border-radius:10px;border:1px solid rgba(245,158,11,0.32);">
+        <div style="font-weight:700;font-size:0.82rem;color:#FBBF24;margin-bottom:6px;">🤝 Suivi de prêt</div>
+        ${(book.loaned_to || "").trim() ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:0.8rem;color:#FDE68A;">
+              Prêté à <b>${escapeHtml(book.loaned_to)}</b>${book.loaned_at ? ` depuis le ${book.loaned_at.split("-").reverse().join("/")}` : ""}
+            </span>
+            <button class="btn btn-success" style="padding:5px 10px;font-size:0.75rem;" onclick="window.returnLoanedBook(${book.id})">✅ Marquer rendu</button>
+          </div>
+          <input type="hidden" id="m-ed-loaned-to" value="${escapeHtml(book.loaned_to)}" />
+          <input type="hidden" id="m-ed-loaned-at" value="${escapeHtml(book.loaned_at || "")}" />
+        ` : `
+          <div class="grid-2">
+            <div>
+              <label style="margin-top:2px;font-size:0.74rem;">Prêté à (prénom)</label>
+              <input id="m-ed-loaned-to" value="" placeholder="Ex: Julie" />
+            </div>
+            <div>
+              <label style="margin-top:2px;font-size:0.74rem;">Date du prêt</label>
+              <input type="date" id="m-ed-loaned-at" value="" />
+            </div>
+          </div>
+        `}
+      </div>
+
+      ${book.status === "Terminé" ? `
+        <button class="btn" style="width:100%;margin-top:10px;padding:9px;font-size:0.82rem;color:#38BDF8;border-color:rgba(56,189,248,0.45);" onclick="window.startBookReread(${book.id})">
+          🔁 Relire ce livre (archiver la lecture actuelle)
+        </button>
+      ` : ""}
+
+      ${Array.isArray(book.read_history) && book.read_history.length > 0 ? `
+        <div style="margin-top:10px;padding:10px;background:rgba(56,189,248,0.09);border-radius:10px;border:1px solid rgba(56,189,248,0.3);">
+          <div style="font-weight:700;font-size:0.82rem;color:#38BDF8;margin-bottom:5px;">
+            🔁 Lectures précédentes archivées (${book.read_history.length})
+          </div>
+          ${book.read_history.map((h, idx) => `
+            <div style="font-size:0.77rem;padding:3px 0;color:#CBD5E1;">
+              • Lecture #${h.read_num || (idx + 1)}${h.finished_at ? ` — fini le <b>${String(h.finished_at).split("-").reverse().join("/")}</b>` : ""}${h.rating_global ? ` • <b style="color:#FBBF24;">★ ${h.rating_global}/5</b>` : ""}
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+
       ${sagaBooks.length > 0 ? `
         <div style="margin-top:12px;padding:10px;background:rgba(15,23,42,0.6);border-radius:10px;border:1px solid var(--border);">
           <div style="font-weight:700;font-size:0.82rem;color:var(--primary-light);margin-bottom:6px;">
@@ -5185,7 +5245,14 @@ window.saveBookEdits = async function (bookId) {
     genres: g("m-ed-genres").split(",").map((s) => s.trim()).filter(Boolean),
     tags: g("m-ed-tags").split(",").map((s) => s.trim()).filter(Boolean),
     fantasy_subgenre: g("m-ed-subg").split(",").map((s) => s.trim()).filter(Boolean),
-    cover_url: g("m-ed-cover").trim() || null
+    cover_url: g("m-ed-cover").trim() || null,
+    loaned_to: (document.getElementById("m-ed-loaned-to")?.value || "").trim() || null,
+    loaned_at: (() => {
+      const who = (document.getElementById("m-ed-loaned-to")?.value || "").trim();
+      const dt = (document.getElementById("m-ed-loaned-at")?.value || "").trim();
+      if (!who) return null;
+      return dt || new Date().toISOString().slice(0, 10);
+    })()
   };
   if (newStatus === "Terminé" && (!existingBook || !existingBook.finished_at)) {
     data.finished_at = new Date().toISOString().slice(0, 10);
@@ -5194,6 +5261,44 @@ window.saveBookEdits = async function (bookId) {
   window.closeModal();
   await apiCall("update_book", { book_id: bookId, data });
   await window.syncFromServer();
+};
+
+window.returnLoanedBook = async function (bookId) {
+  window.closeModal();
+  await apiCall("update_book", { book_id: bookId, data: { loaned_to: null, loaned_at: null } });
+  await window.syncFromServer();
+};
+
+window.startBookReread = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  if (!confirm(`Démarrer une relecture de « ${book.title} » ?\n\nVotre lecture précédente (date et note) sera archivée sans être écrasée.`)) {
+    return;
+  }
+  const hist = Array.isArray(book.read_history) ? [...book.read_history] : [];
+  hist.push({
+    read_num: hist.length + 1,
+    started_at: book.started_at || null,
+    finished_at: book.finished_at || null,
+    rating_global: book.rating_global || null,
+    review: book.final_review || null
+  });
+  const today = localDateKey(new Date());
+  window.closeModal();
+  await apiCall("update_book", {
+    book_id: bookId,
+    data: {
+      read_history: hist,
+      status: "En cours",
+      current_page: 0,
+      audio_current_minutes: 0,
+      started_at: today,
+      finished_at: null
+    }
+  });
+  state.selectedBookId = Number(bookId);
+  await window.syncFromServer();
+  window.switchTab("reading");
 };
 
 window.saveBookRatings = async function (bookId) {

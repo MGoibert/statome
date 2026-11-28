@@ -104,7 +104,18 @@ function normalizeBook(row) {
     rating_world: row.rating_world !== null && row.rating_world !== undefined ? Number(row.rating_world) : null,
     rating_writing: row.rating_writing !== null && row.rating_writing !== undefined ? Number(row.rating_writing) : null,
     rating_plot: row.rating_plot !== null && row.rating_plot !== undefined ? Number(row.rating_plot) : null,
-    final_review: row.final_review || ""
+    final_review: row.final_review || "",
+    read_history: (() => {
+      if (!row.read_history) return [];
+      try {
+        const arr = typeof row.read_history === "string" ? JSON.parse(row.read_history) : row.read_history;
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      }
+    })(),
+    loaned_to: row.loaned_to || "",
+    loaned_at: row.loaned_at ? String(row.loaned_at).slice(0, 10) : ""
   };
 }
 
@@ -1415,7 +1426,10 @@ async function ensureGoalsSchema(connStr) {
     neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_expires_at TIMESTAMPTZ").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS target_finish_date TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_duration_minutes INTEGER").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_current_minutes INTEGER DEFAULT 0").catch(() => {})
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_current_minutes INTEGER DEFAULT 0").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS read_history TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_to TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_at TEXT").catch(() => {})
   ]);
   goalsSchemaReady = true;
 }
@@ -2213,6 +2227,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         "status", "pal_month", "pal_year", "format", "price", "popularity_score", "cover_url",
         "started_at", "finished_at", "target_finish_date", "rating_global", "rating_pacing", "rating_chars",
         "rating_world", "rating_writing", "rating_plot", "final_review",
+        "read_history", "loaned_to", "loaned_at",
         "genres", "tags", "fantasy_subgenre"
       ];
 
@@ -2222,6 +2237,8 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
           let v = data[key];
           if (["fantasy_subgenre", "genres", "tags"].includes(key)) {
             v = JSON.stringify(Array.isArray(v) ? v : parseJsonArray(v || ""));
+          } else if (key === "read_history") {
+            v = Array.isArray(v) ? JSON.stringify(v) : (v || null);
           }
           if (v === "") v = null;
           vals.push(v);

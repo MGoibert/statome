@@ -36,10 +36,8 @@
 
 ## ✨ P4 — Confort & Usages avancés de lecteurs passionnés
 
-- [ ] **Mode Relecture (Rereads)**
-  - Pouvoir relire un livre déjà terminé sans écraser la date ni la note de la première lecture.
-- [ ] **Suivi des prêts de livres**
-  - Indiquer à qui un livre a été prêté et depuis quelle date (*« Prêté à Julie le 12/11 »*) avec un filtre dédié dans la bibliothèque.
+- [x] **Mode Relecture (Rereads)** *(livré sur `staging` — bouton `🔁 Relire ce livre` sur les livres terminés, archivage auto des lectures précédentes sans écraser date ni note, badge `🔁 Relecture #2`)*
+- [x] **Suivi des prêts de livres** *(livré sur `staging` — `🤝 Prêté à ... depuis le ...` + bouton `✅ Marquer rendu` dans Fiche Livre, badge en Bibliothèque + filtre dynamique `🤝 Prêtés`)*
 - [x] **Meilleure gestion des Livres Audio (Audiobooks)** *(livré — durée totale en `h/min`, suivi en heures/minutes ou `%`, exclu de la vitesse Focus `pages/h`)*
 - [x] **Ajout ultra-rapide pour Liseuses (Kindle / Kobo / Vivlio) & Audiobooks (sans code-barres)** *(livré — 3 pastilles format, autocomplétion visuelle FR instantanée avec couvertures, collage de lien Amazon/Kindle/Audible/Kobo/Fnac/Goodreads ; suivi `%` sur liseuse)*
 - [ ] **Support des Magazines & Revues (ex. *Fluide Glacial*, *Bifrost*, *Métal Hurlant*, *Science & Vie*)**
