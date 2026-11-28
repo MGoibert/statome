@@ -40,7 +40,7 @@
 - [x] **Suivi des prêts de livres** *(livré — `🤝 Prêté à ... depuis le ...` + bouton `✅ Marquer rendu` dans Fiche Livre, badge en Bibliothèque + filtre dynamique `🤝 Prêtés`)*
 - [x] **Meilleure gestion des Livres Audio (Audiobooks)** *(livré — durée totale en `h/min`, suivi en heures/minutes ou `%`, exclu de la vitesse Focus `pages/h`)*
 - [x] **Ajout ultra-rapide pour Liseuses (Kindle / Kobo / Vivlio) & Audiobooks (sans code-barres)** *(livré — 3 pastilles format, autocomplétion visuelle FR instantanée avec couvertures, collage de lien Amazon/Kindle/Audible/Kobo/Fnac/Goodreads ; suivi `%` sur liseuse)*
-- [x] **Support des Magazines & Revues (ex. *Fluide Glacial*, *Bifrost*, *Métal Hurlant*, *Science & Vie*)** *(livré sur `staging` — format `Magazine / Revue`, scan ZBar des codes `977...` ISSN + `378...` kiosque FR avec extraction auto du prix, enrichissement BnF `bib.issn`)*
+- [x] **Support des Magazines & Revues (ex. *Fluide Glacial*, *Bifrost*, *Métal Hurlant*, *Science & Vie*)** *(livré sur `staging` — 1 fiche-revue unique avec gestionnaire de numéros & Hors-Séries, ajout par plage, genre `Presse & Magazines`, recherche BnF périodiques, scan `977...` ISSN + `378...` kiosque FR)*
 
 ---
 

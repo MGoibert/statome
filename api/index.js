@@ -115,7 +115,16 @@ function normalizeBook(row) {
       }
     })(),
     loaned_to: row.loaned_to || "",
-    loaned_at: row.loaned_at ? String(row.loaned_at).slice(0, 10) : ""
+    loaned_at: row.loaned_at ? String(row.loaned_at).slice(0, 10) : "",
+    magazine_issues: (() => {
+      if (!row.magazine_issues) return [];
+      try {
+        const arr = typeof row.magazine_issues === "string" ? JSON.parse(row.magazine_issues) : row.magazine_issues;
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      }
+    })()
   };
 }
 
@@ -1005,9 +1014,64 @@ function looksFrenchTitle(title = "") {
   return false;
 }
 
-async function fetchQuickAutocomplete(queryStr) {
+async function fetchBnfMagazineSuggestions(queryStr) {
+  const q = String(queryStr || "").trim();
+  if (q.length < 2) return [];
+  try {
+    const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.doctype+all+"s"&recordSchema=unimarcXchange&maximumRecords=10`;
+    const resp = await fetch(url, { headers: DEFAULT_HEADERS });
+    if (!resp.ok) return [];
+    const xml = await resp.text();
+    const records = [...xml.matchAll(/<mxc:record[^>]*id="([^"]*)"[^>]*>([\s\S]*?)<\/mxc:record>/gi)];
+    const out = [];
+    const seen = new Set();
+    for (const rec of records) {
+      const arkId = rec[1] || "";
+      const body = rec[2] || "";
+      const getField = (tag, code) => {
+        const re = new RegExp(`<mxc:datafield[^>]*tag="${tag}"[^>]*>[\\s\\S]*?<mxc:subfield[^>]*code="${code}"[^>]*>([\\s\\S]*?)<\\/mxc:subfield>`, "i");
+        const m = body.match(re);
+        return m ? unescapeHtml(m[1]).trim() : "";
+      };
+      const title = getField("200", "a");
+      if (!title) continue;
+      const key = normStr(title);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const issn = getField("011", "a").replace(/\s+/g, "");
+      const publisher = getField("214", "c") || getField("210", "c") || "";
+      const cover = arkId && body.toLowerCase().includes("couverture")
+        ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1`
+        : "";
+      out.push({
+        title,
+        author: publisher || "Rédaction / Collectif",
+        publisher,
+        isbn: issn,
+        cover_url: cover,
+        format: "Magazine / Revue",
+        detected_format: "Magazine / Revue",
+        genres: ["Presse & Magazines"],
+        series_name: title,
+        series_volume: null,
+        page_count: 100,
+        popularity_score: null,
+        is_fr: true
+      });
+      if (out.length >= 6) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchQuickAutocomplete(queryStr, formatHint = "") {
   const q = String(queryStr || "").trim();
   if (q.length < 2 || /^https?:\/\//i.test(q)) return [];
+  if (formatHint === "Magazine / Revue") {
+    return await fetchBnfMagazineSuggestions(q);
+  }
   try {
     const url = `https://www.goodreads.com/book/auto_complete?format=json&q=${encodeURIComponent(q)}`;
     const resp = await fetch(url, { headers: DEFAULT_HEADERS });
@@ -1502,7 +1566,8 @@ async function ensureGoalsSchema(connStr) {
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_current_minutes INTEGER DEFAULT 0").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS read_history TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_to TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_at TEXT").catch(() => {})
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_at TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_issues TEXT").catch(() => {})
   ]);
   goalsSchemaReady = true;
 }
@@ -1894,8 +1959,8 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
 
     if (action === "quick_autocomplete") {
       const q = String(query.q || body.q || "").trim();
-      const googleBooksApiKey = (env && env.GOOGLE_BOOKS_API_KEY) || process.env.GOOGLE_BOOKS_API_KEY || "";
-      const suggestions = await fetchQuickAutocomplete(q, googleBooksApiKey);
+      const fmtHint = String(query.format || body.format || "").trim();
+      const suggestions = await fetchQuickAutocomplete(q, fmtHint);
       return { status: 200, data: { ok: true, suggestions } };
     }
 
@@ -2300,7 +2365,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         "status", "pal_month", "pal_year", "format", "price", "popularity_score", "cover_url",
         "started_at", "finished_at", "target_finish_date", "rating_global", "rating_pacing", "rating_chars",
         "rating_world", "rating_writing", "rating_plot", "final_review",
-        "read_history", "loaned_to", "loaned_at",
+        "read_history", "loaned_to", "loaned_at", "magazine_issues",
         "genres", "tags", "fantasy_subgenre"
       ];
 
@@ -2310,7 +2375,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
           let v = data[key];
           if (["fantasy_subgenre", "genres", "tags"].includes(key)) {
             v = JSON.stringify(Array.isArray(v) ? v : parseJsonArray(v || ""));
-          } else if (key === "read_history") {
+          } else if (key === "read_history" || key === "magazine_issues") {
             v = Array.isArray(v) ? JSON.stringify(v) : (v || null);
           }
           if (v === "") v = null;

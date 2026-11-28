@@ -649,7 +649,7 @@ function evaluateGoalItem(item) {
 
   let current = 0;
   if (item.metric === "books") {
-    current = state.books.filter((b) => b.status === "Terminé" && inPeriod(b.finished_at)).length;
+    current = state.books.filter((b) => b.status === "Terminé" && b.format !== "Magazine / Revue" && inPeriod(b.finished_at)).length;
   } else {
     for (const s of state.sessions) {
       if (!inPeriod(s.start_time)) continue;
@@ -1256,6 +1256,12 @@ function renderReadingView() {
   const rereadBadgeHtml = Array.isArray(book.read_history) && book.read_history.length > 0
     ? `<div style="margin-top:4px;"><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:0.7rem;font-weight:700;background:rgba(56,189,248,0.16);color:#38BDF8;border:1px solid rgba(56,189,248,0.4);">🔁 Relecture #${book.read_history.length + 1}</span></div>`
     : "";
+  const activeMagIssues = book.format === "Magazine / Revue"
+    ? (book.magazine_issues || []).filter((iss) => iss.status === "En cours")
+    : [];
+  const magIssueBadgeHtml = activeMagIssues.length > 0
+    ? `<div style="margin-top:4px;"><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:0.7rem;font-weight:700;background:rgba(245,158,11,0.16);color:#FBBF24;border:1px solid rgba(245,158,11,0.4);">📰 En cours : ${activeMagIssues.map((i) => (i.is_hs ? `HS ${i.number}` : `n° ${i.number}`)).join(", ")}</span></div>`
+    : "";
 
   // Rappel discret des notes/personnages des tomes précédents (uniquement si tome > 1 et notes existantes)
   let prevSagaNotesHtml = "";
@@ -1395,6 +1401,7 @@ function renderReadingView() {
           <div class="book-author">${escapeHtml(book.author)}</div>
           ${seriesHtml}
           ${rereadBadgeHtml}
+          ${magIssueBadgeHtml}
           <div class="progress-row">
             ${progressRowLeft}
             <span style="color:var(--primary-light); font-weight:700;">${pct}%</span>
@@ -2206,13 +2213,20 @@ function renderLibraryResultsOnly() {
       const loanLine = (b.loaned_to || "").trim()
         ? `<div style="font-size:0.71rem;color:#FBBF24;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🤝 Prêté à ${escapeHtml(b.loaned_to)}${b.loaned_at ? ` (${b.loaned_at.split("-").reverse().slice(0, 2).join("/")})` : ""}</div>`
         : "";
-      const footer = b.status === "En cours"
-        ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
-           <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${curP} / ${totP} p. (${pct}%)</div>`
-        : `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">${totP} p.${b.pal_month ? ` • 🎯 PAL ${formatMonthYearFrench(b.pal_month)}` : ""}</div>`;
+      const isMag = b.format === "Magazine / Revue";
+      const magIssues = Array.isArray(b.magazine_issues) ? b.magazine_issues : [];
+      const magDone = magIssues.filter((i) => i.status === "Terminé").length;
+      const magInProg = magIssues.filter((i) => i.status === "En cours").length;
+      const magHs = magIssues.filter((i) => i.is_hs).length;
+      const footer = isMag
+        ? `<div style="font-size:0.72rem;color:#FBBF24;margin-top:4px;">📰 ${magIssues.length} numéro(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${magInProg ? ` • ${magInProg} en cours` : ""}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer"}</div>`
+        : (b.status === "En cours"
+          ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
+             <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${curP} / ${totP} p. (${pct}%)</div>`
+          : `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">${totP} p.${b.pal_month ? ` • 🎯 PAL ${formatMonthYearFrench(b.pal_month)}` : ""}</div>`);
 
       return `
-        <div class="lib-card" onclick="window.openBookDetailModal(${b.id}, 'info')">
+        <div class="lib-card" onclick="window.openBookDetailModal(${b.id}, '${isMag ? "issues" : "info"}')">
           ${cover}
           <div style="flex:1;min-width:0;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
@@ -2724,6 +2738,18 @@ window.handleDetectedIsbn = async function (clean) {
   try {
     const data = await apiCall("enrich_book", { q: clean });
     if (data && data.best) {
+      // Si c'est un magazine déjà présent dans la bibliothèque, ouvrir directement son gestionnaire de numéros !
+      if (data.best.format === "Magazine / Revue" && data.best.title) {
+        const normT = data.best.title.toLowerCase().trim();
+        const existingMag = state.books.find(
+          (b) => b.format === "Magazine / Revue" && ((b.title || "").toLowerCase().trim() === normT || (b.isbn && b.isbn === clean))
+        );
+        if (existingMag) {
+          setSyncStatus(false, "Synchronisé");
+          window.openBookDetailModal(existingMag.id, "issues");
+          return;
+        }
+      }
       populateDraftFromMeta(data.best);
       state.addDraft.isbn = clean;
     }
@@ -3459,6 +3485,15 @@ window.onExtSearchInput = function (val) {
   const seq = ++extAutocompleteSeq;
   extAutocompleteTimer = setTimeout(async () => {
     try {
+      // Mode Magazine / Revue : on interroge uniquement la BnF périodiques pour afficher LA fiche-revue unique (pas 150 numéros)
+      if (state.addDraft.format === "Magazine / Revue") {
+        const apiRes = await apiCall("quick_autocomplete", { q, format: "Magazine / Revue" }).catch(() => ({ suggestions: [] }));
+        if (seq !== extAutocompleteSeq) return;
+        state.autocompleteResults = (apiRes && apiRes.suggestions) || [];
+        renderAutocompleteBox();
+        return;
+      }
+
       const appleItems = await fetchAppleBooksFrClient(q);
       if (seq !== extAutocompleteSeq) return;
       const appleFr = appleItems.filter((x) => x.is_fr);
@@ -5017,7 +5052,10 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
 window.openBookDetailModal = function (bookId, subTab = "info") {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
+  const isMagBook = book.format === "Magazine / Revue";
+  if (subTab === "issues" && !isMagBook) subTab = "info";
   state.bookModalTab = subTab;
+  const magIssues = Array.isArray(book.magazine_issues) ? book.magazine_issues : [];
 
   const bookNotes = state.notes.filter((n) => Number(n.book_id) === book.id);
   const bookSessions = state.sessions.filter((s) => Number(s.book_id) === book.id);
@@ -5026,7 +5064,119 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
 
   let tabBody = "";
 
-  if (subTab === "info") {
+  if (subTab === "issues" && isMagBook) {
+    const fVal = state.magIssueFilter || "Tous";
+    const statusEmoji = { "Terminé": "✅", "En cours": "📖", "À lire": "📚", "Wishlist": "💫" };
+    const statusCol = { "Terminé": "#34D399", "En cours": "#38BDF8", "À lire": "#818CF8", "Wishlist": "#F472B6" };
+    const sortByNum = (a, b) => {
+      const na = parseFloat(String(a.number || "").replace(",", "."));
+      const nb = parseFloat(String(b.number || "").replace(",", "."));
+      if (!isNaN(na) && !isNaN(nb)) return nb - na;
+      return String(b.number || "").localeCompare(String(a.number || ""));
+    };
+    const filteredIssues = magIssues.filter((i) => {
+      if (fVal === "⭐ HS") return Boolean(i.is_hs);
+      if (fVal === "Tous") return true;
+      return i.status === fVal;
+    });
+    const regIssues = filteredIssues.filter((i) => !i.is_hs).sort(sortByNum);
+    const hsIssues = filteredIssues.filter((i) => i.is_hs).sort(sortByNum);
+
+    const renderPill = (iss) => {
+      const col = statusCol[iss.status] || "#818CF8";
+      const em = statusEmoji[iss.status] || "📰";
+      const lbl = iss.is_hs ? `HS ${iss.number}` : `#${iss.number}`;
+      return `
+        <button type="button" onclick="window.openMagIssueEditor(${book.id}, '${escapeHtml(String(iss.id)).replace(/'/g, "\\'")}')" style="cursor:pointer;padding:6px 10px;border-radius:10px;border:1px solid ${col}66;background:${col}1A;color:var(--text);font-size:0.78rem;font-weight:700;display:inline-flex;align-items:center;gap:5px;max-width:100%;">
+          <span>${em} ${escapeHtml(lbl)}</span>
+          ${iss.title ? `<span style="font-weight:500;color:var(--muted);font-size:0.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px;">${escapeHtml(iss.title)}</span>` : ""}
+          ${iss.rating ? `<span style="color:#FBBF24;font-size:0.72rem;">★${iss.rating}</span>` : ""}
+        </button>
+      `;
+    };
+
+    tabBody = `
+      <div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;">
+        <div style="font-weight:700;font-size:0.84rem;color:var(--primary-light);margin-bottom:6px;">➕ Ajouter un numéro</div>
+        <div class="grid-3">
+          <div>
+            <label style="margin-top:0;font-size:0.72rem;">N° *</label>
+            <input id="mag-add-num" placeholder="Ex: 584" />
+          </div>
+          <div>
+            <label style="margin-top:0;font-size:0.72rem;">Statut</label>
+            <select id="mag-add-status">
+              <option value="À lire">📚 À lire</option>
+              <option value="En cours">📖 En cours</option>
+              <option value="Terminé">✅ Terminé</option>
+              <option value="Wishlist">💫 Wishlist</option>
+            </select>
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <label style="display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:0.76rem;cursor:pointer;">
+              <input type="checkbox" id="mag-add-hs" style="width:auto;margin:0;" />
+              <span>⭐ Hors-Série</span>
+            </label>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <input id="mag-add-title" placeholder="Titre / Mois (optionnel, ex: Nov. 2026)" style="flex:1;" />
+          <button class="btn btn-primary" style="padding:8px 14px;font-size:0.82rem;flex-shrink:0;" onclick="window.addMagazineIssue(${book.id})">+ Ajouter</button>
+        </div>
+
+        <details style="margin-top:8px;font-size:0.76rem;color:var(--muted);">
+          <summary style="cursor:pointer;color:var(--primary-light);font-weight:600;">⚡ Ajouter plusieurs numéros d'un coup (plage)</summary>
+          <div class="grid-3" style="margin-top:6px;">
+            <div>
+              <label style="margin-top:0;font-size:0.7rem;">Du n°</label>
+              <input type="number" id="mag-range-from" placeholder="570" />
+            </div>
+            <div>
+              <label style="margin-top:0;font-size:0.7rem;">Au n°</label>
+              <input type="number" id="mag-range-to" placeholder="584" />
+            </div>
+            <div>
+              <label style="margin-top:0;font-size:0.7rem;">Statut</label>
+              <select id="mag-range-status">
+                <option value="Terminé">✅ Terminé</option>
+                <option value="À lire">📚 À lire</option>
+                <option value="Wishlist">💫 Wishlist</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn" style="width:100%;margin-top:8px;padding:7px;font-size:0.78rem;" onclick="window.addMagazineIssueRange(${book.id})">➕ Ajouter la plage</button>
+        </details>
+      </div>
+
+      <div class="pills-row" style="padding:2px 0 8px;">
+        ${["Tous", "En cours", "À lire", "Terminé", "Wishlist", "⭐ HS"].map((pf) => `
+          <button class="pill ${fVal === pf ? "active" : ""}" style="padding:5px 10px;font-size:0.74rem;" onclick="window.setMagIssueFilter(${book.id}, '${pf}')">${pf}</button>
+        `).join("")}
+      </div>
+
+      <div id="mag-issue-editor-slot"></div>
+
+      ${regIssues.length > 0 ? `
+        <div style="font-size:0.75rem;color:var(--muted);font-weight:700;margin:4px 0 6px;">📰 Numéros (${regIssues.length})</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          ${regIssues.map(renderPill).join("")}
+        </div>
+      ` : ""}
+
+      ${hsIssues.length > 0 ? `
+        <div style="font-size:0.75rem;color:#FBBF24;font-weight:700;margin:4px 0 6px;">⭐ Hors-Séries (${hsIssues.length})</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          ${hsIssues.map(renderPill).join("")}
+        </div>
+      ` : ""}
+
+      ${regIssues.length === 0 && hsIssues.length === 0 ? `
+        <div style="text-align:center;color:var(--muted);font-size:0.82rem;padding:18px 8px;">
+          Aucun numéro dans ce filtre. Ajoutez votre premier numéro ci-dessus !
+        </div>
+      ` : ""}
+    `;
+  } else if (subTab === "info") {
     const sagaBooks = book.series_name
       ? state.books
           .filter((b) => (b.series_name || "").toLowerCase().trim() === book.series_name.toLowerCase().trim())
@@ -5276,6 +5426,7 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
     </div>
 
     <div class="pills-row" style="margin:10px 0 8px;">
+      ${isMagBook ? `<button class="pill ${subTab === "issues" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'issues')">📰 Numéros (${magIssues.length})</button>` : ""}
       <button class="pill ${subTab === "info" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'info')">📋 Fiche & Saga</button>
       <button class="pill ${subTab === "eval" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'eval')">⭐ Évaluation (/5)</button>
       <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">📜 Notes & Sessions (${bookNotes.length + bookSessions.length})</button>
@@ -5283,6 +5434,135 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
 
     ${tabBody}
   `);
+};
+
+window.setMagIssueFilter = function (bookId, f) {
+  state.magIssueFilter = f;
+  window.openBookDetailModal(bookId, "issues");
+};
+
+async function persistMagIssues(bookId, issues) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  book.magazine_issues = issues;
+  const hasReading = issues.some((i) => i.status === "En cours");
+  const patch = { magazine_issues: issues };
+  if (hasReading && book.status !== "En cours") {
+    patch.status = "En cours";
+    book.status = "En cours";
+  }
+  await apiCall("update_book", { book_id: bookId, data: patch });
+  await window.syncFromServer();
+  window.openBookDetailModal(bookId, "issues");
+}
+
+window.addMagazineIssue = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const num = (document.getElementById("mag-add-num")?.value || "").trim();
+  if (!num) return alert("Veuillez saisir un numéro (ex: 584).");
+  const is_hs = Boolean(document.getElementById("mag-add-hs")?.checked);
+  const status = document.getElementById("mag-add-status")?.value || "À lire";
+  const title = (document.getElementById("mag-add-title")?.value || "").trim();
+  const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
+  issues.push({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    number: num,
+    is_hs,
+    title,
+    status,
+    rating: null,
+    finished_at: status === "Terminé" ? localDateKey(new Date()) : null
+  });
+  await persistMagIssues(bookId, issues);
+};
+
+window.addMagazineIssueRange = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const from = parseInt(document.getElementById("mag-range-from")?.value || "", 10);
+  const to = parseInt(document.getElementById("mag-range-to")?.value || "", 10);
+  const status = document.getElementById("mag-range-status")?.value || "Terminé";
+  if (isNaN(from) || isNaN(to) || to < from || to - from > 200) {
+    return alert("Saisissez une plage valide (max 200 numéros à la fois).");
+  }
+  const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
+  const existingNums = new Set(issues.filter((i) => !i.is_hs).map((i) => String(i.number)));
+  for (let n = from; n <= to; n++) {
+    if (existingNums.has(String(n))) continue;
+    issues.push({
+      id: `${Date.now()}-${n}-${Math.random().toString(36).slice(2, 5)}`,
+      number: String(n),
+      is_hs: false,
+      title: "",
+      status,
+      rating: null,
+      finished_at: status === "Terminé" ? localDateKey(new Date()) : null
+    });
+  }
+  await persistMagIssues(bookId, issues);
+};
+
+window.openMagIssueEditor = function (bookId, issueId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  const slot = document.getElementById("mag-issue-editor-slot");
+  if (!book || !slot) return;
+  const iss = (book.magazine_issues || []).find((i) => String(i.id) === String(issueId));
+  if (!iss) return;
+  const safeId = escapeHtml(String(iss.id)).replace(/'/g, "\\'");
+  slot.innerHTML = `
+    <div style="background:rgba(99,102,241,0.14);border:1px solid rgba(129,140,248,0.45);border-radius:10px;padding:10px;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <b style="font-size:0.86rem;">${iss.is_hs ? `⭐ Hors-Série ${escapeHtml(iss.number)}` : `📰 Numéro #${escapeHtml(iss.number)}`}</b>
+        <button class="btn" style="padding:2px 8px;font-size:0.74rem;" onclick="document.getElementById('mag-issue-editor-slot').innerHTML=''">✕</button>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label style="margin-top:0;font-size:0.72rem;">Statut</label>
+          <select id="mag-ed-status">
+            ${["À lire", "En cours", "Terminé", "Wishlist"].map((s) => `<option value="${s}" ${iss.status === s ? "selected" : ""}>${s}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label style="margin-top:0;font-size:0.72rem;">Note (/5, opt.)</label>
+          <input type="number" step="0.25" min="0" max="5" id="mag-ed-rating" value="${iss.rating ?? ""}" placeholder="Ex: 4.5" />
+        </div>
+      </div>
+      <label style="font-size:0.72rem;">Titre / Mois</label>
+      <input id="mag-ed-title" value="${escapeHtml(iss.title || "")}" placeholder="Optionnel" />
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+        <button class="btn btn-primary" style="padding:7px;font-size:0.8rem;" onclick="window.saveMagIssueEdit(${book.id}, '${safeId}')">💾 Enregistrer</button>
+        <button class="btn btn-danger" style="padding:7px;font-size:0.8rem;" onclick="window.deleteMagIssue(${book.id}, '${safeId}')">🗑️ Supprimer</button>
+      </div>
+    </div>
+  `;
+};
+
+window.saveMagIssueEdit = async function (bookId, issueId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const issues = (book.magazine_issues || []).map((i) => {
+    if (String(i.id) !== String(issueId)) return i;
+    const status = document.getElementById("mag-ed-status")?.value || i.status;
+    const rRaw = document.getElementById("mag-ed-rating")?.value;
+    const rating = rRaw !== "" && Number(rRaw) > 0 ? Math.min(5, Number(rRaw)) : null;
+    const title = (document.getElementById("mag-ed-title")?.value || "").trim();
+    return {
+      ...i,
+      status,
+      rating,
+      title,
+      finished_at: status === "Terminé" ? (i.finished_at || localDateKey(new Date())) : null
+    };
+  });
+  await persistMagIssues(bookId, issues);
+};
+
+window.deleteMagIssue = async function (bookId, issueId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const issues = (book.magazine_issues || []).filter((i) => String(i.id) !== String(issueId));
+  await persistMagIssues(bookId, issues);
 };
 
 window.saveBookEdits = async function (bookId) {
