@@ -2414,10 +2414,11 @@ function renderAddView() {
           ${[
             { fmt: "Broché", label: "📖 Papier" },
             { fmt: "Numérique", label: "📱 Liseuse" },
-            { fmt: "Audio", label: "🎧 Audio" }
+            { fmt: "Audio", label: "🎧 Audio" },
+            { fmt: "Magazine / Revue", label: "📰 Revue" }
           ].map((opt) => {
             const isSel = (opt.fmt === "Broché" && ["Broché", "Poche", "Relié"].includes(d.format)) || d.format === opt.fmt;
-            return `<button type="button" class="pill quick-fmt-pill ${isSel ? "active" : ""}" data-fmt="${opt.fmt}" style="padding:5px 11px;font-size:0.78rem;" onclick="window.setQuickAddFormat('${opt.fmt}')">${opt.label}</button>`;
+            return `<button type="button" class="pill quick-fmt-pill ${isSel ? "active" : ""}" data-fmt="${opt.fmt}" style="padding:5px 10px;font-size:0.76rem;" onclick="window.setQuickAddFormat('${opt.fmt}')">${opt.label}</button>`;
           }).join("")}
         </div>
         <div style="display:flex;gap:8px;">
@@ -2458,8 +2459,8 @@ function renderAddView() {
           <input id="add-series" value="${escapeHtml(d.series_name)}" oninput="window.syncAddDraft()" placeholder="Nom de la saga" />
         </div>
         <div>
-          <label>Numéro de tome</label>
-          <input type="number" step="0.5" id="add-vol" value="${escapeHtml(d.series_volume)}" oninput="window.syncAddDraft()" placeholder="Ex: 1" />
+          <label>Numéro de tome / parution</label>
+          <input type="number" step="0.5" id="add-vol" value="${escapeHtml(d.series_volume)}" oninput="window.syncAddDraft()" placeholder="Ex: 1 ou n° 45" />
         </div>
       </div>
 
@@ -2482,7 +2483,7 @@ function renderAddView() {
         <div>
           <label>Format</label>
           <select id="add-format" onchange="window.onAddFormatChange()">
-            ${["Broché", "Poche", "Relié", "Numérique", "Audio"].map((f) => `<option value="${f}" ${d.format === f ? "selected" : ""}>${f}</option>`).join("")}
+            ${["Broché", "Poche", "Relié", "Numérique", "Audio", "Magazine / Revue"].map((f) => `<option value="${f}" ${d.format === f ? "selected" : ""}>${f}</option>`).join("")}
           </select>
         </div>
         <div>
@@ -2781,9 +2782,9 @@ function getNativeBarcodeDetector() {
 
 function extractValidIsbn(raw) {
   const digits = String(raw || "").replace(/[^0-9Xx]/g, "").toUpperCase();
-  if (digits.length === 13 && (digits.startsWith("978") || digits.startsWith("979"))) return digits;
+  if (digits.length === 13 && (digits.startsWith("978") || digits.startsWith("979") || digits.startsWith("977") || digits.startsWith("378"))) return digits;
   if (digits.length === 10) return digits;
-  const m13 = digits.match(/(97[89]\d{10})/);
+  const m13 = digits.match(/((?:97[789]|378)\d{10})/);
   if (m13) return m13[1];
   return null;
 }
@@ -5005,7 +5006,7 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
   const bookNotes = state.notes.filter((n) => Number(n.book_id) === book.id);
   const bookSessions = state.sessions.filter((s) => Number(s.book_id) === book.id);
   const statuses = ["En cours", "Bibliothèque", "Wishlist", "À acheter", "Terminé", "DNF"];
-  const formats = ["Broché", "Poche", "Relié", "Numérique", "Audio"];
+  const formats = ["Broché", "Poche", "Relié", "Numérique", "Audio", "Magazine / Revue"];
 
   let tabBody = "";
 

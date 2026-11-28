@@ -40,11 +40,7 @@
 - [x] **Suivi des prêts de livres** *(livré — `🤝 Prêté à ... depuis le ...` + bouton `✅ Marquer rendu` dans Fiche Livre, badge en Bibliothèque + filtre dynamique `🤝 Prêtés`)*
 - [x] **Meilleure gestion des Livres Audio (Audiobooks)** *(livré — durée totale en `h/min`, suivi en heures/minutes ou `%`, exclu de la vitesse Focus `pages/h`)*
 - [x] **Ajout ultra-rapide pour Liseuses (Kindle / Kobo / Vivlio) & Audiobooks (sans code-barres)** *(livré — 3 pastilles format, autocomplétion visuelle FR instantanée avec couvertures, collage de lien Amazon/Kindle/Audible/Kobo/Fnac/Goodreads ; suivi `%` sur liseuse)*
-- [ ] **Support des Magazines & Revues (ex. *Fluide Glacial*, *Bifrost*, *Métal Hurlant*, *Science & Vie*)**
-  - *Faisabilité* : oui ! Les magazines utilisent un code-barres **`977...` (ISSN)** (ou `378...` en kiosque FR) au lieu de `978/979` (ISBN).
-  - *Pistes* :
-    - Ajouter le format **`Magazine / Revue`** (avec le numéro de parution géré comme un numéro de tome / série).
-    - Autoriser les codes **`977...`** dans le scanner ZBar et interroger la **BnF par ISSN (`bib.issn`)** pour pré-remplir automatiquement le titre de la revue et l'éditeur.
+- [x] **Support des Magazines & Revues (ex. *Fluide Glacial*, *Bifrost*, *Métal Hurlant*, *Science & Vie*)** *(livré sur `staging` — format `Magazine / Revue`, scan ZBar des codes `977...` ISSN + `378...` kiosque FR avec extraction auto du prix, enrichissement BnF `bib.issn`)*
 
 ---
 

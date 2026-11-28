@@ -522,14 +522,40 @@ async function fetchBnfAuthorCountry(authorRecordId) {
   return null;
 }
 
+function ean977ToIssn(raw) {
+  const digits = String(raw || "").replace(/[^0-9Xx]/g, "").toUpperCase();
+  if (/^977\d{10}$/.test(digits)) {
+    const core = digits.slice(3, 10);
+    let sum = 0;
+    for (let i = 0; i < 7; i++) sum += Number(core[i]) * (8 - i);
+    const rem = sum % 11;
+    const check = rem === 0 ? "0" : (rem === 1 ? "X" : String(11 - rem));
+    return `${core.slice(0, 4)}-${core.slice(4, 7)}${check}`;
+  }
+  const mIssn = String(raw || "").trim().toUpperCase().match(/^(\d{4})-?(\d{3}[\dX])$/);
+  if (mIssn) return `${mIssn[1]}-${mIssn[2]}`;
+  return null;
+}
+
+function parseKiosque378(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!/^378\d{10}$/.test(digits)) return null;
+  const priceCents = Number(digits.slice(8, 12));
+  const price = priceCents > 0 && priceCents < 10000 ? Math.round(priceCents) / 100 : null;
+  return { code: digits, price };
+}
+
 async function fetchFromBnf(isbnOrQuery) {
   const data = {};
   try {
+    const issn = ean977ToIssn(isbnOrQuery);
     const cleanQ = String(isbnOrQuery || "").replace(/-/g, "").trim();
-    const isIsbn = /^\d{10}(\d{3})?$/.test(cleanQ);
-    const queryStr = isIsbn
-      ? `bib.isbn+adj+"${cleanQ}"`
-      : `bib.anywhere+all+"${encodeURIComponent(isbnOrQuery)}"`;
+    const isIsbn = !issn && /^\d{10}(\d{3})?$/.test(cleanQ);
+    const queryStr = issn
+      ? `bib.issn+all+"${issn}"`
+      : (isIsbn
+        ? `bib.isbn+adj+"${cleanQ}"`
+        : `bib.anywhere+all+"${encodeURIComponent(isbnOrQuery)}"`);
 
     // IMPORTANT: recordSchema=unimarcXchange (with capital X!)
     const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=${queryStr}&recordSchema=unimarcXchange&maximumRecords=1`;
@@ -1011,9 +1037,12 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
   const parsedLink = parseBookLinkUrl(isbnOrQuery);
   const cleanInput = parsedLink.query;
   const digitsOnly = cleanInput.replace(/[^0-9Xx]/g, "").toUpperCase();
-  const isIsbn = (digitsOnly.length === 10 || digitsOnly.length === 13) &&
+  const detectedIssn = ean977ToIssn(cleanInput);
+  const kiosque378 = parseKiosque378(cleanInput);
+  const isMagazineCode = Boolean(detectedIssn || kiosque378);
+  const isIsbn = !isMagazineCode && (digitsOnly.length === 10 || digitsOnly.length === 13) &&
     (digitsOnly.startsWith("978") || digitsOnly.startsWith("979") || digitsOnly.length === 10);
-  const isbn = isIsbn ? digitsOnly : "";
+  const isbn = isIsbn ? digitsOnly : (isMagazineCode ? digitsOnly : "");
 
   const result = {
     isbn,
@@ -1024,17 +1053,36 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
     author_country: "France",
     publisher: "",
     publication_year: new Date().getFullYear(),
-    page_count: 300,
+    page_count: isMagazineCode ? 100 : 300,
     chapter_count: null,
-    price: null,
-    format: parsedLink.detectedFormat || "Broché",
-    detected_format: parsedLink.detectedFormat || null,
+    price: kiosque378 ? kiosque378.price : null,
+    format: isMagazineCode ? "Magazine / Revue" : (parsedLink.detectedFormat || "Broché"),
+    detected_format: isMagazineCode ? "Magazine / Revue" : (parsedLink.detectedFormat || null),
     genres: [],
     tags: [],
     fantasy_subgenres: [],
     popularity_score: null,
     cover_url: ""
   };
+
+  if (kiosque378) {
+    result.title = "";
+    result.author = "Rédaction / Collectif";
+    return { best: result, results: [result] };
+  }
+
+  if (detectedIssn) {
+    const bnfMag = await fetchFromBnf(detectedIssn);
+    for (const [k, v] of Object.entries(bnfMag)) {
+      if (k === "original_title" || k === "bnf_subjects" || k === "summary") continue;
+      if (v !== null && v !== undefined && v !== "") result[k] = v;
+    }
+    result.format = "Magazine / Revue";
+    result.detected_format = "Magazine / Revue";
+    if (result.title && !result.series_name) result.series_name = result.title;
+    if (!result.author) result.author = result.publisher || "Rédaction / Collectif";
+    return { best: result, results: [result] };
+  }
 
   // Run BnF, Goodreads (initial), OpenLibrary, and Google Books in parallel for maximum speed!
   const [bnfData, grInitial, olData, gbRes] = await Promise.all([
@@ -2136,7 +2184,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
             b.publisher ? String(b.publisher).trim() : null,
             pubYear,
             pageCount,
-            ["Broché", "Poche", "Relié", "Numérique", "Audio"].includes(b.format) ? b.format : "Broché",
+            ["Broché", "Poche", "Relié", "Numérique", "Audio", "Magazine / Revue"].includes(b.format) ? b.format : "Broché",
             genresJson,
             tagsJson,
             subgJson,
