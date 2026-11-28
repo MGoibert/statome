@@ -1018,13 +1018,14 @@ async function fetchBnfMagazineSuggestions(queryStr) {
   const q = String(queryStr || "").trim();
   if (q.length < 2) return [];
   try {
-    const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.doctype+all+"s"&recordSchema=unimarcXchange&maximumRecords=10`;
+    const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.recordtype+all+"per"&recordSchema=unimarcXchange&maximumRecords=12`;
     const resp = await fetch(url, { headers: DEFAULT_HEADERS });
     if (!resp.ok) return [];
     const xml = await resp.text();
     const records = [...xml.matchAll(/<mxc:record[^>]*id="([^"]*)"[^>]*>([\s\S]*?)<\/mxc:record>/gi)];
     const out = [];
     const seen = new Set();
+    const normQ = normStr(q);
     for (const rec of records) {
       const arkId = rec[1] || "";
       const body = rec[2] || "";
@@ -1033,8 +1034,9 @@ async function fetchBnfMagazineSuggestions(queryStr) {
         const m = body.match(re);
         return m ? unescapeHtml(m[1]).trim() : "";
       };
-      const title = getField("200", "a");
-      if (!title) continue;
+      const rawTitle = getField("200", "a");
+      if (!rawTitle || rawTitle.startsWith("[")) continue;
+      const title = rawTitle.replace(/\s+/g, " ").trim();
       const key = normStr(title);
       if (!key || seen.has(key)) continue;
       seen.add(key);
@@ -1043,6 +1045,7 @@ async function fetchBnfMagazineSuggestions(queryStr) {
       const cover = arkId && body.toLowerCase().includes("couverture")
         ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1`
         : "";
+      const exactBonus = key === normQ ? 10 : (key.startsWith(normQ) ? 5 : 0);
       out.push({
         title,
         author: publisher || "Rédaction / Collectif",
@@ -1056,11 +1059,14 @@ async function fetchBnfMagazineSuggestions(queryStr) {
         series_volume: null,
         page_count: 100,
         popularity_score: null,
-        is_fr: true
+        is_fr: true,
+        _rank: exactBonus + (issn ? 2 : 0) + (cover ? 1 : 0)
       });
-      if (out.length >= 6) break;
     }
-    return out;
+    return out
+      .sort((a, b) => b._rank - a._rank)
+      .slice(0, 6)
+      .map(({ _rank, ...clean }) => clean);
   } catch {
     return [];
   }
@@ -2316,8 +2322,8 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         `INSERT INTO books
          (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
           page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url,
-          status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+          status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes, magazine_issues)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
          RETURNING id`,
         [
           userId,
@@ -2344,7 +2350,8 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
           Number(body.current_page || 0),
           body.status === "En cours" ? new Date().toISOString().slice(0, 10) : null,
           body.audio_duration_minutes ? Math.max(1, Math.round(Number(body.audio_duration_minutes))) : null,
-          Number(body.audio_current_minutes || 0)
+          Number(body.audio_current_minutes || 0),
+          Array.isArray(body.magazine_issues) ? JSON.stringify(body.magazine_issues) : null
         ]
       );
       return { status: 200, data: { ok: true, id: rows[0] ? Number(rows[0].id) : null } };
