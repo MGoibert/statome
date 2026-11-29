@@ -505,31 +505,28 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
   const author = String((info && info.author) || "").trim();
   const series = String((info && info.series_name) || "").trim();
   const shelves = Array.isArray(info && info.structuredLabels)
-    ? info.structuredLabels.slice(0, 15).join(", ")
+    ? info.structuredLabels.slice(0, 8).join(", ")
     : "";
-  const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 550);
-  const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
+  const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 280);
+  const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join("|");
   const categorizedTropes = Object.entries(VALID_BOOK_TROPES_BY_CATEGORY)
-    .map(([cat, items]) => `- ${cat}: ${items.join(" | ")}`)
+    .map(([cat, items]) => `${cat}: ${items.join("|")}`)
     .join("\n");
 
   const systemPrompt =
-    "Tu es un libraire francophone expert. Analyse UNIQUEMENT le livre fourni et réponds en JSON STRICT (sans texte autour).\n" +
-    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<0 à 5 tropes exacts>"]}\n` +
-    `Genres autorisés (EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
-    `Sous-genres autorisés (1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
-    "Tropes autorisés (choisis UNIQUEMENT les 0 à 5 tropes vraiment centraux dans CE livre, par famille — [] est autorisé pour un essai/non-fiction ou si aucun trope ne convient) :\n" +
-    `${categorizedTropes}\n` +
-    "Règles impératives :\n" +
-    "1. Commence toujours par les 1-2 tropes qui définissent le cœur du livre (ex: Dystopie / Rébellion + Survie pour une dystopie ; Whodunit + Huis clos pour un polar à énigme ; Maison hantée / Fantômes + Huis clos + Folie & Paranoïa pour de l'horreur psychologique).\n" +
-    "2. Si le livre est une Romantasy ou comporte une forte romance centrale, inclus OBLIGATOIREMENT 1 à 2 tropes de la famille Romance & Relations en plus des tropes d'univers.\n" +
-    "3. Rigueur stricte : ne mets JAMAIS Magie ou Portail / Autre monde pour de l'horreur/fantastique psychologique sans système de magie, ni Enemies to Lovers sans véritable arc amoureux ennemis-vers-amoureux. Ne meuble jamais.";
+    "Libraire expert. Réponds en JSON STRICT uniquement: {\"genre\":\"\",\"subgenres\":[],\"tropes\":[]}.\n" +
+    `Genres (1 exact): ${VALID_BOOK_MAIN_GENRES.join("|")}\n` +
+    `Sous-genres (1-2 cohérents): ${subgenreList}\n` +
+    `Tropes (0-5 centraux uniquement, [] si essai/non-fiction):\n${categorizedTropes}\n` +
+    "Règles: 1) Cœur du livre d'abord (ex: Dystopie/Survie, Whodunit/Huis clos, Maison hantée/Folie). " +
+    "2) En Romantasy/Romance, inclure 1-2 tropes Romance & Relations + univers. " +
+    "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux. Jamais de remplissage.";
 
   const userPrompt =
     `Titre: ${title}\n` +
     (author ? `Auteur: ${author}\n` : "") +
     (series ? `Saga: ${series}\n` : "") +
-    (shelves ? `Tags lecteurs: ${shelves}\n` : "") +
+    (shelves ? `Tags: ${shelves}\n` : "") +
     (summary ? `Résumé: ${summary}` : "");
 
   try {
@@ -538,7 +535,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
       ],
-      max_tokens: 280,
+      max_tokens: 180,
       temperature: 0.1,
       response_format: { type: "json_object" }
     });
@@ -2291,9 +2288,10 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         }
       }
       const googleBooksApiKey = (env && env.GOOGLE_BOOKS_API_KEY) || process.env.GOOGLE_BOOKS_API_KEY || "";
-      const aiBinding = (env && env.AI) || null;
+      const skipAi = Boolean(body.skip_ai || query.skip_ai === "1" || query.skip_ai === "true");
+      const aiBinding = skipAi ? null : ((env && env.AI) || null);
       const { best, results } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding);
-      if (cacheKey && best && best.title) {
+      if (cacheKey && best && best.title && !skipAi) {
         neonQuery(
           connStr,
           `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())

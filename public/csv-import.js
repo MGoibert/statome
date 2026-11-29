@@ -425,7 +425,7 @@
           batch.map(async (b) => {
             try {
               const q = b.isbn ? b.isbn : `${b.title} ${b.author || ""}`.trim();
-              const metaRes = await window.apiCall("enrich_book", { q });
+              const metaRes = await window.apiCall("enrich_book", { q, skip_ai: true });
               const m = metaRes && metaRes.best;
               if (m) {
                 const patch = {};
