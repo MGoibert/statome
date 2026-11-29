@@ -34,6 +34,8 @@ const {
   isMagazineFormat,
   cleanFrenchSummary,
   isFrenchSummaryText,
+  normalizePrimaryAuthorClient,
+  authorOrderAgnosticKeyClient,
   searchAppleAuthorsClient,
   fetchAppleFrenchSummaryClient,
   computeAppleReleasesRadarClient
@@ -251,6 +253,32 @@ function setSyncStatus(syncing, text) {
     label.textContent = text || "Synchronisé";
   }
 }
+
+window.isAuthorFollowed = function (rawAuthor) {
+  const key = authorOrderAgnosticKeyClient(rawAuthor || "");
+  if (key.length < 3 || /\b(inconnu|collectif|redaction|anonyme)\b/.test(key)) return false;
+  const list = (state.radarPrefs && Array.isArray(state.radarPrefs.followed_authors)) ? state.radarPrefs.followed_authors : [];
+  return list.some((a) => authorOrderAgnosticKeyClient(typeof a === "object" ? a.name : a) === key);
+};
+
+window.setAuthorFollowed = async function (rawAuthor, shouldFollow, artistId = null) {
+  const cleanName = normalizePrimaryAuthorClient(rawAuthor || "");
+  const key = authorOrderAgnosticKeyClient(cleanName);
+  if (key.length < 3 || /\b(inconnu|collectif|redaction|anonyme)\b/.test(key)) return false;
+  const prefs = state.radarPrefs || { followed_authors: [], muted_authors: [], hidden_keys: [] };
+  const filtered = (prefs.followed_authors || []).filter(
+    (a) => authorOrderAgnosticKeyClient(typeof a === "object" ? a.name : a) !== key
+  );
+  if (shouldFollow) {
+    filtered.push(artistId ? { name: cleanName, artist_id: Number(artistId) } : cleanName);
+  }
+  prefs.followed_authors = filtered;
+  state.radarPrefs = prefs;
+  state.radarData = null;
+  saveLocalCache();
+  await apiCall("save_radar_prefs", prefs).catch(() => {});
+  return shouldFollow;
+};
 
 function getAuthToken() {
   try {

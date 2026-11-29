@@ -145,6 +145,13 @@ window.openFinishBookModal = function (bookId) {
     <label>Votre avis & critique finale</label>
     <textarea id="fin-review" rows="3" placeholder="Ce que vous avez pensé de cette œuvre...">${escapeHtml(book.final_review || "")}</textarea>
 
+    ${(!isMagazineFormat(book.format) && authorOrderAgnosticKeyClient(book.author || "").length >= 3 && !/\b(inconnu|collectif|redaction|anonyme)\b/.test(authorOrderAgnosticKeyClient(book.author || ""))) ? `
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(129,140,248,0.35);cursor:pointer;color:var(--text);font-size:0.81rem;">
+        <input type="checkbox" id="fin-follow-author" ${window.isAuthorFollowed(book.author) ? "checked" : ""} style="width:auto;margin:0;" />
+        <span>🔔 Suivre les prochaines sorties de <b>${escapeHtml(normalizePrimaryAuthorClient(book.author))}</b></span>
+      </label>
+    ` : ""}
+
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
       <button class="btn btn-success" onclick="window.confirmFinishBook(${book.id}, ${book.page_count})">✅ Clôturer la lecture</button>
       <button class="btn" onclick="window.closeModal()">Annuler</button>
@@ -153,9 +160,14 @@ window.openFinishBookModal = function (bookId) {
 };
 
 window.confirmFinishBook = async function (bookId, pageCount) {
+  const book = state.books.find((b) => b.id === Number(bookId));
   const finished_at = document.getElementById("fin-date").value || localDateKey(new Date());
   const final_review = document.getElementById("fin-review").value.trim() || null;
+  const followChk = document.getElementById("fin-follow-author");
   const ratings = readRatingSliders("fin");
+  if (book && followChk && Boolean(followChk.checked) !== window.isAuthorFollowed(book.author)) {
+    await window.setAuthorFollowed(book.author, Boolean(followChk.checked));
+  }
   window.closeModal();
   await apiCall("update_book", {
     book_id: bookId,
@@ -894,6 +906,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       </div>
     `;
   } else if (subTab === "eval") {
+    const canFollowEval = !isMagBook && authorOrderAgnosticKeyClient(book.author || "").length >= 3 && !/\b(inconnu|collectif|redaction|anonyme)\b/.test(authorOrderAgnosticKeyClient(book.author || ""));
     tabBody = `
       <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
         Ajustez vos notes par pas de 0.25 (si la Note Globale reste à 0.0 mais que vous notez les critères, leur moyenne est calculée automatiquement).
@@ -901,6 +914,12 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       ${renderRatingSlidersHtml(book, "ed")}
       <label>Votre critique / avis final</label>
       <textarea id="ed-final-review" rows="4" placeholder="Votre critique complète...">${escapeHtml(book.final_review || "")}</textarea>
+      ${canFollowEval ? `
+        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(129,140,248,0.35);cursor:pointer;color:var(--text);font-size:0.81rem;">
+          <input type="checkbox" id="ed-follow-author" ${window.isAuthorFollowed(book.author) ? "checked" : ""} style="width:auto;margin:0;" />
+          <span>🔔 Suivre les prochaines sorties de <b>${escapeHtml(normalizePrimaryAuthorClient(book.author))}</b></span>
+        </label>
+      ` : ""}
       <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.saveBookRatings(${book.id})">
         💾 Enregistrer l'évaluation détaillée
       </button>
@@ -978,6 +997,9 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     book.rating_global ? `<b style="color:#FBBF24;">★ ${book.rating_global}/5</b>` : ""
   ].filter(Boolean).join(" • ");
 
+  const canFollowHeader = !isMagBook && authorOrderAgnosticKeyClient(book.author || "").length >= 3 && !/\b(inconnu|collectif|redaction|anonyme)\b/.test(authorOrderAgnosticKeyClient(book.author || ""));
+  const isAuthFollowed = canFollowHeader && window.isAuthorFollowed(book.author);
+
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:start;gap:12px;">
       <div style="display:flex;gap:12px;align-items:center;flex:1;min-width:0;">
@@ -987,8 +1009,13 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
         }
         <div style="flex:1;min-width:0;">
           <h3 style="margin:0;overflow-wrap:anywhere;">${escapeHtml(book.title)}</h3>
-          <div style="font-size:0.82rem;color:var(--muted);overflow-wrap:anywhere;margin-top:2px;">
-            ${escapeHtml(book.author)}${!isMagBook && book.series_name ? ` • <span style="color:var(--primary-light);font-weight:600;">${escapeHtml(book.series_name)}${book.series_volume ? ` #${book.series_volume}` : ""}</span>` : ""}
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted);overflow-wrap:anywhere;margin-top:2px;">
+            <span>${escapeHtml(book.author)}${!isMagBook && book.series_name ? ` • <span style="color:var(--primary-light);font-weight:600;">${escapeHtml(book.series_name)}${book.series_volume ? ` #${book.series_volume}` : ""}</span>` : ""}</span>
+            ${canFollowHeader ? `
+              <button type="button" id="modal-follow-author-btn" class="meta-tag" style="cursor:pointer;padding:2px 8px;font-size:0.69rem;${isAuthFollowed ? "color:#34D399;border-color:rgba(52,211,153,0.5);background:rgba(16,185,129,0.16);" : "color:var(--primary-light);border-color:rgba(129,140,248,0.45);background:rgba(99,102,241,0.14);"}" onclick="window.toggleModalFollowAuthor(${book.id})">
+                ${isAuthFollowed ? "🔔 Suivi ✓" : "🔔 Suivre l'auteur"}
+              </button>
+            ` : ""}
           </div>
           <div style="font-size:0.74rem;color:#94A3B8;margin-top:3px;">${headerMetaParts}</div>
         </div>
@@ -1556,20 +1583,32 @@ window.startBookReread = async function (bookId) {
   window.switchTab("reading");
 };
 
+window.toggleModalFollowAuthor = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book || !book.author) return;
+  const next = !window.isAuthorFollowed(book.author);
+  await window.setAuthorFollowed(book.author, next);
+  const btn = document.getElementById("modal-follow-author-btn");
+  if (btn) {
+    btn.textContent = next ? "🔔 Suivi ✓" : "🔔 Suivre l'auteur";
+    btn.style.color = next ? "#34D399" : "var(--primary-light)";
+    btn.style.borderColor = next ? "rgba(52,211,153,0.5)" : "rgba(129,140,248,0.45)";
+    btn.style.background = next ? "rgba(16,185,129,0.16)" : "rgba(99,102,241,0.14)";
+  }
+  const edChk = document.getElementById("ed-follow-author");
+  if (edChk) edChk.checked = next;
+  if (state.activeTab === "library" && state.libViewMode === "releases") {
+    renderLibraryResultsOnly();
+  }
+};
+
 window.saveBookRatings = async function (bookId) {
   const ratings = readRatingSliders("ed");
   const final_review = document.getElementById("ed-final-review").value.trim() || null;
   const ratedBook = state.books.find((b) => b.id === Number(bookId));
-  // Si un livre reçoit ≥ 4/5 et que son auteur avait été masqué du radar, le réactiver automatiquement
-  if (ratedBook && Number(ratings.rating_global || 0) >= 4.0 && state.radarPrefs && Array.isArray(state.radarPrefs.muted_authors) && state.radarPrefs.muted_authors.length > 0) {
-    const bAuthKey = normStr(ratedBook.author || "").split(" ").filter((w) => w.length >= 2).sort().join(" ");
-    const beforeLen = state.radarPrefs.muted_authors.length;
-    state.radarPrefs.muted_authors = state.radarPrefs.muted_authors.filter(
-      (a) => normStr(typeof a === "object" ? a.name : a).split(" ").filter((w) => w.length >= 2).sort().join(" ") !== bAuthKey
-    );
-    if (state.radarPrefs.muted_authors.length !== beforeLen) {
-      apiCall("save_radar_prefs", state.radarPrefs).catch(() => {});
-    }
+  const followChk = document.getElementById("ed-follow-author");
+  if (ratedBook && followChk && Boolean(followChk.checked) !== window.isAuthorFollowed(ratedBook.author)) {
+    await window.setAuthorFollowed(ratedBook.author, Boolean(followChk.checked));
   }
   window.closeModal();
   await apiCall("update_book", {

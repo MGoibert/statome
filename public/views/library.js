@@ -580,19 +580,19 @@ function renderRadarAuthorSuggestionsBox() {
     ((state.radarData && state.radarData.tracked_authors) || []).map((a) => authorAgnosticKeyClient(a.name))
   );
   box.innerHTML = `
-    <div style="display:grid;gap:6px;margin-bottom:8px;">
+    <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-bottom:8px;width:100%;max-width:100%;">
       ${items.map((cand, idx) => {
-        const already = trackedKeys.has(authorAgnosticKeyClient(cand.name));
+        const already = window.isAuthorFollowed(cand.name);
         const samples = Array.isArray(cand.sample_books) && cand.sample_books.length > 0
-          ? cand.sample_books.join(" • ")
+          ? cand.sample_books.slice(0, 2).map((t) => (t.length > 34 ? t.slice(0, 33).trim() + "…" : t)).join(" • ")
           : "Catalogue Apple Books FR";
         return `
-          <div style="display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.78);border:1px solid var(--border);">
+          <div style="display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.78);border:1px solid var(--border);min-width:0;max-width:100%;overflow:hidden;">
             ${cand.cover_url
               ? `<img src="${escapeHtml(cand.cover_url)}" style="width:32px;height:48px;object-fit:cover;border-radius:5px;flex-shrink:0;" />`
               : `<div style="width:32px;height:48px;background:#334155;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0;">✍️</div>`
             }
-            <div style="flex:1;min-width:0;">
+            <div style="flex:1;min-width:0;overflow:hidden;">
               <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cand.name)}</div>
               <div style="font-size:0.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📚 ${escapeHtml(samples)}</div>
             </div>
@@ -618,43 +618,34 @@ function renderReleasesRadarHtml(resultsEl) {
   const trackedAuthors = r.tracked_authors || [];
 
   resultsEl.innerHTML = `
-    <div class="card" style="padding:12px;margin-bottom:12px;background:rgba(99,102,241,0.1);border-color:rgba(129,140,248,0.35);">
+    <div class="card" style="padding:12px;margin-bottom:12px;background:rgba(99,102,241,0.1);border-color:rgba(129,140,248,0.35);min-width:0;max-width:100%;overflow:hidden;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <div>
+        <div style="min-width:0;flex:1;">
           <div style="font-weight:800;font-size:0.92rem;color:var(--primary-light);">📅 Radar des Sorties VF</div>
           <div style="font-size:0.76rem;color:var(--muted);margin-top:2px;">
-            Veille auto sur vos sagas en cours (${r.tracked_sagas_count || 0}) et vos auteurs favoris ≥ 4★ / suivis (${trackedAuthors.length}).
+            Veille sur vos sagas commencées (${r.tracked_sagas_count || 0}) et vos auteurs suivis (${trackedAuthors.length}).
           </div>
         </div>
-        <button type="button" class="btn" style="padding:6px 10px;font-size:0.76rem;" onclick="window.loadReleasesRadar(true)" ${state.radarLoading ? "disabled" : ""}>
+        <button type="button" class="btn" style="padding:6px 10px;font-size:0.76rem;flex-shrink:0;" onclick="window.loadReleasesRadar(true)" ${state.radarLoading ? "disabled" : ""}>
           ${state.radarLoading ? "⏳ Scan..." : "🔄 Actualiser"}
         </button>
       </div>
 
-      <details style="margin-top:8px;" ${state.radarManageOpen ? "open" : ""} ontoggle="state.radarManageOpen = this.open">
+      <details style="margin-top:8px;min-width:0;max-width:100%;" ${state.radarManageOpen ? "open" : ""} ontoggle="state.radarManageOpen = this.open">
         <summary style="cursor:pointer;font-size:0.76rem;font-weight:700;color:var(--primary-light);">
           🔔 Gérer mes auteurs suivis (${trackedAuthors.length})
         </summary>
-        <div style="margin-top:8px;">
+        <div style="margin-top:8px;min-width:0;max-width:100%;overflow:hidden;">
           <input type="search" id="radar-follow-input" value="${escapeHtml(state.radarAuthorQuery || "")}" placeholder="🔍 Chercher un auteur à suivre (ex: Sanderson, Maas, Dabos…)" oninput="window.onRadarAuthorSearchInput(this.value)" style="margin-bottom:8px;" />
-          <div id="radar-author-suggestions"></div>
+          <div id="radar-author-suggestions" style="min-width:0;max-width:100%;overflow:hidden;"></div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
             ${trackedAuthors.map((a) => `
-              <span class="meta-tag" style="gap:5px;padding:4px 9px;">
-                <span>${a.followed ? "🔔" : "⭐"} ${escapeHtml(a.name)}</span>
-                <span style="cursor:pointer;color:#FCA5A5;font-weight:800;" title="Retirer cet auteur du radar" onclick="window.removeRadarAuthor('${escapeJsAttr(a.name)}', ${Boolean(a.followed)})">✕</span>
+              <span class="meta-tag" style="gap:5px;padding:4px 9px;max-width:100%;">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔔 ${escapeHtml(a.name)}</span>
+                <span style="cursor:pointer;color:#FCA5A5;font-weight:800;flex-shrink:0;" title="Ne plus suivre cet auteur" onclick="window.removeRadarAuthor('${escapeJsAttr(a.name)}')">✕</span>
               </span>
-            `).join("") || `<span style="font-size:0.75rem;color:var(--muted);">Notez un livre ≥ 4★ ou recherchez un auteur ci-dessus pour le suivre.</span>`}
+            `).join("") || `<span style="font-size:0.75rem;color:var(--muted);">Aucun auteur suivi pour l'instant — recherchez un auteur ci-dessus ou cliquez sur « 🔔 Suivre » depuis la fiche d'un livre.</span>`}
           </div>
-          ${(state.radarPrefs && Array.isArray(state.radarPrefs.muted_authors) && state.radarPrefs.muted_authors.length > 0) ? `
-            <div style="margin-top:8px;padding-top:7px;border-top:1px dashed var(--border);font-size:0.73rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
-              <span>🔇 Masqués :</span>
-              ${state.radarPrefs.muted_authors.map((ma) => {
-                const mName = typeof ma === "object" ? (ma.name || "") : String(ma || "");
-                return `<button type="button" class="btn" style="padding:2px 8px;font-size:0.7rem;" title="Réactiver cet auteur" onclick="window.unmuteRadarAuthor('${escapeJsAttr(mName)}')">↺ ${escapeHtml(mName)}</button>`;
-              }).join("")}
-            </div>
-          ` : ""}
         </div>
       </details>
     </div>
@@ -734,17 +725,10 @@ window.onRadarAuthorSearchInput = function (val) {
 window.selectRadarAuthorToFollow = async function (idx) {
   const cand = (state.radarAuthorSuggestions || [])[idx];
   if (!cand || !cand.name) return;
-  const prefs = state.radarPrefs || { followed_authors: [], muted_authors: [], hidden_keys: [] };
-  const targetKey = authorAgnosticKeyClient(cand.name);
-  prefs.muted_authors = (prefs.muted_authors || []).filter((a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) !== targetKey);
-  prefs.followed_authors = (prefs.followed_authors || []).filter((a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) !== targetKey);
-  prefs.followed_authors.push(cand.artist_id ? { name: cand.name, artist_id: Number(cand.artist_id) } : cand.name);
-  state.radarPrefs = prefs;
   state.radarAuthorQuery = "";
   state.radarAuthorSuggestions = [];
   state.radarManageOpen = true;
-  saveLocalCache();
-  await apiCall("save_radar_prefs", prefs).catch(() => {});
+  await window.setAuthorFollowed(cand.name, true, cand.artist_id || null);
   await window.loadReleasesRadar(true);
 };
 
@@ -819,33 +803,9 @@ window.hideRadarRelease = async function (key) {
   await apiCall("save_radar_prefs", prefs).catch(() => {});
 };
 
-window.removeRadarAuthor = async function (name, wasFollowed) {
-  const prefs = state.radarPrefs || { followed_authors: [], muted_authors: [], hidden_keys: [] };
-  const targetKey = authorAgnosticKeyClient(name);
-  prefs.followed_authors = (prefs.followed_authors || []).filter(
-    (a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) !== targetKey
-  );
-  // N'ajoute aux auteurs masqués QUE s'il s'agissait d'un auteur auto-détecté (⭐) de la bibliothèque
-  if (!wasFollowed && !(prefs.muted_authors || []).some((a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) === targetKey)) {
-    prefs.muted_authors = [...(prefs.muted_authors || []), name];
-  }
-  state.radarPrefs = prefs;
+window.removeRadarAuthor = async function (name) {
   state.radarManageOpen = true;
-  saveLocalCache();
-  await apiCall("save_radar_prefs", prefs).catch(() => {});
-  await window.loadReleasesRadar(true);
-};
-
-window.unmuteRadarAuthor = async function (name) {
-  const prefs = state.radarPrefs || { followed_authors: [], muted_authors: [], hidden_keys: [] };
-  const targetKey = authorAgnosticKeyClient(name);
-  prefs.muted_authors = (prefs.muted_authors || []).filter(
-    (a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) !== targetKey
-  );
-  state.radarPrefs = prefs;
-  state.radarManageOpen = true;
-  saveLocalCache();
-  await apiCall("save_radar_prefs", prefs).catch(() => {});
+  await window.setAuthorFollowed(name, false);
   await window.loadReleasesRadar(true);
 };
 

@@ -403,8 +403,9 @@
   }
 
   /**
-   * Calcule le Radar des Sorties VF directement depuis le navigateur via Apple Books FR (`lookup?sort=recent`),
-   * garantissant 0 blocage IP datacenter et 100 % des précommandes / nouveautés chronologiques.
+   * Calcule le Radar des Sorties VF directement depuis le navigateur via Apple Books FR (`lookup?sort=recent`) :
+   * - Sagas commencées (`En cours` / `Terminé`) : uniquement les prochains tomes de CES sagas.
+   * - Auteurs suivis : UNIQUEMENT les auteurs explicitement suivis par l'utilisateur (`followed_authors`), sans ajout surprise.
    */
   async function computeAppleReleasesRadarClient(books = [], radarPrefs = {}) {
     const today = localDateKey(new Date());
@@ -413,15 +414,11 @@
     const recentFloorIso = localDateKey(cutoffDt);
 
     const rawFollowed = Array.isArray(radarPrefs.followed_authors) ? radarPrefs.followed_authors : [];
-    const mutedKeySet = new Set(
-      (Array.isArray(radarPrefs.muted_authors) ? radarPrefs.muted_authors : []).map((a) => authorOrderAgnosticKeyClient(typeof a === "object" ? a.name : a))
-    );
     const hiddenSet = new Set(Array.isArray(radarPrefs.hidden_keys) ? radarPrefs.hidden_keys : []);
 
     const ownedTitleKeys = new Set();
     const ownedSagaVols = new Map();
     const sagaStats = new Map();
-    const authorStats = new Map();
 
     for (const b of books || []) {
       if (!b || isMagazineFormat(b.format)) continue;
@@ -437,7 +434,7 @@
         if (!ownedSagaVols.has(sNorm)) ownedSagaVols.set(sNorm, new Set());
         if (vol !== null && !isNaN(vol)) ownedSagaVols.get(sNorm).add(vol);
 
-        if (b.status !== "DNF") {
+        if (b.status === "En cours" || b.status === "Terminé") {
           const cur = sagaStats.get(sNorm) || {
             name: sName,
             norm: sNorm,
@@ -446,71 +443,38 @@
             activeScore: 0
           };
           if (vol !== null && vol > cur.maxVol) cur.maxVol = vol;
-          if (b.status === "En cours") cur.activeScore += 5;
-          else if (b.status === "Terminé") cur.activeScore += 3;
-          else if (b.status === "Bibliothèque") cur.activeScore += 1;
+          cur.activeScore += b.status === "En cours" ? 5 : 3;
           sagaStats.set(sNorm, cur);
         }
       }
-
-      const rawAuth = normalizePrimaryAuthorClient(b.author || "");
-      const aKey = authorOrderAgnosticKeyClient(rawAuth);
-      if (
-        aKey.length >= 4 &&
-        !mutedKeySet.has(aKey) &&
-        !/\b(inconnu|collectif|redaction|anonyme)\b/.test(aKey)
-      ) {
-        const st = authorStats.get(aKey) || { name: rawAuth, key: aKey, maxRating: 0, count: 0, reading: false };
-        if (Number(b.rating_global || 0) > st.maxRating) st.maxRating = Number(b.rating_global);
-        if (b.status === "Terminé" || b.status === "En cours") st.count += 1;
-        if (b.status === "En cours") st.reading = true;
-        authorStats.set(aKey, st);
-      }
     }
 
-    const targetAuthorsMap = new Map();
+    // 1. Auteurs explicitement suivis par le lecteur (aucun auteur injecté automatiquement !)
+    const followedMap = new Map();
     for (const fa of rawFollowed) {
       const cleanA = typeof fa === "object" && fa ? String(fa.name || "").trim() : String(fa || "").trim();
       const explicitId = typeof fa === "object" && fa && fa.artist_id ? Number(fa.artist_id) : null;
       const aKey = authorOrderAgnosticKeyClient(cleanA);
-      if (aKey.length >= 3 && !mutedKeySet.has(aKey)) {
-        targetAuthorsMap.set(aKey, { name: cleanA, key: aKey, artist_id: explicitId, followed: true });
+      if (aKey.length >= 3 && !followedMap.has(aKey)) {
+        followedMap.set(aKey, { name: cleanA, key: aKey, artist_id: explicitId, followed: true, sagaOnly: false });
       }
     }
 
-    const rankedLibAuthors = Array.from(authorStats.values())
-      .filter((a) => a.maxRating >= 4.0 || a.count >= 2 || a.reading)
-      .sort((a, b) => (b.maxRating * 10 + b.count * 3 + (b.reading ? 8 : 0)) - (a.maxRating * 10 + a.count * 3 + (a.reading ? 8 : 0)));
-
-    for (const a of rankedLibAuthors) {
-      if (targetAuthorsMap.size >= 14) break;
-      if (!targetAuthorsMap.has(a.key)) {
-        targetAuthorsMap.set(a.key, { name: a.name, key: a.key, artist_id: null, followed: false });
-      }
-    }
-    if (targetAuthorsMap.size < 4) {
-      for (const a of authorStats.values()) {
-        if (targetAuthorsMap.size >= 8) break;
-        if (!targetAuthorsMap.has(a.key)) {
-          targetAuthorsMap.set(a.key, { name: a.name, key: a.key, artist_id: null, followed: false });
-        }
-      }
-    }
-
+    // 2. Sagas entamées dont l'auteur n'est pas suivi : interrogées UNIQUEMENT pour détecter le tome suivant de cette saga
     const topSagas = Array.from(sagaStats.values())
       .filter((s) => s.activeScore > 0)
       .sort((a, b) => b.activeScore - a.activeScore)
       .slice(0, 10);
 
+    const queryAuthorsMap = new Map(followedMap);
     for (const sg of topSagas) {
-      const firstAuth = sg.author.split(",")[0].trim();
-      const aKey = authorOrderAgnosticKeyClient(firstAuth);
-      if (aKey.length >= 4 && !mutedKeySet.has(aKey) && !targetAuthorsMap.has(aKey) && targetAuthorsMap.size < 16) {
-        targetAuthorsMap.set(aKey, { name: firstAuth, key: aKey, artist_id: null, followed: false });
+      const aKey = authorOrderAgnosticKeyClient(sg.author);
+      if (aKey.length >= 4 && !queryAuthorsMap.has(aKey) && queryAuthorsMap.size < 18) {
+        queryAuthorsMap.set(aKey, { name: sg.author, key: aKey, artist_id: null, followed: false, sagaOnly: true });
       }
     }
 
-    const authorList = Array.from(targetAuthorsMap.values());
+    const queryList = Array.from(queryAuthorsMap.values());
     const isBoxOrGuide = (t) =>
       /^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(t) ||
       /\b(?:intégrale|integrale|coffret|box\s*set|omnibus|tomes?\s*\d+\s*[-àa]\s*\d+)\b/i.test(t) ||
@@ -566,7 +530,7 @@
       }
     };
 
-    const rawBatches = await Promise.all(authorList.map(fetchByAuthor));
+    const rawBatches = await Promise.all(queryList.map(fetchByAuthor));
     const candidatesByKey = new Map();
     const unseenSagaHighestByKey = new Map();
 
@@ -621,6 +585,8 @@
           ((resolvedVol !== null && resolvedVol > matchedSaga.maxVol) || isFuture)
         );
 
+        // Si cet auteur n'est pas suivi explicitement (interrogé uniquement pour une saga entamée), ne garder QUE la suite de cette saga !
+        if (authorObj.sagaOnly && !isSagaNext) continue;
         if (!isFuture && !isSagaNext && relIso < recentFloorIso) continue;
         if (!isFuture && !matchedSaga && resolvedVol !== null && resolvedVol > 1) continue;
 
@@ -678,14 +644,15 @@
       })
       .slice(0, 24);
 
+    const followedList = Array.from(followedMap.values());
     return {
       upcoming,
       recent,
-      tracked_authors: authorList.map((a) => ({
+      tracked_authors: followedList.map((a) => ({
         name: a.canonicalName || a.name,
         raw_name: a.name,
         artist_id: a.resolvedArtistId || a.artist_id || null,
-        followed: a.followed
+        followed: true
       })),
       tracked_sagas_count: topSagas.length
     };
@@ -704,6 +671,8 @@
     isMagazineFormat,
     cleanFrenchSummary,
     isFrenchSummaryText,
+    normalizePrimaryAuthorClient,
+    authorOrderAgnosticKeyClient,
     searchAppleAuthorsClient,
     fetchAppleFrenchSummaryClient,
     computeAppleReleasesRadarClient
