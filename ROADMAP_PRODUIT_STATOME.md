@@ -44,6 +44,20 @@
 
 ---
 
+## 🔮 P4 bis — Veille Sorties & Découverte *(Points à étudier / discuter)*
+
+- [ ] **Radar « Prochaines sorties de mes Sagas & Auteurs suivis »**
+  - Suivi automatique des sagas en cours (détection tome `N+1` paru ou en précommande) + bouton `🔔 Suivre` sur un auteur (ou détection auto des auteurs favoris ≥ 4/5).
+  - Vue dédiée **« 📅 Sorties à venir »** en timeline + bouton 1 clic `+ Ajouter à ma Wishlist` + option d'ajout manuel d'une date de sortie.
+  - Sources propres envisagées : **Apple Books FR** (précommandes FR avec date exacte + couverture HD), Google Books, BnF, OpenLibrary (avec cache partagé Neon).
+- [ ] **Alertes proactives de sorties**
+  - Email récapitulatif opt-in (hebdo ou mensuel) via **Resend** + **Cron Trigger Cloudflare Workers** (gratuit, plus fiable sur iOS que les push PWA).
+- [ ] **Découverte : « Sorties les plus attendues » & « Recommandées pour toi »**
+  - Croisement des sorties à venir avec l'**ADN StaTome** du lecteur (genres, sous-genres, tropes et auteurs coups de cœur).
+  - Sources propres envisagées (sans scraping Goodreads/Babelio) : **API GraphQL Hardcover.app** (livres à paraître triés par nombre de « Want to Read »), **Apple Marketing Tools RSS FR** + **Apple Books FR**, et à terme signal communautaire anonyme des **Wishlists StaTome**.
+
+---
+
 ## 💳 P5 — Monétisation & Professionnalisation (TomeFab)
 
 - [ ] **Nom de domaine dédié** (ex. `statome.app` ou `app.tomefab.io`) relié au Worker Cloudflare.
