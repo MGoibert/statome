@@ -570,56 +570,175 @@ function getHighestRegularIssueNumber(book) {
   return maxN;
 }
 
+const magAnchorProbedIds = {};
+
+async function fetchLatestMagazineAnchorClient(title) {
+  const cleanT = String(title || "").trim();
+  if (cleanT.length < 2) return null;
+  const normBase = cleanT
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!normBase) return null;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 2600) : null;
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanT)}&country=fr&media=ebook&limit=50`;
+    const resp = await fetch(url, { signal: controller ? controller.signal : undefined });
+    if (!resp.ok) return null;
+    const json = await resp.json();
+    const results = Array.isArray(json && json.results) ? json.results : [];
+    let best = null;
+    for (const r of results) {
+      const name = String(r.trackName || "").trim();
+      const relIso = String(r.releaseDate || "").slice(0, 10);
+      if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(relIso)) continue;
+      if (/\b(?:hors[- ]?s[ée]rie|hs|int[ée]grale|coffret|best\s*of|anthologie|sp[ée]cial\s+compilation)\b/i.test(name)) continue;
+      const normName = name
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+      if (!normName.includes(normBase)) continue;
+      // Extraire le numéro de fascicule (ex: "n° 117", "Tome 604", "- 604", "#117", "586")
+      const explicitM = name.match(/(?:\bn[°o.]|\bnum[ée]ro|\btome|\bvol\.?|#)\s*(\d{1,4})\b/i);
+      const dashM = name.match(/[-–—]\s*(\d{1,4})\b/);
+      const tailM = name.match(/\b(\d{1,4})\s*$/);
+      const rawNum = (explicitM && explicitM[1]) || (dashM && dashM[1]) || (tailM && tailM[1]) || "";
+      if (!rawNum) continue;
+      const num = parseInt(rawNum, 10);
+      if (isNaN(num) || num <= 0 || (num >= 1950 && num <= 2035)) continue;
+      if (!best || num > best.refNumber || (num === best.refNumber && relIso > best.refDateIso)) {
+        best = { refNumber: num, refDateIso: relIso, refMonth: relIso.slice(0, 7) };
+      }
+    }
+    return best;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function addDaysToIso(isoDate, days) {
+  const m = String(isoDate || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "";
+  const dt = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10) + days);
+  return localDateKey(dt);
+}
+
 function computeMagazineReleaseStatus(book) {
   if (!book || book.format !== "Magazine / Revue" || !book.magazine_frequency) {
     return { active: false };
   }
   const freq = book.magazine_frequency;
-  const lastNumber = getHighestRegularIssueNumber(book);
-  const nextNumber = lastNumber !== null ? lastNumber + 1 : null;
+  const userMaxNum = getHighestRegularIssueNumber(book);
+  const refNum = book.magazine_ref_number ? Number(book.magazine_ref_number) : null;
   const rawRef = String(book.magazine_last_release_date || "").trim();
 
   if (isMonthlyGranularityFreq(freq)) {
-    const lastYm = /^\d{4}-\d{2}/.test(rawRef) ? rawRef.slice(0, 7) : "";
-    if (!lastYm) {
-      return { active: true, mode: "month", status: "needs_date", freq, lastNumber, nextNumber };
+    const refYm = /^\d{4}-\d{2}/.test(rawRef) ? rawRef.slice(0, 7) : "";
+    if (!refYm) {
+      return { active: true, mode: "month", status: "needs_date", freq, lastNumber: userMaxNum, nextNumber: userMaxNum !== null ? userMaxNum + 1 : null };
     }
-    const monthStep = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 }[freq] || 1;
-    const nextYm = addMonthsToYm(lastYm, monthStep);
+    const step = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 }[freq] || 1;
     const todayYm = localMonthKey(new Date());
+
+    if (refNum && refNum > 0) {
+      const [ry, rm] = refYm.split("-").map(Number);
+      const [ty, tm] = todayYm.split("-").map(Number);
+      const monthsElapsed = (ty - ry) * 12 + (tm - rm);
+      const stepsElapsed = Math.max(0, Math.floor(monthsElapsed / step));
+      const currentEstNum = refNum + stepsElapsed;
+      const currentEstYm = addMonthsToYm(refYm, stepsElapsed * step);
+      const nextEstYm = addMonthsToYm(refYm, (stepsElapsed + 1) * step);
+      const isUpToDate = userMaxNum !== null && userMaxNum >= currentEstNum;
+      return {
+        active: true,
+        mode: "month",
+        hasAnchor: true,
+        status: isUpToDate ? "up_to_date" : "due",
+        freq,
+        lastNumber: userMaxNum,
+        currentEstNum,
+        currentEstLabel: formatFrenchMonthYear(currentEstYm),
+        nextNumber: isUpToDate ? Math.max(userMaxNum, currentEstNum) + 1 : currentEstNum,
+        lastDate: refYm,
+        nextDate: isUpToDate ? nextEstYm : currentEstYm,
+        lastLabel: formatFrenchMonthYear(refYm),
+        nextLabel: formatFrenchMonthYear(isUpToDate ? nextEstYm : currentEstYm)
+      };
+    }
+
+    // Fallback sans numéro de repère : comparaison par mois seul
+    const nextYm = addMonthsToYm(refYm, step);
     const status = todayYm >= nextYm ? "due" : "up_to_date";
     return {
       active: true,
       mode: "month",
+      hasAnchor: false,
       status,
       freq,
-      lastNumber,
-      nextNumber,
-      lastDate: lastYm,
+      lastNumber: userMaxNum,
+      nextNumber: userMaxNum !== null ? userMaxNum + 1 : null,
+      lastDate: refYm,
       nextDate: nextYm,
-      lastLabel: formatFrenchMonthYear(lastYm),
+      lastLabel: formatFrenchMonthYear(refYm),
       nextLabel: formatFrenchMonthYear(nextYm)
     };
   }
 
-  const lastDate = /^\d{4}-\d{2}-\d{2}$/.test(rawRef) ? rawRef : "";
-  if (!lastDate) {
-    return { active: true, mode: "date", status: "needs_date", freq, lastNumber, nextNumber };
+  // Périodicités courtes (hebdomadaire / bimensuel) : calcul à la date
+  const refDate = /^\d{4}-\d{2}-\d{2}$/.test(rawRef) ? rawRef : "";
+  if (!refDate) {
+    return { active: true, mode: "date", status: "needs_date", freq, lastNumber: userMaxNum, nextNumber: userMaxNum !== null ? userMaxNum + 1 : null };
   }
-  const nextDate = addPeriodToIsoDate(lastDate, freq);
-  if (!nextDate) return { active: false };
+  const stepDays = freq === "weekly" ? 7 : 15;
   const todayIso = localDateKey(new Date());
+
+  if (refNum && refNum > 0) {
+    const [ry, rm, rd] = refDate.split("-").map(Number);
+    const [ty, tm, td] = todayIso.split("-").map(Number);
+    const daysElapsed = Math.floor((new Date(ty, tm - 1, td) - new Date(ry, rm - 1, rd)) / 86400000);
+    const stepsElapsed = Math.max(0, Math.floor(daysElapsed / stepDays));
+    const currentEstNum = refNum + stepsElapsed;
+    const currentEstDate = addDaysToIso(refDate, stepsElapsed * stepDays);
+    const nextEstDate = addDaysToIso(refDate, (stepsElapsed + 1) * stepDays);
+    const isUpToDate = userMaxNum !== null && userMaxNum >= currentEstNum;
+    return {
+      active: true,
+      mode: "date",
+      hasAnchor: true,
+      status: isUpToDate ? "up_to_date" : "due",
+      freq,
+      lastNumber: userMaxNum,
+      currentEstNum,
+      currentEstLabel: formatShortFrenchDate(currentEstDate),
+      nextNumber: isUpToDate ? Math.max(userMaxNum, currentEstNum) + 1 : currentEstNum,
+      lastDate: refDate,
+      nextDate: isUpToDate ? nextEstDate : currentEstDate,
+      lastLabel: formatShortFrenchDate(refDate),
+      nextLabel: formatShortFrenchDate(isUpToDate ? nextEstDate : currentEstDate)
+    };
+  }
+
+  const nextDate = addPeriodToIsoDate(refDate, freq);
+  if (!nextDate) return { active: false };
   const status = todayIso >= nextDate ? "due" : "up_to_date";
   return {
     active: true,
     mode: "date",
+    hasAnchor: false,
     status,
     freq,
-    lastNumber,
-    nextNumber,
-    lastDate,
+    lastNumber: userMaxNum,
+    nextNumber: userMaxNum !== null ? userMaxNum + 1 : null,
+    lastDate: refDate,
     nextDate,
-    lastLabel: formatShortFrenchDate(lastDate),
+    lastLabel: formatShortFrenchDate(refDate),
     nextLabel: formatShortFrenchDate(nextDate)
   };
 }
@@ -3930,6 +4049,17 @@ window.submitNewBook = async function () {
     if (parsedList.length > 0) initialMagIssues = parsedList;
   }
 
+  let magRefNum = null;
+  let magRefDate = null;
+  if (d.format === "Magazine / Revue" && d.magazine_frequency) {
+    setSyncStatus(true, "Recherche du dernier numéro...");
+    const anchor = await fetchLatestMagazineAnchorClient(d.title.trim());
+    if (anchor) {
+      magRefNum = anchor.refNumber;
+      magRefDate = isMonthlyGranularityFreq(d.magazine_frequency) ? anchor.refMonth : anchor.refDateIso;
+    }
+  }
+
   const payload = {
     isbn: d.isbn.trim() || null,
     title: d.title.trim(),
@@ -3946,9 +4076,8 @@ window.submitNewBook = async function () {
     audio_duration_minutes: audioTotalMin,
     magazine_issues: initialMagIssues,
     magazine_frequency: d.format === "Magazine / Revue" ? (d.magazine_frequency || null) : null,
-    magazine_last_release_date: (d.format === "Magazine / Revue" && d.magazine_frequency && initialMagIssues && initialMagIssues.some((i) => !i.is_hs))
-      ? (isMonthlyGranularityFreq(d.magazine_frequency) ? localMonthKey(new Date()) : localDateKey(new Date()))
-      : null,
+    magazine_last_release_date: magRefDate,
+    magazine_ref_number: magRefNum,
     genres: d.genres.split(",").map((s) => s.trim()).filter(Boolean),
     tags: d.tags.split(",").map((s) => s.trim()).filter(Boolean),
     fantasy_subgenres: d.fantasy_subgenres || [],
@@ -5423,17 +5552,41 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
       `;
     };
 
+    if (book.magazine_frequency && !book.magazine_ref_number && !magAnchorProbedIds[book.id]) {
+      magAnchorProbedIds[book.id] = true;
+      fetchLatestMagazineAnchorClient(book.title).then(async (anchor) => {
+        if (!anchor) return;
+        const target = state.books.find((x) => x.id === book.id);
+        if (!target || target.magazine_ref_number) return;
+        const refVal = isMonthlyGranularityFreq(target.magazine_frequency || "") ? anchor.refMonth : anchor.refDateIso;
+        target.magazine_ref_number = anchor.refNumber;
+        target.magazine_last_release_date = refVal;
+        await apiCall("update_book", {
+          book_id: target.id,
+          data: { magazine_ref_number: anchor.refNumber, magazine_last_release_date: refVal }
+        }).catch(() => {});
+        if (state.bookModalId === target.id && state.bookModalTab === "issues") {
+          window.openBookDetailModal(target.id, "issues");
+        }
+      });
+    }
+
     const magRel = computeMagazineReleaseStatus(book);
     const isMonthMode = isMonthlyGranularityFreq(book.magazine_frequency || "");
     let releaseBannerHtml = "";
     if (magRel.status === "due") {
       const nextLbl = magRel.nextNumber ? `n° ${magRel.nextNumber}` : "nouveau numéro";
-      const dueWhen = magRel.mode === "month"
-        ? `Attendu : <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`
-        : `Attendu depuis le <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`;
+      let dueWhen = "";
+      if (magRel.hasAnchor) {
+        dueWhen = `Actuel estimé : <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}) • Votre dernier en liste : ${magRel.lastNumber !== null ? `<b>n° ${magRel.lastNumber}</b>` : "<i>aucun</i>"}.`;
+      } else {
+        dueWhen = magRel.mode === "month"
+          ? `Attendu : <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`
+          : `Attendu depuis le <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`;
+      }
       releaseBannerHtml = `
         <div style="background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.5);border-radius:10px;padding:10px;margin-bottom:8px;">
-          <div style="font-weight:700;font-size:0.84rem;color:#FBBF24;">🔔 Nouveau numéro probablement sorti (${escapeHtml(nextLbl)})</div>
+          <div style="font-weight:700;font-size:0.84rem;color:#FBBF24;">🔔 ${magRel.hasAnchor ? `Pas à jour (${escapeHtml(nextLbl)} probablement sorti)` : `Nouveau numéro probablement sorti (${escapeHtml(nextLbl)})`}</div>
           <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">${dueWhen}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
             <button type="button" class="btn btn-primary" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'À lire')">➕ Ajouter ${escapeHtml(nextLbl)}</button>
@@ -5448,14 +5601,15 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
         : `Prochain (${escapeHtml(nextLbl)}) estimé le <b>${escapeHtml(magRel.nextLabel)}</b>`;
       releaseBannerHtml = `
         <div style="background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <div style="font-weight:700;font-size:0.82rem;color:#34D399;">✅ À jour${magRel.lastNumber ? ` (dernier : n° ${magRel.lastNumber})` : ""}</div>
+          <div style="font-weight:700;font-size:0.82rem;color:#34D399;">✅ À jour${magRel.lastNumber ? ` (n° ${magRel.lastNumber})` : ""}</div>
           <div style="font-size:0.74rem;color:var(--muted);">${nextWhen}</div>
         </div>
       `;
     } else if (magRel.status === "needs_date") {
       releaseBannerHtml = `
         <div style="background:rgba(129,140,248,0.12);border:1px solid rgba(129,140,248,0.35);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:0.75rem;color:var(--muted);">
-          📅 Indiquez ${isMonthMode ? "le mois" : "la date"} de parution de votre dernier numéro ci-dessous (ou ajoutez un numéro) pour activer l'alerte.
+          <div>📅 Indiquez un numéro repère et ${isMonthMode ? "son mois" : "sa date"} de parution ci-dessous pour activer l'alerte.</div>
+          ${magRel.lastNumber !== null ? `<button type="button" class="btn" style="margin-top:6px;padding:5px 10px;font-size:0.74rem;" onclick="window.markLatestIssueAsCurrent(${book.id})">✅ Le n° ${magRel.lastNumber} est celui de ${isMonthMode ? "ce mois-ci" : "cette semaine"}</button>` : ""}
         </div>
       `;
     }
@@ -5465,25 +5619,29 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
     const selMonth = curYmMatch ? parseInt(curYmMatch[2], 10) : 0;
     const nowYear = new Date().getFullYear();
     const yearOpts = [];
-    for (let y = nowYear + 1; y >= Math.min(2020, selYear); y--) yearOpts.push(y);
+    for (let y = nowYear + 1; y >= Math.min(2015, selYear); y--) yearOpts.push(y);
 
     const lastReleaseControlHtml = !book.magazine_frequency ? "" : (isMonthMode ? `
-      <div>
-        <label style="margin-top:0;font-size:0.72rem;">Dernier n° paru (mois)</label>
-        <div style="display:flex;gap:6px;">
+      <div style="margin-top:8px;">
+        <label style="margin-top:0;font-size:0.72rem;">Repère connu (N° + Mois de parution)</label>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input type="number" id="mag-ref-num" value="${book.magazine_ref_number || ""}" placeholder="N°" style="width:72px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})" />
           <select id="mag-last-month" style="flex:1;min-width:0;" onchange="window.updateMagazineSchedule(${book.id})">
             <option value="">-- Mois --</option>
             ${FRENCH_MONTHS.map((mName, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${selMonth === i + 1 ? "selected" : ""}>${mName}</option>`).join("")}
           </select>
-          <select id="mag-last-year" style="width:82px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})">
+          <select id="mag-last-year" style="width:78px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})">
             ${yearOpts.map((y) => `<option value="${y}" ${selYear === y ? "selected" : ""}>${y}</option>`).join("")}
           </select>
         </div>
       </div>
     ` : `
-      <div>
-        <label style="margin-top:0;font-size:0.72rem;">Dernier n° sorti le</label>
-        <input type="date" id="mag-last-date" value="${escapeHtml(/^\d{4}-\d{2}-\d{2}$/.test(book.magazine_last_release_date || "") ? book.magazine_last_release_date : "")}" onchange="window.updateMagazineSchedule(${book.id})" />
+      <div style="margin-top:8px;">
+        <label style="margin-top:0;font-size:0.72rem;">Repère connu (N° + Date de sortie)</label>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input type="number" id="mag-ref-num" value="${book.magazine_ref_number || ""}" placeholder="N°" style="width:76px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})" />
+          <input type="date" id="mag-last-date" style="flex:1;min-width:0;" value="${escapeHtml(/^\d{4}-\d{2}-\d{2}$/.test(book.magazine_last_release_date || "") ? book.magazine_last_release_date : "")}" onchange="window.updateMagazineSchedule(${book.id})" />
+        </div>
       </div>
     `);
 
@@ -5491,15 +5649,13 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
       <div style="background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;">
         <div style="font-weight:700;font-size:0.82rem;color:var(--primary-light);margin-bottom:6px;">📅 Suivi des parutions</div>
         ${releaseBannerHtml}
-        <div class="${book.magazine_frequency ? "grid-2" : ""}">
-          <div>
-            <label style="margin-top:0;font-size:0.72rem;">Périodicité</label>
-            <select id="mag-freq-select" onchange="window.updateMagazineSchedule(${book.id})">
-              ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(book.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
-            </select>
-          </div>
-          ${lastReleaseControlHtml}
+        <div>
+          <label style="margin-top:0;font-size:0.72rem;">Périodicité</label>
+          <select id="mag-freq-select" onchange="window.updateMagazineSchedule(${book.id})">
+            ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(book.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
+          </select>
         </div>
+        ${lastReleaseControlHtml}
       </div>
 
       <div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;">
@@ -5860,6 +6016,9 @@ async function persistMagIssues(bookId, issues, extraPatch = {}) {
   if ("magazine_last_release_date" in extraPatch) {
     book.magazine_last_release_date = extraPatch.magazine_last_release_date || "";
   }
+  if ("magazine_ref_number" in extraPatch) {
+    book.magazine_ref_number = extraPatch.magazine_ref_number || null;
+  }
   await apiCall("update_book", { book_id: bookId, data: patch });
   await window.syncFromServer();
   window.openBookDetailModal(bookId, "issues");
@@ -5869,6 +6028,8 @@ window.updateMagazineSchedule = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
   const freq = document.getElementById("mag-freq-select")?.value || "";
+  const refNumEl = document.getElementById("mag-ref-num");
+  let refNum = refNumEl ? (parseInt(refNumEl.value, 10) || null) : (book.magazine_ref_number || null);
   let lastDate = "";
   if (isMonthlyGranularityFreq(freq)) {
     const moEl = document.getElementById("mag-last-month");
@@ -5877,8 +6038,6 @@ window.updateMagazineSchedule = async function (bookId) {
       lastDate = moEl.value ? `${yrEl.value}-${moEl.value}` : "";
     } else if (book.magazine_last_release_date && /^\d{4}-\d{2}/.test(book.magazine_last_release_date)) {
       lastDate = book.magazine_last_release_date.slice(0, 7);
-    } else if (getHighestRegularIssueNumber(book) !== null) {
-      lastDate = localMonthKey(new Date());
     }
   } else if (freq) {
     const dateEl = document.getElementById("mag-last-date");
@@ -5886,15 +6045,40 @@ window.updateMagazineSchedule = async function (bookId) {
       lastDate = dateEl.value || "";
     } else if (book.magazine_last_release_date && /^\d{4}-\d{2}-\d{2}$/.test(book.magazine_last_release_date)) {
       lastDate = book.magazine_last_release_date;
-    } else if (getHighestRegularIssueNumber(book) !== null) {
-      lastDate = localDateKey(new Date());
+    }
+  }
+  if (freq && !refNum && !lastDate) {
+    const anchor = await fetchLatestMagazineAnchorClient(book.title);
+    if (anchor) {
+      refNum = anchor.refNumber;
+      lastDate = isMonthlyGranularityFreq(freq) ? anchor.refMonth : anchor.refDateIso;
     }
   }
   book.magazine_frequency = freq;
+  book.magazine_ref_number = refNum;
   book.magazine_last_release_date = lastDate;
   await apiCall("update_book", {
     book_id: bookId,
-    data: { magazine_frequency: freq || null, magazine_last_release_date: lastDate || null }
+    data: {
+      magazine_frequency: freq || null,
+      magazine_ref_number: refNum || null,
+      magazine_last_release_date: lastDate || null
+    }
+  });
+  await window.syncFromServer();
+  window.openBookDetailModal(bookId, "issues");
+};
+
+window.markLatestIssueAsCurrent = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book || !book.magazine_frequency) return;
+  const maxNum = getHighestRegularIssueNumber(book);
+  const refVal = isMonthlyGranularityFreq(book.magazine_frequency) ? localMonthKey(new Date()) : localDateKey(new Date());
+  book.magazine_ref_number = maxNum;
+  book.magazine_last_release_date = refVal;
+  await apiCall("update_book", {
+    book_id: bookId,
+    data: { magazine_ref_number: maxNum || null, magazine_last_release_date: refVal }
   });
   await window.syncFromServer();
   window.openBookDetailModal(bookId, "issues");
@@ -5922,7 +6106,13 @@ window.quickAddExpectedMagazineIssue = async function (bookId, status) {
     rating: null,
     finished_at: status === "Terminé" ? todayIso : null
   });
-  await persistMagIssues(bookId, issues, { magazine_last_release_date: refVal });
+  const extraPatch = {};
+  if (!book.magazine_ref_number) {
+    const parsedN = parseInt(numStr, 10);
+    if (!isNaN(parsedN)) extraPatch.magazine_ref_number = parsedN;
+    extraPatch.magazine_last_release_date = refVal;
+  }
+  await persistMagIssues(bookId, issues, extraPatch);
 };
 
 window.addMagazineIssue = async function (bookId) {
@@ -5933,8 +6123,8 @@ window.addMagazineIssue = async function (bookId) {
   const is_hs = Boolean(document.getElementById("mag-add-hs")?.checked);
   const status = document.getElementById("mag-add-status")?.value || "À lire";
   const title = (document.getElementById("mag-add-title")?.value || "").trim();
-  const prevMax = getHighestRegularIssueNumber(book);
   const parsedNum = parseInt(num, 10);
+  const prevRel = computeMagazineReleaseStatus(book);
   const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
   const todayIso = localDateKey(new Date());
   issues.push({
@@ -5947,7 +6137,8 @@ window.addMagazineIssue = async function (bookId) {
     finished_at: status === "Terminé" ? todayIso : null
   });
   const extraPatch = {};
-  if (!is_hs && book.magazine_frequency && (!book.magazine_last_release_date || (!isNaN(parsedNum) && (prevMax === null || parsedNum >= prevMax)))) {
+  if (!is_hs && book.magazine_frequency && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum) {
+    extraPatch.magazine_ref_number = parsedNum;
     extraPatch.magazine_last_release_date = isMonthlyGranularityFreq(book.magazine_frequency) ? localMonthKey(new Date()) : todayIso;
   }
   await persistMagIssues(bookId, issues, extraPatch);

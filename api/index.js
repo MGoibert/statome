@@ -126,7 +126,8 @@ function normalizeBook(row) {
       }
     })(),
     magazine_frequency: row.magazine_frequency || "",
-    magazine_last_release_date: row.magazine_last_release_date ? String(row.magazine_last_release_date).slice(0, 10) : ""
+    magazine_last_release_date: row.magazine_last_release_date ? String(row.magazine_last_release_date).slice(0, 10) : "",
+    magazine_ref_number: row.magazine_ref_number ? Number(row.magazine_ref_number) : null
   };
 }
 
@@ -1679,7 +1680,8 @@ async function ensureGoalsSchema(connStr) {
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_at TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_issues TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_frequency TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_last_release_date TEXT").catch(() => {})
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_last_release_date TEXT").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_ref_number INTEGER").catch(() => {})
   ]);
   goalsSchemaReady = true;
 }
@@ -2428,8 +2430,8 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         `INSERT INTO books
          (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
           page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url,
-          status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes, magazine_issues, magazine_frequency, magazine_last_release_date)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
+          status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes, magazine_issues, magazine_frequency, magazine_last_release_date, magazine_ref_number)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
          RETURNING id`,
         [
           userId,
@@ -2459,7 +2461,8 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
           Number(body.audio_current_minutes || 0),
           Array.isArray(body.magazine_issues) ? JSON.stringify(body.magazine_issues) : null,
           body.magazine_frequency || null,
-          body.magazine_last_release_date || null
+          body.magazine_last_release_date || null,
+          body.magazine_ref_number ? Number(body.magazine_ref_number) : null
         ]
       );
       return { status: 200, data: { ok: true, id: rows[0] ? Number(rows[0].id) : null } };
@@ -2480,7 +2483,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         "status", "pal_month", "pal_year", "format", "price", "popularity_score", "cover_url",
         "started_at", "finished_at", "target_finish_date", "rating_global", "rating_pacing", "rating_chars",
         "rating_world", "rating_writing", "rating_plot", "final_review",
-        "read_history", "loaned_to", "loaned_at", "magazine_issues", "magazine_frequency", "magazine_last_release_date",
+        "read_history", "loaned_to", "loaned_at", "magazine_issues", "magazine_frequency", "magazine_last_release_date", "magazine_ref_number",
         "genres", "tags", "fantasy_subgenre"
       ];
 
