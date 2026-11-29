@@ -465,9 +465,11 @@ const VALID_BOOK_MAIN_GENRES = [
 ];
 
 async function classifyBookWithWorkersAI(aiBinding, info) {
-  if (!aiBinding || typeof aiBinding.run !== "function") return null;
+  if (!aiBinding || typeof aiBinding.run !== "function") {
+    return { ok: false, reason: "no_binding" };
+  }
   const title = String((info && info.title) || "").trim();
-  if (!title) return null;
+  if (!title) return { ok: false, reason: "no_title" };
   const author = String((info && info.author) || "").trim();
   const series = String((info && info.series_name) || "").trim();
   const shelves = Array.isArray(info && info.structuredLabels)
@@ -492,23 +494,22 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     (summary ? `Résumé: ${summary}` : "");
 
   try {
-    const aiCall = aiBinding.run("@cf/meta/llama-3.2-3b-instruct", {
+    const resp = await aiBinding.run("@cf/meta/llama-3.1-8b-instruct-fast", {
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
       ],
-      max_tokens: 180,
-      temperature: 0.1
+      max_tokens: 280,
+      temperature: 0.1,
+      response_format: { type: "json_object" }
     });
-    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 3500));
-    const resp = await Promise.race([aiCall, timeout]);
-    if (!resp) return null;
+    if (!resp) return { ok: false, reason: "empty_resp" };
 
     const rawText = typeof resp === "string"
       ? resp
-      : (resp.response || (resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content) || "");
+      : (resp.response || (resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content) || JSON.stringify(resp));
     const jsonMatch = String(rawText).match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
+    if (!jsonMatch) return { ok: false, reason: "no_json" };
     const parsed = JSON.parse(jsonMatch[0]);
 
     // 1. Valider le genre principal
@@ -545,10 +546,12 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
       if (cleanedTropes.length >= 5) break;
     }
 
-    if (!matchedGenre && validatedSubs.length === 0 && cleanedTropes.length === 0) return null;
-    return { genre: matchedGenre, subgenres: validatedSubs, tropes: cleanedTropes };
-  } catch {
-    return null;
+    if (!matchedGenre && validatedSubs.length === 0 && cleanedTropes.length === 0) {
+      return { ok: false, reason: "empty_fields" };
+    }
+    return { ok: true, genre: matchedGenre, subgenres: validatedSubs, tropes: cleanedTropes };
+  } catch (e) {
+    return { ok: false, reason: `err:${String((e && e.message) || e).slice(0, 60)}` };
   }
 }
 
@@ -1456,10 +1459,11 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
 
   const allCategoriesText = `${grOfficialGenres.join(" ")} ${bnfData.bnf_subjects || ""} ${olSubjects} ${(gbRes.data && gbRes.data.categories) || ""} ${gbFallbackCategories}`;
   const structuredText = `${result.title} ${origTitle} ${result.series_name} ${allCategoriesText}`;
+  const strictTagsText = `${result.title} ${origTitle} ${grOfficialGenres.join(" ")}`;
   const combinedSummary = bnfData.summary || grData.summary || (gbRes.data && gbRes.data.description) || gbFallbackDesc || "";
   const textBlob = `${structuredText} ${combinedSummary}`;
 
-  const { genres: kwGenres, tags } = inferGenresAndTags(textBlob, result.publisher, structuredText);
+  const { genres: kwGenres, tags } = inferGenresAndTags(textBlob, result.publisher, strictTagsText);
   if (!result.tags || result.tags.length === 0) result.tags = tags;
 
   const rawSubgenres = inferFantasySubgenres(
@@ -1501,8 +1505,8 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
     /\b(?:magazine|revue|mensuel|bimensuel|trimestriel|hebdomadaire|hors[- ]série|hors[- ]serie|périodique|periodique)\b/i.test(magCheckText) ||
     /\b(?:fluide glacial|bifrost|métal hurlant|metal hurlant|science\s*&\s*vie|science et vie|epsiloon|canard pc|courrier international|society|les inrockuptibles|mad movies|casus belli|philosophie magazine|sciences humaines|lire magazine|geo\s+magazine|national geographic)\b/i.test(magCheckText);
 
-  // Affinage intelligent via petit modèle open-source (Cloudflare Workers AI Llama 3.2 3B) pour les livres
-  if (!looksLikeMagazine && aiBinding && result.title) {
+  // Affinage intelligent via petit modèle open-source (Cloudflare Workers AI Llama 3.1 8B Fast) pour les livres
+  if (!looksLikeMagazine && result.title) {
     const aiCls = await classifyBookWithWorkersAI(aiBinding, {
       title: result.title,
       author: result.author,
@@ -1510,13 +1514,16 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       structuredLabels,
       summary: combinedSummary
     });
-    if (aiCls) {
+    if (aiCls && aiCls.ok) {
       if (aiCls.genre) result.genres = [aiCls.genre];
       if (aiCls.subgenres.length > 0) result.fantasy_subgenres = aiCls.subgenres;
       if (aiCls.tropes.length > 0) result.tags = aiCls.tropes;
+      result.ai_debug = "🤖 Classé par Llama 3.1 8B";
+    } else {
+      result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 2;
+  result.taxonomy_v = 3;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2230,7 +2237,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 2 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 3 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
