@@ -464,29 +464,37 @@ const VALID_BOOK_MAIN_GENRES = [
   "Non-Fiction & Essais"
 ];
 
-const VALID_BOOK_TROPES = [
-  // Fantasy & Imaginaire
-  "Magie", "Sorciers & Sorcières", "École de magie", "Dragons", "Faë", "Vampires",
-  "Loups-garous / Métamorphes", "Dieux & Mythologie", "Contes & Folklore", "Élu / Prophétie",
-  "Quête & Aventure", "Royauté & Cour", "Politique & Complots", "Guerre & Batailles",
-  "Tournoi / Épreuves", "Portail / Autre monde", "Pirates / Maritime", "Objets magiques", "Nécromancie",
-  // Romance & Dynamiques relationnelles
-  "Enemies to Lovers", "Friends to Lovers", "Slow Burn", "Found Family", "Grumpy x Sunshine",
-  "Forced Proximity", "Fake Dating", "Amour interdit", "Triangle amoureux", "Seconde chance",
-  "Mariage arrangé", "Âmes sœurs", "Rivalité", "Amitié forte",
-  // Polar / Thriller / Suspense
-  "Enquête & Mystères", "Huis clos", "Secrets de famille", "Tueur en série", "Disparition",
-  "Vengeance", "Braquage / Heist", "Espionnage", "Manipulation psychologique",
-  "Narrateur non fiable", "Cold Case", "Survie",
-  // Science-Fiction
-  "Exploration spatiale", "Empire galactique", "Premier contact / Aliens", "Intelligence Artificielle",
-  "Voyage dans le temps", "Multivers", "Dystopie / Rébellion", "Post-Apocalyptique",
-  "Écologie / Nature", "Cyberpunk / Transhumanisme",
-  // Horreur, Personnages & Ambiances
-  "Dark Academia", "Maison hantée / Fantômes", "Occulte / Malédiction", "Monstres & Créatures",
-  "Anti-héros", "Rédemption", "Récit initiatique", "Double temporalité", "Humour / Satire",
-  "Cozy / Réconfortant", "Drame familial", "Mémoire & Histoire", "Société & Engagement"
-];
+const VALID_BOOK_TROPES_BY_CATEGORY = {
+  "Fantasy & Imaginaire": [
+    "Magie", "Sorciers & Sorcières", "École de magie", "Dragons", "Faë", "Vampires",
+    "Loups-garous / Métamorphes", "Dieux & Mythologie", "Contes & Folklore", "Élu / Prophétie",
+    "Quête & Aventure", "Royauté & Cour", "Politique & Complots", "Guerre & Batailles",
+    "Tournoi / Épreuves", "Portail / Autre monde", "Pirates / Maritime", "Objets magiques", "Nécromancie"
+  ],
+  "Romance & Relations": [
+    "Enemies to Lovers", "Friends to Lovers", "Slow Burn", "Found Family", "Grumpy x Sunshine",
+    "Forced Proximity", "Fake Dating", "Amour interdit", "Triangle amoureux", "Seconde chance",
+    "Mariage arrangé", "Âmes sœurs", "Rivalité", "Amitié forte"
+  ],
+  "Polar / Thriller / Suspense": [
+    "Enquête & Mystères", "Whodunit", "Huis clos", "Secrets de famille", "Tueur en série",
+    "Disparition", "Vengeance", "Braquage / Heist", "Espionnage", "Manipulation psychologique",
+    "Narrateur non fiable", "Cold Case", "Survie"
+  ],
+  "Science-Fiction & Dystopie": [
+    "Exploration spatiale", "Empire galactique", "Premier contact / Aliens", "Intelligence Artificielle",
+    "Voyage dans le temps", "Multivers", "Dystopie / Rébellion", "Post-Apocalyptique",
+    "Écologie / Nature", "Cyberpunk / Transhumanisme"
+  ],
+  "Horreur, Personnages & Ambiances": [
+    "Dark Academia", "Maison hantée / Fantômes", "Occulte / Malédiction", "Folie & Paranoïa",
+    "Monstres & Créatures", "Anti-héros", "Rédemption", "Récit initiatique", "Double temporalité",
+    "Humour / Satire", "Cozy / Réconfortant", "Drame familial", "Fresque familiale",
+    "Mémoire & Histoire", "Société & Engagement"
+  ]
+};
+
+const VALID_BOOK_TROPES = Object.values(VALID_BOOK_TROPES_BY_CATEGORY).flat();
 
 async function classifyBookWithWorkersAI(aiBinding, info) {
   if (!aiBinding || typeof aiBinding.run !== "function") {
@@ -501,13 +509,21 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     : "";
   const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 550);
   const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
+  const categorizedTropes = Object.entries(VALID_BOOK_TROPES_BY_CATEGORY)
+    .map(([cat, items]) => `- ${cat}: ${items.join(" | ")}`)
+    .join("\n");
 
   const systemPrompt =
     "Tu es un libraire francophone expert. Analyse UNIQUEMENT le livre fourni et réponds en JSON STRICT (sans texte autour).\n" +
-    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<1 à 4 tropes exacts>"]}\n` +
+    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<0 à 5 tropes exacts>"]}\n` +
     `Genres autorisés (EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
     `Sous-genres autorisés (1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
-    `Tropes autorisés (choisis UNIQUEMENT les 1 à 4 tropes vraiment centraux dans CE livre parmi cette liste — ne rajoute JAMAIS un trope secondaire ou absent pour faire du remplissage): ${VALID_BOOK_TROPES.join(" | ")}`;
+    "Tropes autorisés (choisis UNIQUEMENT les 0 à 5 tropes vraiment centraux dans CE livre, par famille — [] est autorisé pour un essai/non-fiction ou si aucun trope ne convient) :\n" +
+    `${categorizedTropes}\n` +
+    "Règles impératives :\n" +
+    "1. Commence toujours par les 1-2 tropes qui définissent le cœur du livre (ex: Dystopie / Rébellion + Survie pour une dystopie ; Whodunit + Huis clos pour un polar à énigme ; Maison hantée / Fantômes + Huis clos + Folie & Paranoïa pour de l'horreur psychologique).\n" +
+    "2. Si le livre est une Romantasy ou comporte une forte romance centrale, inclus OBLIGATOIREMENT 1 à 2 tropes de la famille Romance & Relations en plus des tropes d'univers.\n" +
+    "3. Rigueur stricte : ne mets JAMAIS Magie ou Portail / Autre monde pour de l'horreur/fantastique psychologique sans système de magie, ni Enemies to Lovers sans véritable arc amoureux ennemis-vers-amoureux. Ne meuble jamais.";
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -1548,13 +1564,13 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
     if (aiCls && aiCls.ok) {
       if (aiCls.genre) result.genres = [aiCls.genre];
       if (aiCls.subgenres.length > 0) result.fantasy_subgenres = aiCls.subgenres;
-      if (aiCls.tropes.length > 0) result.tags = aiCls.tropes;
+      if (Array.isArray(aiCls.tropes)) result.tags = aiCls.tropes;
       result.ai_debug = "🤖 Classé par Llama 3.3 70B";
     } else {
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 9;
+  result.taxonomy_v = 10;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2268,7 +2284,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 9 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 10 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
