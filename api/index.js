@@ -536,7 +536,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
       ],
-      max_tokens: 180,
+      max_tokens: 260,
       temperature: 0.1,
       response_format: { type: "json_object" }
     });
@@ -579,13 +579,22 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
       if (validatedSubs.length >= 3) break;
     }
 
-    // 3. Valider les tropes strictement contre VALID_BOOK_TROPES (insensible à la casse/accents)
-    const normKeyT = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    // 3. Valider les tropes contre VALID_BOOK_TROPES (exact insensible à la casse/accents, puis correspondance sur une moitié de "A / B" ou "A & B")
+    const normKeyT = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
     const tropesByNorm = new Map(VALID_BOOK_TROPES.map((t) => [normKeyT(t), t]));
+    const tropesByPart = new Map();
+    for (const t of VALID_BOOK_TROPES) {
+      const parts = t.split(/\s*[\/&]\s*/).map(normKeyT).filter((p) => p.length >= 4);
+      for (const p of parts) {
+        if (!tropesByPart.has(p)) tropesByPart.set(p, t);
+      }
+    }
     const rawTropes = Array.isArray(parsed.tropes) ? parsed.tropes : [];
     const cleanedTropes = [];
     for (const t of rawTropes) {
-      const exact = tropesByNorm.get(normKeyT(t));
+      const cleanedRaw = String(t || "").replace(/^[^:]{2,35}:\s*/, "").trim();
+      const nk = normKeyT(cleanedRaw);
+      const exact = tropesByNorm.get(nk) || tropesByPart.get(nk) || "";
       if (!exact || cleanedTropes.includes(exact)) continue;
       cleanedTropes.push(exact);
       if (cleanedTropes.length >= 5) break;
@@ -594,7 +603,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     if (!matchedGenre && validatedSubs.length === 0 && cleanedTropes.length === 0) {
       return { ok: false, reason: "empty_fields" };
     }
-    return { ok: true, genre: matchedGenre, subgenres: validatedSubs, tropes: cleanedTropes };
+    return { ok: true, genre: matchedGenre, subgenres: validatedSubs, tropes: cleanedTropes, intentionalEmptyTropes: rawTropes.length === 0 };
   } catch (e) {
     return { ok: false, reason: `err:${String((e && e.message) || e).slice(0, 60)}` };
   }
@@ -1562,13 +1571,13 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
     if (aiCls && aiCls.ok) {
       if (aiCls.genre) result.genres = [aiCls.genre];
       if (aiCls.subgenres.length > 0) result.fantasy_subgenres = aiCls.subgenres;
-      if (Array.isArray(aiCls.tropes)) result.tags = aiCls.tropes;
+      if (aiCls.tropes.length > 0 || aiCls.intentionalEmptyTropes) result.tags = aiCls.tropes;
       result.ai_debug = "🤖 Classé par Llama 3.3 70B";
     } else {
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 11;
+  result.taxonomy_v = 12;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2282,7 +2291,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 11 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 12 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
