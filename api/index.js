@@ -13,7 +13,8 @@ import {
   cleanTitleFromSeries,
   fetchQuickAutocomplete,
   enrichBookMetadata,
-  fetchSagaVolumes
+  fetchSagaVolumes,
+  fetchFrenchSummaryForBook
 } from "./enrichment.js";
 
 const { normalizeBookStatus } = globalThis.STATOME_TAXONOMY;
@@ -384,6 +385,7 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
           JSON.stringify(Array.isArray(b.fantasy_subgenres) ? b.fantasy_subgenres : []),
           b.popularity_score && Number(b.popularity_score) > 0 ? Number(b.popularity_score) : null,
           b.cover_url || null,
+          b.summary ? String(b.summary).trim().slice(0, 2200) : null,
           status,
           curPage,
           startedAt,
@@ -412,7 +414,7 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
           connStr,
           `INSERT INTO books
            (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
-            page_count, format, genres, tags, fantasy_subgenre, popularity_score, cover_url,
+            page_count, format, genres, tags, fantasy_subgenre, popularity_score, cover_url, summary,
             status, current_page, started_at, finished_at, rating_global, final_review)
            VALUES ${placeholders.join(",")}
            RETURNING id`,
@@ -445,10 +447,10 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
         connStr,
         `INSERT INTO books
          (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
-          page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url,
+          page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url, summary,
           status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes,
           magazine_issues, magazine_frequency, magazine_last_release_date, magazine_ref_number)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)
          RETURNING id`,
         [
           userId,
@@ -469,6 +471,7 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
           subgJson,
           body.popularity_score ? Number(body.popularity_score) : null,
           body.cover_url || null,
+          body.summary ? String(body.summary).trim().slice(0, 2200) : null,
           status,
           body.pal_month || null,
           body.pal_year ? Number(body.pal_year) : null,
@@ -497,7 +500,7 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
         "isbn", "title", "author", "author_country", "publisher", "publication_year",
         "series_name", "series_volume", "page_count", "chapter_count", "current_page",
         "audio_duration_minutes", "audio_current_minutes",
-        "status", "pal_month", "pal_year", "format", "price", "popularity_score", "cover_url",
+        "status", "pal_month", "pal_year", "format", "price", "popularity_score", "cover_url", "summary",
         "started_at", "finished_at", "target_finish_date", "rating_global", "rating_pacing", "rating_chars",
         "rating_world", "rating_writing", "rating_plot", "final_review",
         "read_history", "loaned_to", "loaned_at",
@@ -527,6 +530,38 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
         await neonQuery(connStr, `UPDATE books SET ${sets.join(", ")} WHERE id = $${idx} AND user_id = $${idx + 1}`, vals);
       }
       return { status: 200, data: { ok: true } };
+    }
+
+    if (action === "fetch_book_summary") {
+      await ensureSchema(connStr);
+      const bookId = Number(body.book_id);
+      if (!bookId) return { status: 400, data: { ok: false, error: "Identifiant du livre manquant." } };
+      const rows = await neonQuery(
+        connStr,
+        "SELECT id, isbn, title, author, format, summary FROM books WHERE id = $1 AND user_id = $2 LIMIT 1",
+        [bookId, userId]
+      );
+      if (!rows[0]) return { status: 404, data: { ok: false, error: "Livre introuvable." } };
+      const row = rows[0];
+      if (row.format === "Magazine / Revue") {
+        return { status: 200, data: { ok: true, summary: "" } };
+      }
+      if (row.summary && String(row.summary).trim().length > 0 && !body.force) {
+        return { status: 200, data: { ok: true, summary: String(row.summary).trim() } };
+      }
+      const gbKey = (env && env.GOOGLE_BOOKS_API_KEY) || "";
+      const summary = await fetchFrenchSummaryForBook(
+        { isbn: row.isbn || "", title: row.title || "", author: row.author || "" },
+        gbKey
+      );
+      if (summary) {
+        await neonQuery(
+          connStr,
+          "UPDATE books SET summary = $1 WHERE id = $2 AND user_id = $3",
+          [summary, bookId, userId]
+        );
+      }
+      return { status: 200, data: { ok: true, summary: summary || "" } };
     }
 
     if (action === "delete_book") {

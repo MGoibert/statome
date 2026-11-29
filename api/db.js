@@ -66,6 +66,7 @@ export async function ensureSchema(connStr) {
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_frequency TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_last_release_date TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_ref_number INTEGER").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS summary TEXT").catch(() => {}),
     // Migration douce : fusion de l'ancien statut "À acheter" vers "Wishlist"
     neonQuery(connStr, "UPDATE books SET status = 'Wishlist' WHERE status = 'À acheter'").catch(() => {})
   ]);
@@ -104,6 +105,7 @@ export function normalizeBook(row) {
     fantasy_subgenre: subg.join(", "),
     popularity_score: row.popularity_score !== null && row.popularity_score !== undefined ? Number(row.popularity_score) : null,
     cover_url: row.cover_url || "",
+    summary: row.summary || "",
     status: normalizeBookStatus(row.status),
     pal_month: row.pal_month || "",
     pal_year: row.pal_year ? Number(row.pal_year) : null,

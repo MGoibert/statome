@@ -85,6 +85,7 @@ let state = {
     fantasy_subgenres: [],
     popularity_score: "",
     cover_url: "",
+    summary: "",
     status: "Bibliothèque",
     pal_month_name: "Aucun",
     pal_year_val: String(new Date().getFullYear())
@@ -2142,7 +2143,7 @@ window.openSagaNotesModal = function (seriesName, maxVolume = 9999) {
 
 let palPickerState = { duration: "all", genre: "all", sagaOnly: false, highRated: false, picks: [] };
 
-function runPalPickerDraw() {
+function computePalPickerPool() {
   const { refFocusSpeed } = computeSpeeds();
   const speed = refFocusSpeed > 0 ? refFocusSpeed : 45;
   const startedSagas = new Set(
@@ -2180,18 +2181,28 @@ function runPalPickerDraw() {
   if (palPickerState.highRated) {
     pool = pool.filter((b) => Number(b.popularity_score || 0) >= 4.0);
   }
+  return { pool, speed, startedSagas };
+}
 
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
-  palPickerState.picks = shuffled.slice(0, 3);
+function runPalPickerDraw(redraw = true) {
+  const { pool, speed, startedSagas } = computePalPickerPool();
+  if (redraw || palPickerState.picks.length === 0) {
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    palPickerState.picks = shuffled.slice(0, 3);
+  } else {
+    palPickerState.picks = palPickerState.picks
+      .map((old) => state.books.find((b) => b.id === old.id))
+      .filter(Boolean);
+  }
   return { totalMatches: pool.length, speed, startedSagas };
 }
 
 window.openPalPickerModal = function (redraw = true) {
-  const { totalMatches, speed, startedSagas } = redraw ? runPalPickerDraw() : runPalPickerDraw();
+  const { totalMatches, speed, startedSagas } = runPalPickerDraw(redraw);
   const palGenres = Array.from(
     new Set(
       state.books
-        .filter((b) => b.status === "Bibliothèque")
+        .filter((b) => normalizeBookStatus(b.status) === "Bibliothèque")
         .flatMap((b) => b.genres || [])
         .filter(Boolean)
     )
@@ -2241,25 +2252,39 @@ window.openPalPickerModal = function (redraw = true) {
       <b>${totalMatches}</b> livre(s) éligible(s) dans votre PAL :
     </div>
 
-    <div style="display:grid;gap:8px;margin-bottom:12px;">
+    <div style="display:grid;gap:10px;margin-bottom:12px;">
       ${palPickerState.picks.length > 0
         ? palPickerState.picks.map((b) => {
             const est = formatHoursMinutes(Number(b.page_count || 300) / speed);
             const isSagaCont = b.series_name && startedSagas.has(b.series_name.toLowerCase());
+            const vibeBadges = [
+              ...(b.genres || []).slice(0, 1).map((g) => `<span class="meta-tag meta-tag-genre">${escapeHtml(g)}</span>`),
+              ...(b.fantasy_subgenres || []).slice(0, 1).map((s) => `<span class="meta-tag meta-tag-sub">${escapeHtml(s)}</span>`),
+              ...(b.tags || []).slice(0, 2).map((t) => `<span class="meta-tag">${escapeHtml(t)}</span>`)
+            ].join("");
+            const sumHtml = renderSummarySlotContent(b, `pal-${b.id}`, "clamped-3", true);
             return `
-              <div style="display:flex;gap:10px;align-items:center;background:rgba(15,23,42,0.65);padding:9px;border-radius:10px;border:1px solid var(--border);">
-                ${b.cover_url
-                  ? `<img src="${escapeHtml(b.cover_url)}" style="width:44px;height:66px;object-fit:cover;border-radius:6px;flex-shrink:0;" />`
-                  : `<div style="width:44px;height:66px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;">📖</div>`
-                }
-                <div style="flex:1;min-width:0;">
-                  <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.title)}</div>
-                  <div style="font-size:0.76rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.author)}</div>
-                  <div style="font-size:0.72rem;color:#38BDF8;margin-top:3px;">
-                    ⏳ ${est} (${b.page_count} p.)${b.popularity_score ? ` • ⭐ ${b.popularity_score}` : ""}${isSagaCont ? " • 🐉 Suite" : ""}
+              <div style="background:rgba(15,23,42,0.68);padding:10px;border-radius:12px;border:1px solid var(--border);">
+                <div style="display:flex;gap:10px;align-items:center;">
+                  <div onclick="window.openBookDetailModal(${b.id}, 'info', true)" style="cursor:pointer;display:flex;gap:10px;align-items:center;flex:1;min-width:0;">
+                    ${b.cover_url
+                      ? `<img src="${escapeHtml(b.cover_url)}" style="width:46px;height:69px;object-fit:cover;border-radius:6px;flex-shrink:0;" />`
+                      : `<div style="width:46px;height:69px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`
+                    }
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.title)}</div>
+                      <div style="font-size:0.76rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                        ${escapeHtml(b.author)}${b.series_name ? ` • ${escapeHtml(b.series_name)}${b.series_volume ? ` #${b.series_volume}` : ""}` : ""}
+                      </div>
+                      <div style="font-size:0.72rem;color:#38BDF8;margin-top:3px;">
+                        📏 ${b.page_count} p. (~${est})${b.popularity_score ? ` • ⭐ ${b.popularity_score}` : ""}${isSagaCont ? " • 🐉 Suite" : ""}
+                      </div>
+                    </div>
                   </div>
+                  <button class="btn btn-success" style="padding:6px 10px;font-size:0.76rem;flex-shrink:0;" onclick="window.startPickedBook(${b.id})">▶️ Lire</button>
                 </div>
-                <button class="btn btn-success" style="padding:6px 10px;font-size:0.76rem;flex-shrink:0;" onclick="window.startPickedBook(${b.id})">▶️ Lire</button>
+                ${vibeBadges ? `<div class="book-sheet-badges" style="margin:7px 0 0;">${vibeBadges}</div>` : ""}
+                <div id="pal-summary-slot-${b.id}" style="margin-top:${sumHtml ? "7px" : "0"};">${sumHtml}</div>
               </div>
             `;
           }).join("")
@@ -2271,6 +2296,10 @@ window.openPalPickerModal = function (redraw = true) {
       🔀 Repiocher 3 autres livres
     </button>
   `);
+
+  for (const b of palPickerState.picks) {
+    if (!b.summary) ensureBookSummary(b.id);
+  }
 };
 
 window.updatePalPickerFilter = function (key, val) {
@@ -2785,9 +2814,19 @@ function renderAddView() {
         ${(typeof location !== "undefined" && /staging/i.test(location.hostname) && d.ai_debug) ? `<div style="font-size:0.7rem;margin-top:3px;color:${d.ai_debug.startsWith("🤖") ? "#34D399" : "var(--muted)"};">${escapeHtml(d.ai_debug)}</div>` : ""}
       </div>
 
+      ${(d.summary || "").trim() ? `
+        <div class="summary-card" style="margin:10px 0 0;">
+          <div style="font-size:0.74rem;font-weight:700;color:var(--primary-light);margin-bottom:3px;">📖 Résumé extrait</div>
+          <div id="sum-txt-add-draft" class="summary-text clamped-2">${escapeHtml(d.summary)}</div>
+          ${d.summary.length > 150 ? `<button type="button" class="summary-toggle-btn" onclick="window.toggleSummaryClamp('add-draft', 'clamped-2', this)">Lire la suite ▾</button>` : ""}
+        </div>
+      ` : ""}
+
       <details style="margin-top:12px;background:rgba(15,23,42,0.5);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
-        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">⚙️ Détails & PAL (Prix, Éditeur, ISBN, Mois PAL...)</summary>
+        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">⚙️ Détails & PAL (Résumé, Prix, Éditeur, ISBN, Mois PAL...)</summary>
         <div style="margin-top:8px;">
+          <label style="margin-top:2px;">📖 Résumé (en français)</label>
+          <textarea id="add-summary" rows="3" oninput="window.syncAddDraft()" placeholder="4e de couverture...">${escapeHtml(d.summary || "")}</textarea>
           <div class="grid-2">
             <div>
               <label style="margin-top:2px;">Mois de la PAL</label>
@@ -2987,6 +3026,7 @@ window.resetAddDraft = function () {
     fantasy_subgenres: [],
     popularity_score: "",
     cover_url: "",
+    summary: "",
     magazine_issues_raw: "",
     magazine_est_current_num: null,
     magazine_est_current_label: ""
@@ -3028,6 +3068,7 @@ window.syncAddDraft = function () {
   state.addDraft.popularity_score = g("add-pop", state.addDraft.popularity_score);
   state.addDraft.tags = g("add-tags", state.addDraft.tags);
   state.addDraft.cover_url = g("add-cover", state.addDraft.cover_url);
+  state.addDraft.summary = g("add-summary", state.addDraft.summary);
   state.addDraft.status = g("add-status", state.addDraft.status);
   state.addDraft.pal_month_name = g("add-pal-m", state.addDraft.pal_month_name);
   state.addDraft.pal_year_val = g("add-pal-y", state.addDraft.pal_year_val);
@@ -3081,7 +3122,8 @@ function populateDraftFromMeta(meta) {
     ai_debug: meta.ai_debug || "",
     fantasy_subgenres: Array.isArray(meta.fantasy_subgenres) ? meta.fantasy_subgenres : [],
     popularity_score: meta.popularity_score !== null && meta.popularity_score !== undefined ? meta.popularity_score : "",
-    cover_url: meta.cover_url || ""
+    cover_url: meta.cover_url || "",
+    summary: meta.summary || ""
   };
 }
 
@@ -3111,6 +3153,7 @@ function forceSyncDraftToDom() {
   setVal("add-genres", d.genres);
   setVal("add-tags", d.tags);
   setVal("add-cover", d.cover_url);
+  setVal("add-summary", d.summary);
 }
 
 window.handleDetectedIsbn = async function (clean) {
@@ -3167,7 +3210,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=55");
+    await loadScriptOnce("/zbar-wasm.js?v=56");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
@@ -4344,6 +4387,7 @@ window.submitNewBook = async function () {
     fantasy_subgenres: d.fantasy_subgenres || [],
     popularity_score: d.popularity_score !== "" && Number(d.popularity_score) > 0 ? Number(d.popularity_score) : null,
     cover_url: d.cover_url.trim() || null,
+    summary: (d.summary || "").trim() || null,
     status: (initialMagIssues && initialMagIssues.some((i) => i.status === "En cours")) ? "En cours" : (d.status || "Bibliothèque"),
     pal_month,
     pal_year
@@ -6100,185 +6144,78 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     for (let y = curY - 1; y <= curY + 5; y++) palYears.push(String(y));
     if (initPalY !== "Aucune" && !palYears.includes(initPalY)) palYears.push(initPalY);
     const isAudioBook = /audio/i.test(book.format || "");
+    const normStatus = normalizeBookStatus(book.status);
+    const showQuickProgress = normStatus === "En cours" || normStatus === "Abandonné";
+    const palBadgeLabel = book.pal_month ? formatFrenchMonthYear(book.pal_month) : (book.pal_year ? String(book.pal_year) : "");
+
+    const sheetBadges = [
+      ...(book.genres || []).map((g) => `<span class="meta-tag meta-tag-genre">${escapeHtml(g)}</span>`),
+      ...(book.fantasy_subgenres || []).map((s) => `<span class="meta-tag meta-tag-sub">${escapeHtml(s)}</span>`),
+      ...(book.tags || []).map((t) => `<span class="meta-tag">${escapeHtml(t)}</span>`),
+      ...(palBadgeLabel ? [`<span class="meta-tag meta-tag-pal">🗓️ PAL ${escapeHtml(palBadgeLabel)}</span>`] : [])
+    ].join("");
+
+    const summarySlotHtml = !isMagBook ? renderSummarySlotContent(book, `modal-${book.id}`, "clamped-4", false) : "";
+    const statusEmojiMap = { "Terminé": "✅", "En cours": "📖", "Bibliothèque": "📚", "Wishlist": "💫", "Abandonné": "🛑" };
 
     tabBody = `
-      <div class="grid-2">
-        <div>
-          <label>Titre</label>
-          <input id="m-ed-title" value="${escapeHtml(book.title)}" />
-        </div>
-        <div>
-          <label>Auteur</label>
-          <input id="m-ed-author" value="${escapeHtml(book.author)}" />
-        </div>
-      </div>
+      ${sheetBadges ? `<div class="book-sheet-badges">${sheetBadges}</div>` : ""}
 
-      <div class="grid-2">
-        <div>
-          <label>Saga / Série</label>
-          <input id="m-ed-series" value="${escapeHtml(book.series_name || "")}" />
+      ${(book.loaned_to || "").trim() ? `
+        <div style="margin-bottom:10px;padding:9px 11px;background:rgba(245,158,11,0.12);border-radius:10px;border:1px solid rgba(245,158,11,0.35);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:0.8rem;color:#FDE68A;">
+            🤝 Prêté à <b>${escapeHtml(book.loaned_to)}</b>${book.loaned_at ? ` depuis le ${book.loaned_at.split("-").reverse().join("/")}` : ""}
+          </span>
+          <button class="btn btn-success" style="padding:4px 10px;font-size:0.74rem;" onclick="window.returnLoanedBook(${book.id})">✅ Marquer rendu</button>
         </div>
-        <div>
-          <label>Tome</label>
-          <input type="number" step="0.5" id="m-ed-vol" value="${book.series_volume ?? ""}" />
-        </div>
-      </div>
-
-      <div class="grid-3">
-        <div>
-          <label>Statut</label>
-          <select id="m-ed-status">
-            ${statuses.map((s) => `<option value="${escapeHtml(s)}" ${normalizeBookStatus(book.status) === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Page actuelle</label>
-          <input type="number" id="m-ed-page" value="${book.current_page || 0}" max="${book.page_count}" />
-        </div>
-        <div>
-          <label>Pages totales</label>
-          <input type="number" id="m-ed-totpages" value="${book.page_count || 1}" />
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Format</label>
-          <select id="m-ed-format" onchange="const r=document.getElementById('m-ed-audio-row');if(r)r.style.display=/audio/i.test(this.value)?'block':'none';">
-            ${formats.map((f) => `<option value="${escapeHtml(f)}" ${book.format === f ? "selected" : ""}>${escapeHtml(f)}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Prix (€)</label>
-          <input type="number" step="0.1" id="m-ed-price" value="${book.price ?? ""}" />
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>PAL — Mois</label>
-          <select id="m-ed-pal-m">
-            ${["Aucun", ...FRENCH_MONTHS].map((m) => `<option value="${m}" ${initPalM === m ? "selected" : ""}>${m}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>PAL — Année</label>
-          <select id="m-ed-pal-y">
-            ${palYears.map((y) => `<option value="${y}" ${initPalY === y ? "selected" : ""}>${y}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Début de lecture</label>
-          <input type="date" id="m-ed-started" value="${escapeHtml(book.started_at || "")}" />
-        </div>
-        <div>
-          <label>Fin de lecture</label>
-          <input type="date" id="m-ed-finished" value="${escapeHtml(book.finished_at || "")}" />
-        </div>
-      </div>
-
-      <div id="m-ed-audio-row" style="display:${isAudioBook ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
-        <div style="font-size:0.8rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">🎧 Suivi Livre Audio (optionnel)</div>
-        <div class="grid-2">
-          <div>
-            <label style="font-size:0.74rem;">Durée totale (h)</label>
-            <input type="number" min="0" id="m-ed-audio-th" value="${book.audio_duration_minutes ? Math.floor(book.audio_duration_minutes / 60) : ""}" placeholder="Ex: 14" />
-          </div>
-          <div>
-            <label style="font-size:0.74rem;">Durée totale (min)</label>
-            <input type="number" min="0" max="59" id="m-ed-audio-tm" value="${book.audio_duration_minutes ? (book.audio_duration_minutes % 60) : ""}" placeholder="Ex: 30" />
-          </div>
-        </div>
-        <div class="grid-2" style="margin-top:6px;">
-          <div>
-            <label style="font-size:0.74rem;">Écouté (h)</label>
-            <input type="number" min="0" id="m-ed-audio-ch" value="${Math.floor(Number(book.audio_current_minutes || 0) / 60)}" />
-          </div>
-          <div>
-            <label style="font-size:0.74rem;">Écouté (min)</label>
-            <input type="number" min="0" max="59" id="m-ed-audio-cm" value="${Number(book.audio_current_minutes || 0) % 60}" />
-          </div>
-        </div>
-      </div>
-
-      <label>📚 Genre principal</label>
-      <div id="m-ed-genres-chips" class="chips-wrap" style="margin-bottom:6px;">
-        ${MAIN_GENRES.map((mg) => {
-          const sel = (state.editModalGenres || []).some((x) => x.toLowerCase() === mg.toLowerCase());
-          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalMainGenre('${escapeJsAttr(mg)}')">${escapeHtml(mg)}</span>`;
-        }).join("")}
-      </div>
-
-      <label>✨ Sous-genres</label>
-      <div id="m-ed-subg-chips" class="chips-wrap" style="margin-bottom:6px;">
-        ${getSubgenresForGenres(state.editModalGenres, state.editModalSubgenres).map((sg) => {
-          const sel = (state.editModalSubgenres || []).includes(sg);
-          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalSubgenre('${escapeJsAttr(sg)}')">${escapeHtml(sg)}</span>`;
-        }).join("")}
-      </div>
-
-      <label>🏷️ Tropes & Tags (séparés par virgules)</label>
-      <input id="m-ed-tags" value="${escapeHtml((book.tags || []).join(", "))}" placeholder="Ex: Enemies to Lovers, Huis clos, Magie" />
-
-      <details style="margin-top:10px;background:rgba(15,23,42,0.5);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
-        <summary style="cursor:pointer;font-size:0.78rem;font-weight:700;color:var(--primary-light);">⚙️ Métadonnées secondaires (Pays, Note comm., Couverture)</summary>
-        <div style="margin-top:8px;">
-          <div class="grid-2">
-            <div>
-              <label style="margin-top:2px;">Pays de l'auteur</label>
-              <input id="m-ed-country" value="${escapeHtml(book.author_country || "France")}" />
-            </div>
-            <div>
-              <label style="margin-top:2px;">Note communauté (/5)</label>
-              <input type="number" step="0.05" id="m-ed-pop" value="${book.popularity_score ?? ""}" />
-            </div>
-          </div>
-          <label>URL Couverture</label>
-          <input id="m-ed-cover" value="${escapeHtml(book.cover_url || "")}" />
-        </div>
-      </details>
-
-      <div style="margin-top:12px;padding:10px;background:rgba(245,158,11,0.1);border-radius:10px;border:1px solid rgba(245,158,11,0.32);">
-        <div style="font-weight:700;font-size:0.82rem;color:#FBBF24;margin-bottom:6px;">🤝 Suivi de prêt</div>
-        ${(book.loaned_to || "").trim() ? `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:0.8rem;color:#FDE68A;">
-              Prêté à <b>${escapeHtml(book.loaned_to)}</b>${book.loaned_at ? ` depuis le ${book.loaned_at.split("-").reverse().join("/")}` : ""}
-            </span>
-            <button class="btn btn-success" style="padding:5px 10px;font-size:0.75rem;" onclick="window.returnLoanedBook(${book.id})">✅ Marquer rendu</button>
-          </div>
-          <input type="hidden" id="m-ed-loaned-to" value="${escapeHtml(book.loaned_to)}" />
-          <input type="hidden" id="m-ed-loaned-at" value="${escapeHtml(book.loaned_at || "")}" />
-        ` : `
-          <div class="grid-2">
-            <div>
-              <label style="margin-top:2px;font-size:0.74rem;">Prêté à (prénom)</label>
-              <input id="m-ed-loaned-to" value="" placeholder="Ex: Julie" />
-            </div>
-            <div>
-              <label style="margin-top:2px;font-size:0.74rem;">Date du prêt</label>
-              <input type="date" id="m-ed-loaned-at" value="" />
-            </div>
-          </div>
-        `}
-      </div>
-
-      ${book.status === "Terminé" ? `
-        <button class="btn" style="width:100%;margin-top:10px;padding:9px;font-size:0.82rem;color:#38BDF8;border-color:rgba(56,189,248,0.45);" onclick="window.startBookReread(${book.id})">
-          🔁 Relire ce livre (archiver la lecture actuelle)
-        </button>
       ` : ""}
 
+      ${!isMagBook ? `<div id="modal-summary-slot-${book.id}">${summarySlotHtml}</div>` : ""}
+
+      <div style="background:rgba(15,23,42,0.58);border:1px solid var(--border);border-radius:11px;padding:10px 12px;margin-bottom:10px;">
+        <div class="${showQuickProgress ? "grid-2" : ""}" style="align-items:end;">
+          <div>
+            <label style="margin-top:0;font-size:0.75rem;">📌 Statut</label>
+            <select id="m-quick-status" onchange="window.quickUpdateBookStatus(${book.id}, this.value)">
+              ${statuses.map((s) => `<option value="${escapeHtml(s)}" ${normStatus === s ? "selected" : ""}>${statusEmojiMap[s] || "📖"} ${escapeHtml(s === "Bibliothèque" ? "À lire (Bibliothèque)" : s)}</option>`).join("")}
+            </select>
+          </div>
+          ${showQuickProgress ? (isAudioBook && Number(book.audio_duration_minutes || 0) > 0 ? `
+            <div>
+              <label style="margin-top:0;font-size:0.75rem;">🎧 Écouté (sur ${formatAudioHM(book.audio_duration_minutes)})</label>
+              <div style="display:flex;gap:6px;">
+                <input type="number" min="0" id="m-quick-audio-h" value="${Math.floor(Number(book.audio_current_minutes || 0) / 60)}" placeholder="h" onchange="window.quickUpdateBookProgress(${book.id})" />
+                <input type="number" min="0" max="59" id="m-quick-audio-m" value="${Number(book.audio_current_minutes || 0) % 60}" placeholder="min" onchange="window.quickUpdateBookProgress(${book.id})" />
+              </div>
+            </div>
+          ` : `
+            <div>
+              <label style="margin-top:0;font-size:0.75rem;">📖 Page actuelle (sur ${book.page_count || 1})</label>
+              <input type="number" min="0" max="${book.page_count || 1}" id="m-quick-page" value="${book.current_page || 0}" onchange="window.quickUpdateBookProgress(${book.id})" />
+            </div>
+          `) : ""}
+        </div>
+
+        ${normStatus === "Bibliothèque" && !isMagBook ? `
+          <button class="btn btn-success" style="width:100%;margin-top:9px;padding:9px;font-size:0.83rem;" onclick="window.startPickedBook(${book.id})">
+            ▶️ Commencer cette lecture maintenant
+          </button>
+        ` : ""}
+
+        ${normStatus === "Terminé" && !isMagBook ? `
+          <button class="btn" style="width:100%;margin-top:9px;padding:8px;font-size:0.8rem;color:#38BDF8;border-color:rgba(56,189,248,0.45);" onclick="window.startBookReread(${book.id})">
+            🔁 Relire ce livre (archiver la lecture actuelle)
+          </button>
+        ` : ""}
+      </div>
+
       ${Array.isArray(book.read_history) && book.read_history.length > 0 ? `
-        <div style="margin-top:10px;padding:10px;background:rgba(56,189,248,0.09);border-radius:10px;border:1px solid rgba(56,189,248,0.3);">
-          <div style="font-weight:700;font-size:0.82rem;color:#38BDF8;margin-bottom:5px;">
-            🔁 Lectures précédentes archivées (${book.read_history.length})
+        <div style="margin-bottom:10px;padding:9px 11px;background:rgba(56,189,248,0.09);border-radius:10px;border:1px solid rgba(56,189,248,0.3);">
+          <div style="font-weight:700;font-size:0.8rem;color:#38BDF8;margin-bottom:4px;">
+            🔁 Lectures précédentes (${book.read_history.length})
           </div>
           ${book.read_history.map((h, idx) => `
-            <div style="font-size:0.77rem;padding:3px 0;color:#CBD5E1;">
+            <div style="font-size:0.76rem;padding:2px 0;color:#CBD5E1;">
               • Lecture #${h.read_num || (idx + 1)}${h.finished_at ? ` — fini le <b>${String(h.finished_at).split("-").reverse().join("/")}</b>` : ""}${h.rating_global ? ` • <b style="color:#FBBF24;">★ ${h.rating_global}/5</b>` : ""}
             </div>
           `).join("")}
@@ -6286,17 +6223,190 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       ` : ""}
 
       ${sagaBooks.length > 0 ? `
-        <div style="margin-top:12px;padding:10px;background:rgba(15,23,42,0.6);border-radius:10px;border:1px solid var(--border);">
-          <div style="font-weight:700;font-size:0.82rem;color:var(--primary-light);margin-bottom:6px;">
-            📚 Saga « ${escapeHtml(book.series_name)} » dans votre collection (${sagaBooks.length})
+        <div style="margin-bottom:10px;padding:10px 12px;background:rgba(15,23,42,0.58);border-radius:11px;border:1px solid var(--border);">
+          <div style="font-weight:700;font-size:0.8rem;color:var(--primary-light);margin-bottom:6px;">
+            🐉 Saga « ${escapeHtml(book.series_name)} » (${sagaBooks.length} dans votre biblio)
           </div>
-          ${sagaBooks.map((sb) => `<div style="font-size:0.78rem;padding:2px 0;">• Tome ${sb.series_volume || "?"} : <b>${escapeHtml(sb.title)}</b> (${sb.status})</div>`).join("")}
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${sagaBooks.map((sb) => {
+              const isCur = sb.id === book.id;
+              const em = statusEmojiMap[normalizeBookStatus(sb.status)] || "📖";
+              return `<button type="button" class="btn" style="padding:4px 9px;font-size:0.74rem;${isCur ? "border-color:var(--primary-light);background:rgba(99,102,241,0.22);" : ""}" onclick="window.openBookDetailModal(${sb.id}, 'info')">${em} ${sb.series_volume ? `T.${sb.series_volume}` : escapeHtml(sb.title)}</button>`;
+            }).join("")}
+          </div>
         </div>
       ` : ""}
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
-        <button class="btn btn-primary" onclick="window.saveBookEdits(${book.id})">💾 Enregistrer la fiche</button>
-        <button class="btn btn-danger" onclick="window.removeBook(${book.id})">🗑️ Supprimer le livre</button>
+      <details id="book-edit-details" style="margin-top:8px;background:rgba(15,23,42,0.52);border:1px solid var(--border);border-radius:11px;padding:10px 12px;">
+        <summary style="cursor:pointer;font-size:0.83rem;font-weight:700;color:var(--primary-light);">
+          ✏️ Modifier la fiche (infos, genres, résumé, PAL, prêt…)
+        </summary>
+        <div style="margin-top:10px;">
+          <div class="grid-2">
+            <div>
+              <label style="margin-top:2px;">Titre</label>
+              <input id="m-ed-title" value="${escapeHtml(book.title)}" />
+            </div>
+            <div>
+              <label style="margin-top:2px;">Auteur</label>
+              <input id="m-ed-author" value="${escapeHtml(book.author)}" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label>Saga / Série</label>
+              <input id="m-ed-series" value="${escapeHtml(book.series_name || "")}" />
+            </div>
+            <div>
+              <label>Tome</label>
+              <input type="number" step="0.5" id="m-ed-vol" value="${book.series_volume ?? ""}" />
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div>
+              <label>Pages totales</label>
+              <input type="number" id="m-ed-totpages" value="${book.page_count || 1}" />
+            </div>
+            <div>
+              <label>Format</label>
+              <select id="m-ed-format" onchange="const r=document.getElementById('m-ed-audio-row');if(r)r.style.display=/audio/i.test(this.value)?'block':'none';">
+                ${formats.map((f) => `<option value="${escapeHtml(f)}" ${book.format === f ? "selected" : ""}>${escapeHtml(f)}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label>Statut</label>
+              <select id="m-ed-status">
+                ${statuses.map((s) => `<option value="${escapeHtml(s)}" ${normStatus === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div id="m-ed-audio-row" style="display:${isAudioBook ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
+            <div style="font-size:0.8rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">🎧 Suivi Livre Audio (optionnel)</div>
+            <div class="grid-2">
+              <div>
+                <label style="font-size:0.74rem;">Durée totale (h)</label>
+                <input type="number" min="0" id="m-ed-audio-th" value="${book.audio_duration_minutes ? Math.floor(book.audio_duration_minutes / 60) : ""}" placeholder="Ex: 14" />
+              </div>
+              <div>
+                <label style="font-size:0.74rem;">Durée totale (min)</label>
+                <input type="number" min="0" max="59" id="m-ed-audio-tm" value="${book.audio_duration_minutes ? (book.audio_duration_minutes % 60) : ""}" placeholder="Ex: 30" />
+              </div>
+            </div>
+            <div class="grid-2" style="margin-top:6px;">
+              <div>
+                <label style="font-size:0.74rem;">Écouté (h)</label>
+                <input type="number" min="0" id="m-ed-audio-ch" value="${Math.floor(Number(book.audio_current_minutes || 0) / 60)}" />
+              </div>
+              <div>
+                <label style="font-size:0.74rem;">Écouté (min)</label>
+                <input type="number" min="0" max="59" id="m-ed-audio-cm" value="${Number(book.audio_current_minutes || 0) % 60}" />
+              </div>
+            </div>
+          </div>
+
+          <label>📚 Genre principal</label>
+          <div id="m-ed-genres-chips" class="chips-wrap" style="margin-bottom:6px;">
+            ${MAIN_GENRES.map((mg) => {
+              const sel = (state.editModalGenres || []).some((x) => x.toLowerCase() === mg.toLowerCase());
+              return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalMainGenre('${escapeJsAttr(mg)}')">${escapeHtml(mg)}</span>`;
+            }).join("")}
+          </div>
+
+          <label>✨ Sous-genres</label>
+          <div id="m-ed-subg-chips" class="chips-wrap" style="margin-bottom:6px;">
+            ${getSubgenresForGenres(state.editModalGenres, state.editModalSubgenres).map((sg) => {
+              const sel = (state.editModalSubgenres || []).includes(sg);
+              return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalSubgenre('${escapeJsAttr(sg)}')">${escapeHtml(sg)}</span>`;
+            }).join("")}
+          </div>
+
+          <label>🏷️ Tropes & Tags (séparés par virgules)</label>
+          <input id="m-ed-tags" value="${escapeHtml((book.tags || []).join(", "))}" placeholder="Ex: Enemies to Lovers, Huis clos, Magie" />
+
+          ${!isMagBook ? `
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;">
+              <label style="margin:0;">📖 Résumé (en français)</label>
+              <button type="button" class="summary-toggle-btn" style="padding:0;" onclick="window.refreshBookSummary(${book.id})">🔄 Extraire auto</button>
+            </div>
+            <textarea id="m-ed-summary" rows="3" style="margin-top:4px;" placeholder="4e de couverture en français...">${escapeHtml(book.summary || "")}</textarea>
+          ` : ""}
+
+          <div class="grid-2" style="margin-top:4px;">
+            <div>
+              <label>PAL — Mois</label>
+              <select id="m-ed-pal-m">
+                ${["Aucun", ...FRENCH_MONTHS].map((m) => `<option value="${m}" ${initPalM === m ? "selected" : ""}>${m}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label>PAL — Année</label>
+              <select id="m-ed-pal-y">
+                ${palYears.map((y) => `<option value="${y}" ${initPalY === y ? "selected" : ""}>${y}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label>Début de lecture</label>
+              <input type="date" id="m-ed-started" value="${escapeHtml(book.started_at || "")}" />
+            </div>
+            <div>
+              <label>Fin de lecture</label>
+              <input type="date" id="m-ed-finished" value="${escapeHtml(book.finished_at || "")}" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label>🤝 Prêté à (prénom)</label>
+              <input id="m-ed-loaned-to" value="${escapeHtml(book.loaned_to || "")}" placeholder="Ex: Julie" />
+            </div>
+            <div>
+              <label>Date du prêt</label>
+              <input type="date" id="m-ed-loaned-at" value="${escapeHtml(book.loaned_at || "")}" />
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div>
+              <label>Prix (€)</label>
+              <input type="number" step="0.1" id="m-ed-price" value="${book.price ?? ""}" />
+            </div>
+            <div>
+              <label>Pays auteur</label>
+              <input id="m-ed-country" value="${escapeHtml(book.author_country || "France")}" />
+            </div>
+            <div>
+              <label>Note comm. (/5)</label>
+              <input type="number" step="0.05" id="m-ed-pop" value="${book.popularity_score ?? ""}" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label>Page actuelle</label>
+              <input type="number" id="m-ed-page" value="${book.current_page || 0}" max="${book.page_count || 1}" />
+            </div>
+            <div>
+              <label>URL Couverture</label>
+              <input id="m-ed-cover" value="${escapeHtml(book.cover_url || "")}" placeholder="https://..." />
+            </div>
+          </div>
+
+          <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="window.saveBookEdits(${book.id})">
+            💾 Enregistrer les modifications
+          </button>
+        </div>
+      </details>
+
+      <div style="margin-top:12px;text-align:center;">
+        <button class="btn btn-danger" style="width:100%;padding:9px;font-size:0.8rem;" onclick="window.removeBook(${book.id})">
+          🗑️ Supprimer ce livre de ma bibliothèque
+        </button>
       </div>
     `;
   } else if (subTab === "eval") {
@@ -6375,24 +6485,192 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     `;
   }
 
+  const headerAudio = /audio/i.test(book.format || "") && Number(book.audio_duration_minutes || 0) > 0;
+  const headerMetaParts = [
+    isMagBook ? "📰 Revue" : (headerAudio ? `🎧 ${formatAudioHM(book.audio_duration_minutes)}` : `📏 ${book.page_count || 1} p.`),
+    !isMagBook ? escapeHtml(book.format || "Broché") : "",
+    book.publisher ? escapeHtml(book.publisher) : "",
+    book.popularity_score ? `⭐ ${book.popularity_score}` : "",
+    book.rating_global ? `<b style="color:#FBBF24;">★ ${book.rating_global}/5</b>` : ""
+  ].filter(Boolean).join(" • ");
+
   openModal(`
-    <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;">
-      <div style="flex:1;min-width:0;">
-        <h3 style="margin:0;overflow-wrap:anywhere;">${escapeHtml(book.title)}</h3>
-        <div style="font-size:0.83rem;color:var(--muted);overflow-wrap:anywhere;">${escapeHtml(book.author)}</div>
+    <div style="display:flex;justify-content:space-between;align-items:start;gap:12px;">
+      <div style="display:flex;gap:12px;align-items:center;flex:1;min-width:0;">
+        ${book.cover_url
+          ? `<img src="${escapeHtml(book.cover_url)}" style="width:52px;height:78px;object-fit:cover;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,0.45);flex-shrink:0;" />`
+          : `<div style="width:52px;height:78px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.35rem;flex-shrink:0;">${isMagBook ? "📰" : "📖"}</div>`
+        }
+        <div style="flex:1;min-width:0;">
+          <h3 style="margin:0;overflow-wrap:anywhere;">${escapeHtml(book.title)}</h3>
+          <div style="font-size:0.82rem;color:var(--muted);overflow-wrap:anywhere;margin-top:2px;">
+            ${escapeHtml(book.author)}${!isMagBook && book.series_name ? ` • <span style="color:var(--primary-light);font-weight:600;">${escapeHtml(book.series_name)}${book.series_volume ? ` #${book.series_volume}` : ""}</span>` : ""}
+          </div>
+          <div style="font-size:0.74rem;color:#94A3B8;margin-top:3px;">${headerMetaParts}</div>
+        </div>
       </div>
       <button class="btn" style="padding:4px 10px;flex-shrink:0;" onclick="window.closeModal()">✕</button>
     </div>
 
     <div class="pills-row" style="margin:10px 0 8px;">
       ${isMagBook ? `<button class="pill ${subTab === "issues" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'issues')">📰 Numéros (${magIssues.length})</button>` : ""}
-      <button class="pill ${subTab === "info" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'info')">📋 Fiche & Saga</button>
-      <button class="pill ${subTab === "eval" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'eval')">⭐ Évaluation (/5)</button>
-      <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">📜 Notes & Sessions (${bookNotes.length + bookSessions.length})</button>
+      <button class="pill ${subTab === "info" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'info')">📋 Fiche</button>
+      <button class="pill ${subTab === "eval" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'eval')">⭐ Évaluation</button>
+      <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">📜 Notes (${bookNotes.length + bookSessions.length})</button>
     </div>
 
     ${tabBody}
   `, pushModal ? { push: true } : { replaceTop: modalHistoryStack.length > 0 });
+
+  if (subTab === "info" && !isMagBook && !book.summary) {
+    ensureBookSummary(book.id);
+  }
+};
+
+const summaryAttemptedIds = new Set();
+const summaryInFlightMap = new Map();
+
+function renderSummarySlotContent(book, key, clampClass = "clamped-4", compact = false) {
+  const txt = String((book && book.summary) || "").trim();
+  if (txt) {
+    const threshold = compact ? 180 : 240;
+    if (compact) {
+      return `
+        <div id="sum-txt-${escapeHtml(key)}" class="summary-text ${escapeHtml(clampClass)}" style="font-size:0.78rem;color:#94A3B8;">${escapeHtml(txt)}</div>
+        ${txt.length > threshold ? `<button type="button" class="summary-toggle-btn" onclick="event.stopPropagation();window.toggleSummaryClamp('${escapeJsAttr(key)}', '${escapeJsAttr(clampClass)}', this)">Lire la suite ▾</button>` : ""}
+      `;
+    }
+    return `
+      <div class="summary-card">
+        <div style="font-size:0.76rem;font-weight:700;color:var(--primary-light);margin-bottom:4px;">📖 Résumé</div>
+        <div id="sum-txt-${escapeHtml(key)}" class="summary-text ${escapeHtml(clampClass)}">${escapeHtml(txt)}</div>
+        ${txt.length > threshold ? `<button type="button" class="summary-toggle-btn" onclick="window.toggleSummaryClamp('${escapeJsAttr(key)}', '${escapeJsAttr(clampClass)}', this)">Lire la suite ▾</button>` : ""}
+      </div>
+    `;
+  }
+  if (book && book.format !== "Magazine / Revue" && !summaryAttemptedIds.has(Number(book.id))) {
+    return `
+      <div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--muted);padding:${compact ? "2px 0" : "6px 2px 10px"};">
+        <span class="mini-spinner"></span>
+        <span>Récupération du résumé en français…</span>
+      </div>
+    `;
+  }
+  return "";
+}
+
+window.toggleSummaryClamp = function (key, clampClass, btnEl) {
+  const el = document.getElementById(`sum-txt-${key}`);
+  if (!el) return;
+  const isClamped = el.classList.toggle(clampClass);
+  if (btnEl) btnEl.textContent = isClamped ? "Lire la suite ▾" : "Réduire ▴";
+};
+
+async function ensureBookSummary(bookId, force = false) {
+  const id = Number(bookId);
+  const book = state.books.find((b) => b.id === id);
+  if (!book || book.format === "Magazine / Revue") return "";
+  if (!force && (book.summary || summaryAttemptedIds.has(id))) return book.summary || "";
+  if (summaryInFlightMap.has(id)) return summaryInFlightMap.get(id);
+
+  summaryAttemptedIds.add(id);
+  const p = apiCall("fetch_book_summary", { book_id: id, force: Boolean(force) })
+    .then((res) => {
+      const sum = (res && res.summary) ? String(res.summary).trim() : "";
+      const target = state.books.find((b) => b.id === id);
+      if (target) {
+        target.summary = sum;
+        saveLocalCache();
+        const modalSlot = document.getElementById(`modal-summary-slot-${id}`);
+        if (modalSlot) modalSlot.innerHTML = renderSummarySlotContent(target, `modal-${id}`, "clamped-4", false);
+        const palSlot = document.getElementById(`pal-summary-slot-${id}`);
+        if (palSlot) {
+          const h = renderSummarySlotContent(target, `pal-${id}`, "clamped-3", true);
+          palSlot.innerHTML = h;
+          palSlot.style.marginTop = h ? "7px" : "0";
+        }
+        const edTa = document.getElementById("m-ed-summary");
+        if (edTa && state.bookModalId === id && (force || !edTa.value.trim())) {
+          edTa.value = sum;
+        }
+      }
+      return sum;
+    })
+    .catch(() => {
+      const modalSlot = document.getElementById(`modal-summary-slot-${id}`);
+      if (modalSlot) modalSlot.innerHTML = "";
+      const palSlot = document.getElementById(`pal-summary-slot-${id}`);
+      if (palSlot) {
+        palSlot.innerHTML = "";
+        palSlot.style.marginTop = "0";
+      }
+      return "";
+    })
+    .finally(() => {
+      summaryInFlightMap.delete(id);
+    });
+
+  summaryInFlightMap.set(id, p);
+  return p;
+}
+
+window.refreshBookSummary = async function (bookId) {
+  setSyncStatus(true, "Extraction résumé...");
+  const sum = await ensureBookSummary(bookId, true);
+  setSyncStatus(false, sum ? "Résumé extrait ✓" : "Aucun résumé trouvé");
+};
+
+window.quickUpdateBookStatus = async function (bookId, rawStatus) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const newStatus = normalizeBookStatus(rawStatus);
+  const today = localDateKey(new Date());
+  const patch = { status: newStatus };
+  book.status = newStatus;
+  if (newStatus === "En cours" && !book.started_at) {
+    book.started_at = today;
+    patch.started_at = today;
+  } else if (newStatus === "Terminé") {
+    if (!book.finished_at) {
+      book.finished_at = today;
+      patch.finished_at = today;
+    }
+    if (Number(book.page_count || 0) > 0) {
+      book.current_page = Number(book.page_count);
+      patch.current_page = book.current_page;
+    }
+  }
+  saveLocalCache();
+  renderActiveView();
+  window.openBookDetailModal(book.id, "info");
+  await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
+};
+
+window.quickUpdateBookProgress = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const ahEl = document.getElementById("m-quick-audio-h");
+  const amEl = document.getElementById("m-quick-audio-m");
+  const pEl = document.getElementById("m-quick-page");
+  const patch = {};
+  if (ahEl && amEl) {
+    const curMin = Math.max(0, Math.round(Number(ahEl.value || 0) * 60 + Number(amEl.value || 0)));
+    book.audio_current_minutes = curMin;
+    patch.audio_current_minutes = curMin;
+    if (Number(book.audio_duration_minutes || 0) > 0 && Number(book.page_count || 0) > 0) {
+      book.current_page = Math.min(Number(book.page_count), Math.round((curMin / Number(book.audio_duration_minutes)) * Number(book.page_count)));
+      patch.current_page = book.current_page;
+    }
+  } else if (pEl) {
+    const cp = Math.max(0, Math.min(Number(book.page_count || 99999), Number(pEl.value || 0)));
+    book.current_page = cp;
+    patch.current_page = cp;
+  }
+  const edPage = document.getElementById("m-ed-page");
+  if (edPage && patch.current_page !== undefined) edPage.value = patch.current_page;
+  saveLocalCache();
+  renderActiveView();
+  await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
 };
 
 function rerenderModalGenreChips() {
@@ -6729,6 +7007,9 @@ window.saveBookEdits = async function (bookId) {
     tags: g("m-ed-tags").split(",").map((s) => s.trim()).filter(Boolean),
     fantasy_subgenre: Array.isArray(state.editModalSubgenres) ? state.editModalSubgenres : [],
     cover_url: g("m-ed-cover").trim() || null,
+    summary: document.getElementById("m-ed-summary")
+      ? (g("m-ed-summary").trim() || null)
+      : (existingBook && existingBook.summary ? existingBook.summary : null),
     loaned_to: (document.getElementById("m-ed-loaned-to")?.value || "").trim() || null,
     loaned_at: (() => {
       const who = (document.getElementById("m-ed-loaned-to")?.value || "").trim();
@@ -6738,9 +7019,12 @@ window.saveBookEdits = async function (bookId) {
     })()
   };
 
-  window.popModal();
+  setSyncStatus(true, "Enregistrement...");
   await apiCall("update_book", { book_id: bookId, data });
   await window.syncFromServer();
+  if (state.bookModalId === Number(bookId)) {
+    window.openBookDetailModal(bookId, "info");
+  }
 };
 
 window.returnLoanedBook = async function (bookId) {

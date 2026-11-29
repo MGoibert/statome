@@ -10,7 +10,7 @@ import {
   classifyBookWithWorkersAI
 } from "./ai-classifier.js";
 
-export const TAXONOMY_VERSION = 16;
+export const TAXONOMY_VERSION = 17;
 
 const DEFAULT_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -29,17 +29,72 @@ const ISO_COUNTRY_MAP = {
   IN: "Inde", ZA: "Afrique du Sud"
 };
 
-export function unescapeHtml(str) {
+function decodeHtmlEntities(str) {
   return String(str || "")
-    .replace(/&apos;/g, "'")
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&apos;|&#39;|&#x27;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&quot;|&ldquo;|&rdquo;/gi, '"')
+    .replace(/&laquo;/gi, "« ")
+    .replace(/&raquo;/gi, " »")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&oelig;/g, "œ")
+    .replace(/&OElig;/g, "Œ")
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code);
+      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const n = parseInt(hex, 16);
+      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
+    })
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">");
+}
+
+export function unescapeHtml(str) {
+  return decodeHtmlEntities(String(str || "").replace(/<[^>]+>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function formatCleanSummary(raw) {
+  if (!raw) return "";
+  const withBreaks = String(raw)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|blockquote)>/gi, "\n\n")
+    .replace(/<[^>]+>/g, " ");
+  return decodeHtmlEntities(withBreaks)
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^(?:résumé|quatrième de couverture|4e de couverture|synopsis)\s*[:\-–—]\s*/i, "")
+    .trim()
+    .slice(0, 2200);
+}
+
+export function isFrenchSummary(text) {
+  const s = String(text || "").trim();
+  if (s.length < 25) return false;
+  const frMatches = s.match(/\b(?:le|la|les|un|une|des|du|dans|pour|avec|sur|par|plus|mais|son|sa|ses|cette|ces|qui|que|dont|est|sont|tout|tous|toute|sans|entre|après|avant|contre|chez|leur|leurs|elle|ils|elles|nous|vous|aux|d'|l'|qu'|n'|s'|c')\b/gi);
+  const enMatches = s.match(/\b(?:the|and|with|from|that|this|have|has|had|will|would|their|there|where|when|what|which|who|into|about|after|before|between|through|without|her|his|she|they|them|been|were|was|are)\b/gi);
+  const frCount = frMatches ? frMatches.length : 0;
+  const enCount = enMatches ? enMatches.length : 0;
+  if (frCount >= 3 && frCount > enCount * 1.4) return true;
+  if (frCount >= 2 && enCount === 0 && /[éèêëàâùûçœ]/i.test(s)) return true;
+  return false;
+}
+
+export function pickFrenchSummary(candidates = []) {
+  const valid = candidates
+    .map((c) => formatCleanSummary(c))
+    .filter((s) => s.length >= 25 && isFrenchSummary(s));
+  if (valid.length === 0) return "";
+  return valid.sort((a, b) => b.length - a.length)[0];
 }
 
 export function normStr(s) {
@@ -562,7 +617,7 @@ async function fetchFromAppleBooksFr(queryStr, expectedAuthor = "", expectedTitl
     const genres = Array.isArray(best.genres)
       ? best.genres.map((g) => String(g || "").trim()).filter((g) => g && !/^(?:livres?|books?)$/i.test(g))
       : [];
-    const summary = unescapeHtml(best.description || "");
+    const summary = formatCleanSummary(best.description || "");
     const rawArt = String(best.artworkUrl100 || "");
     const cover_url = rawArt ? rawArt.replace(/100x100bb/i, "600x600bb") : "";
     const ym = String(best.releaseDate || "").match(/^(\d{4})/);
@@ -584,13 +639,13 @@ async function fetchFromAppleBooksFr(queryStr, expectedAuthor = "", expectedTitl
 }
 
 function pickRichestSummary(candidates = []) {
+  const french = pickFrenchSummary(candidates);
+  if (french && french.length >= 60) return french;
   const cleaned = candidates
-    .map((s) => String(s || "").replace(/\s+/g, " ").trim())
+    .map((s) => formatCleanSummary(s))
     .filter((s) => s.length > 0);
   if (cleaned.length === 0) return "";
-  const frenchLong = cleaned.filter((s) => s.length >= 80 && looksFrenchTitle(s));
-  const pool = frenchLong.length > 0 ? frenchLong : cleaned;
-  return pool.sort((a, b) => b.length - a.length)[0];
+  return french || cleaned.sort((a, b) => b.length - a.length)[0];
 }
 
 async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "") {
@@ -875,7 +930,8 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     tags: [],
     fantasy_subgenres: [],
     popularity_score: null,
-    cover_url: ""
+    cover_url: "",
+    summary: ""
   };
 
   if (kiosque378) {
@@ -1013,13 +1069,15 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
   const allCategoriesText = `${grOfficialGenres.join(" ")} ${appleGenres.join(" ")} ${bnfData.bnf_subjects || ""} ${olSubjects} ${(gbRes.data && gbRes.data.categories) || ""} ${gbFallbackCategories}`;
   const structuredText = `${result.title} ${origTitle} ${result.series_name} ${bnfData.collection || ""} ${allCategoriesText}`;
   const strictTagsText = `${result.title} ${origTitle} ${grOfficialGenres.join(" ")} ${appleGenres.join(" ")}`;
-  const combinedSummary = pickRichestSummary([
+  const summaryCandidates = [
     appleData.summary,
     bnfData.summary,
     grData.summary,
     gbRes.data && gbRes.data.description,
     gbFallbackDesc
-  ]);
+  ];
+  const combinedSummary = pickRichestSummary(summaryCandidates);
+  result.summary = pickFrenchSummary(summaryCandidates);
   const textBlob = `${structuredText} ${combinedSummary}`;
 
   const { genres: kwGenres, tags } = inferGenresAndTags(textBlob, result.publisher, strictTagsText);
@@ -1301,4 +1359,39 @@ export async function fetchSagaVolumes(seriesName, author = "") {
   }
 
   return Array.from(byVol.values()).sort((a, b) => Number(a.series_volume) - Number(b.series_volume));
+}
+
+/**
+ * Récupère rapidement (sans appel IA, 0 Neuron) la 4e de couverture en français
+ * pour un livre existant en bibliothèque via Apple Books FR, la BnF et Google Books.
+ */
+export async function fetchFrenchSummaryForBook({ isbn = "", title = "", author = "" } = {}, googleBooksApiKey = "") {
+  const cleanIsbn = String(isbn || "").replace(/[^0-9Xx]/g, "").toUpperCase();
+  const hasIsbn = /^\d{10}(\d{3})?$/.test(cleanIsbn);
+  const bareTitle = cleanTitleFromSeries(title || "") || String(title || "").trim();
+  const qTitleAuth = `${bareTitle} ${author || ""}`.trim();
+  const gbQuery = hasIsbn
+    ? cleanIsbn
+    : `intitle:${bareTitle} ${authorLastNameToken(author)}`.trim();
+
+  const [appleRes, bnfByIsbn, bnfByTitle, gbRes] = await Promise.all([
+    qTitleAuth ? fetchFromAppleBooksFr(qTitleAuth, author, bareTitle) : Promise.resolve({}),
+    hasIsbn ? fetchFromBnf(cleanIsbn) : Promise.resolve({}),
+    !hasIsbn && qTitleAuth ? fetchFromBnf(qTitleAuth) : Promise.resolve({}),
+    gbQuery ? fetchFromGoogleBooks(gbQuery, googleBooksApiKey) : Promise.resolve({ data: {}, results: [] })
+  ]);
+
+  let bnfTitleFallback = {};
+  if (hasIsbn && !bnfByIsbn.summary && qTitleAuth) {
+    bnfTitleFallback = await fetchFromBnf(qTitleAuth);
+  }
+
+  return pickFrenchSummary([
+    appleRes && appleRes.summary,
+    bnfByIsbn && bnfByIsbn.summary,
+    bnfByTitle && bnfByTitle.summary,
+    bnfTitleFallback && bnfTitleFallback.summary,
+    gbRes && gbRes.data && gbRes.data.description,
+    ...((gbRes && gbRes.results) || []).map((r) => r.description)
+  ]);
 }
