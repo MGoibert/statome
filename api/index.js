@@ -504,10 +504,10 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
 
   const systemPrompt =
     "Tu es un libraire francophone expert. Analyse UNIQUEMENT le livre fourni et réponds en JSON STRICT (sans texte autour).\n" +
-    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes exacts>"]}\n` +
-    `Genres autorisés (choisis-en EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
-    `Sous-genres autorisés (choisis-en 1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
-    `Tropes autorisés (choisis-en 3 à 5 EXACTEMENT dans cette liste qui correspondent vraiment au cœur de CE livre, n'invente rien hors liste): ${VALID_BOOK_TROPES.join(" | ")}`;
+    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<1 à 4 tropes exacts>"]}\n` +
+    `Genres autorisés (EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
+    `Sous-genres autorisés (1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
+    `Tropes autorisés (choisis UNIQUEMENT les 1 à 4 tropes vraiment centraux dans CE livre parmi cette liste — ne rajoute JAMAIS un trope secondaire ou absent pour faire du remplissage): ${VALID_BOOK_TROPES.join(" | ")}`;
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -517,7 +517,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     (summary ? `Résumé: ${summary}` : "");
 
   try {
-    const aiCall = aiBinding.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+    const aiCall = aiBinding.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
@@ -526,7 +526,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
       temperature: 0.1,
       response_format: { type: "json_object" }
     });
-    const timeout = new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 6000));
+    const timeout = new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 8000));
     const resp = await Promise.race([aiCall, timeout]);
     if (!resp || resp.__timeout) return { ok: false, reason: resp && resp.__timeout ? "timeout" : "empty_resp" };
 
@@ -1549,12 +1549,12 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       if (aiCls.genre) result.genres = [aiCls.genre];
       if (aiCls.subgenres.length > 0) result.fantasy_subgenres = aiCls.subgenres;
       if (aiCls.tropes.length > 0) result.tags = aiCls.tropes;
-      result.ai_debug = "🤖 Classé par Llama 3.1 8B";
+      result.ai_debug = "🤖 Classé par Llama 3.3 70B";
     } else {
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 8;
+  result.taxonomy_v = 9;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2268,7 +2268,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 8 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 9 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
