@@ -114,7 +114,7 @@ const GENRE_TAXONOMY = {
     "Cosmic Horror / Lovecraftien",
     "Survival / Thriller Horrifique"
   ],
-  "Manga, BD & Graphique": [
+  "Manga / BD & Graphique": [
     "Manga (Shōnen)",
     "Manga (Seinen)",
     "Manga (Shōjo / Josei)",
@@ -130,19 +130,19 @@ const GENRE_TAXONOMY = {
     "Philosophie & Psychologie",
     "Société & Politique",
     "Biographie / Mémoires",
-    "Art, Culture & Pop-Culture",
+    "Art / Culture & Pop-Culture",
     "Économie & Business"
   ],
   "Presse & Magazines": [
     "Sciences & Tech",
     "Actualité & Société",
     "Histoire & Géographie",
-    "Culture, Arts & Cinéma",
+    "Culture / Arts & Cinéma",
     "Littérature & Critique",
     "BD & Humour",
     "Pop Culture & Jeux vidéo",
-    "Lifestyle, Cuisine & Voyage",
-    "Nature, Sport & Santé"
+    "Lifestyle / Cuisine & Voyage",
+    "Nature / Sport & Santé"
   ]
 };
 

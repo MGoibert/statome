@@ -262,7 +262,7 @@ function inferGenresAndTags(text, publisher = "") {
     [["amour", "romance", "amant", "passion", "romantasy", "fiancé", "séduction", "feel-good", "rom-com"], "Romance"],
     [["xviie", "xixe", "siècle", "mousquetaire", "médiéval", "historique", "historical", "antiquité", "révolution", "guerre mondiale", "history"], "Historique"],
     [["vampire", "vampires", "démon", "fantôme", "ténèbres", "horreur", "horror", "épouvante", "malédiction", "cauchemar", "paranormal", "occulte", "gothique"], "Horreur & Fantastique"],
-    [["manga", "mangas", "shonen", "seinen", "shojo", "bande dessinée", "bandes dessinées", "bd", "roman graphique", "graphic novels", "comics", "webtoon", "casterman", "dargaud", "glénat", "kurokawa", "ki-oon", "pika", "kana"], "Manga, BD & Graphique"],
+    [["manga", "mangas", "shonen", "seinen", "shojo", "bande dessinée", "bandes dessinées", "bd", "roman graphique", "graphic novels", "comics", "webtoon", "casterman", "dargaud", "glénat", "kurokawa", "ki-oon", "pika", "kana"], "Manga / BD & Graphique"],
     [["essai", "essais", "biographie", "biography", "autobiographie", "philosophie", "philosophy", "psychologie", "psychology", "développement personnel", "self-help", "économie", "economics", "mémoires", "non-fiction", "nonfiction", "documentaire"], "Non-Fiction & Essais"],
     [["contemporain", "contemporary", "roman contemporain", "littérature contemporaine", "literary fiction", "classique", "classiques", "littérature générale"], "Littérature & Contemporain"]
   ];
@@ -423,13 +423,13 @@ const SUBGENRE_TO_GENRE = {
   "Gothique": ["Horreur & Fantastique"],
   "Paranormal / Occulte": ["Horreur & Fantastique"],
   "Cosmic Horror / Lovecraftien": ["Horreur & Fantastique"],
-  "Manga (Shōnen)": ["Manga, BD & Graphique"],
-  "Manga (Seinen)": ["Manga, BD & Graphique"],
-  "Manga (Shōjo / Josei)": ["Manga, BD & Graphique"],
-  "Bande Dessinée Franco-Belge": ["Manga, BD & Graphique"],
-  "Roman Graphique": ["Manga, BD & Graphique"],
-  "Webtoon": ["Manga, BD & Graphique"],
-  "Comics": ["Manga, BD & Graphique"],
+  "Manga (Shōnen)": ["Manga / BD & Graphique"],
+  "Manga (Seinen)": ["Manga / BD & Graphique"],
+  "Manga (Shōjo / Josei)": ["Manga / BD & Graphique"],
+  "Bande Dessinée Franco-Belge": ["Manga / BD & Graphique"],
+  "Roman Graphique": ["Manga / BD & Graphique"],
+  "Webtoon": ["Manga / BD & Graphique"],
+  "Comics": ["Manga / BD & Graphique"],
   "Développement Personnel": ["Non-Fiction & Essais"],
   "Histoire & Civilisations": ["Non-Fiction & Essais"],
   "Biographie / Mémoires": ["Non-Fiction & Essais"],
@@ -443,7 +443,7 @@ function mapSingleShelfToGenre(s, allNormShelves = []) {
   const matchAny = (list) => list.some((kw) => s === kw || hasKeyword(s, kw));
 
   if (matchAny(["manga", "mangas", "comics", "graphic novels", "graphic novel", "bande dessinée", "bandes dessinées", "shonen", "seinen", "shojo", "josei", "webtoon", "manhwa", "comic book"])) {
-    return "Manga, BD & Graphique";
+    return "Manga / BD & Graphique";
   }
   if (matchAny(["fantasy", "romantasy", "high fantasy", "epic fantasy", "urban fantasy", "dark fantasy", "grimdark", "cozy fantasy", "fae", "magic", "dragons", "witches", "mythology", "fairy tales"])) {
     return "Fantasy";
@@ -491,7 +491,7 @@ function mapOfficialShelvesToGenres(shelves = []) {
 
   // 1. Priorité absolue au format Manga / BD / Comics / Webtoon
   if (hasAny(["manga", "mangas", "comics", "graphic novels", "graphic novel", "bande dessinée", "bandes dessinées", "shonen", "seinen", "shojo", "josei", "webtoon", "manhwa", "comic book"])) {
-    return ["Manga, BD & Graphique"];
+    return ["Manga / BD & Graphique"];
   }
 
   // 2. Priorité absolue à la Non-Fiction quand "Nonfiction" / "Biography" / "Essai" est présent sans être un roman ("Fiction"/"Roman" absent ou secondaire)
@@ -1358,8 +1358,8 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
   let primaryGenre = "";
   if (officialGenres.length > 0) {
     primaryGenre = officialGenres[0];
-  } else if (kwGenres.includes("Manga, BD & Graphique")) {
-    primaryGenre = "Manga, BD & Graphique";
+  } else if (kwGenres.includes("Manga / BD & Graphique")) {
+    primaryGenre = "Manga / BD & Graphique";
   } else if (kwGenres.includes("Non-Fiction & Essais") && kwGenres.length === 1) {
     primaryGenre = "Non-Fiction & Essais";
   } else if (kwGenres.length > 0) {
