@@ -521,7 +521,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     `Tropes autorisés (2 à 5 pour une fiction ; vide uniquement pour un essai/non-fiction sans trope) :\n${categorizedTropes}\n` +
     "Règles: 1) Cœur du livre d'abord (ex: Empire galactique + Politique & Complots pour Dune ; Dystopie / Rébellion + Survie pour une dystopie ; Whodunit + Huis clos pour un polar à énigme). " +
     "2) En Romantasy/Romance, inclure 1-2 tropes Romance & Relations + univers. " +
-    "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux.";
+    "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux, et jamais Manga / BD & Graphique pour un roman (même illustré ou collector).";
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -563,13 +563,22 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     const rawGenre = String(parsed.genre || "").trim();
     const matchedGenre = VALID_BOOK_MAIN_GENRES.find((g) => g.toLowerCase() === rawGenre.toLowerCase()) || "";
 
-    // 2. Valider les sous-genres (liste blanche + cohérence avec le genre principal)
+    // 2. Valider les sous-genres (liste blanche + half-matching autour de / et & + cohérence avec le genre principal)
+    const normKeyS = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
     const validSubKeys = Object.keys(SUBGENRE_TO_GENRE);
+    const subByNorm = new Map(validSubKeys.map((k) => [normKeyS(k), k]));
+    const subByPart = new Map();
+    for (const k of validSubKeys) {
+      const parts = k.split(/\s*[\/&]\s*/).map((p) => normKeyS(p.replace(/\([^)]*\)/g, ""))).filter((p) => p.length >= 4);
+      for (const p of parts) {
+        if (!subByPart.has(p)) subByPart.set(p, k);
+      }
+    }
     const rawSubs = Array.isArray(parsed.subgenres) ? parsed.subgenres : [];
     const validatedSubs = [];
     for (const s of rawSubs) {
-      const sTrim = String(s || "").trim();
-      const exact = validSubKeys.find((k) => k.toLowerCase() === sTrim.toLowerCase());
+      const nk = normKeyS(s);
+      const exact = subByNorm.get(nk) || subByPart.get(nk) || "";
       if (!exact || validatedSubs.includes(exact)) continue;
       if (matchedGenre) {
         const parents = SUBGENRE_TO_GENRE[exact] || [];
@@ -1578,7 +1587,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 14;
+  result.taxonomy_v = 15;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2292,7 +2301,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 14 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 15 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
