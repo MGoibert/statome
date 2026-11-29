@@ -3955,6 +3955,7 @@ function normalizeDupTitle(str) {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .replace(/^(?:magazine|revue|mensuel|trimestriel|hebdomadaire)\s+/i, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }

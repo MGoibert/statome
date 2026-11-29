@@ -1409,6 +1409,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
       result.detected_issue_number = String(result.series_volume);
     }
     const baseMagTitle = rawMagT
+      .replace(/^(?:magazine|revue|mensuel|bimensuel|trimestriel|hebdomadaire)\s+/i, "")
       .replace(/\s*[-:,–—]?\s*\b(?:hors[- ]?s[ée]rie|hs)\s*(?:n[°o.]?\s*)?\d+.*$/i, "")
       .replace(/\s*[-:,–—]?\s*(?:\bn[°o.]|\bnum[ée]ro|\bvol\.?|\btome|#)\s*\d+.*$/i, "")
       .replace(/\s+\d{1,4}(?:\s*[-:,–—].*)?$/, "")
@@ -1423,11 +1424,21 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
       detectKnownMagazineFrequency(baseMagTitle || magCheckText) ||
       bnfData.magazine_frequency ||
       parseBnfPeriodicity("", "", magCheckText);
-    if (!resolvedFreq && (baseMagTitle || result.title)) {
+    // Aligner directement sur la fiche-revue canonique BnF (exactement comme l'onglet Revue) pour éviter tout doublon
+    if (baseMagTitle.length >= 3) {
       try {
-        const perHits = await fetchBnfMagazineSuggestions(baseMagTitle || result.title);
-        const withFreq = perHits.find((h) => h.magazine_frequency);
-        if (withFreq) resolvedFreq = withFreq.magazine_frequency;
+        const perHits = await fetchBnfMagazineSuggestions(baseMagTitle);
+        const normBase = normStr(baseMagTitle);
+        const canonical = perHits.find((h) => normStr(h.title) === normBase) || perHits[0];
+        if (canonical && normStr(canonical.title).includes(normBase)) {
+          result.title = canonical.title;
+          result.series_name = canonical.title;
+          if (canonical.isbn) result.isbn = canonical.isbn;
+          if (canonical.publisher) result.publisher = canonical.publisher;
+          if (canonical.author) result.author = canonical.author;
+          if (!result.cover_url && canonical.cover_url) result.cover_url = canonical.cover_url;
+          if (!resolvedFreq && canonical.magazine_frequency) resolvedFreq = canonical.magazine_frequency;
+        }
       } catch {}
     }
     if (resolvedFreq) result.magazine_frequency = resolvedFreq;
