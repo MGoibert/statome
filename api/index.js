@@ -15,7 +15,8 @@ import {
   enrichBookMetadata,
   fetchSagaVolumes,
   fetchFrenchSummaryForBook,
-  fetchReleasesRadar
+  fetchReleasesRadar,
+  searchRadarAuthors
 } from "./enrichment.js";
 
 const { normalizeBookStatus } = globalThis.STATOME_TAXONOMY;
@@ -219,9 +220,29 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
       return { status: 200, data: { ok: true, goals: { annual_books: annualBooks, daily_minutes: dailyMinutes, config: body.config || null } } };
     }
 
+    if (action === "search_radar_authors") {
+      const q = String(query.q || body.q || "").trim();
+      const authors = await searchRadarAuthors(q);
+      return { status: 200, data: { ok: true, authors } };
+    }
+
     if (action === "save_radar_prefs") {
+      const normFollowed = Array.isArray(body.followed_authors)
+        ? body.followed_authors
+            .map((item) => {
+              if (item && typeof item === "object") {
+                const name = String(item.name || "").trim();
+                const artist_id = item.artist_id ? Number(item.artist_id) : null;
+                return name ? (artist_id ? { name, artist_id } : name) : null;
+              }
+              const s = String(item || "").trim();
+              return s || null;
+            })
+            .filter(Boolean)
+            .slice(0, 40)
+        : [];
       const prefs = {
-        followed_authors: Array.isArray(body.followed_authors) ? body.followed_authors.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 40) : [],
+        followed_authors: normFollowed,
         muted_authors: Array.isArray(body.muted_authors) ? body.muted_authors.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 60) : [],
         hidden_keys: Array.isArray(body.hidden_keys) ? body.hidden_keys.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 200) : []
       };
@@ -240,11 +261,23 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
         try { prefs = { ...prefs, ...JSON.parse(uRow.radar_prefs) }; } catch {}
       }
       const { localDateStr } = computeLocalDayInfo(new Date().toISOString(), body.tz_offset_min);
-      const cacheKey = `radar:u${userId}:${localDateStr}`;
+
+      // Empreinte des livres notés/sagas/auteurs suivis : invalide immédiatement le cache dès qu'une note ou la biblio change !
+      const fpRaw = JSON.stringify({
+        f: prefs.followed_authors || [],
+        m: prefs.muted_authors || [],
+        b: rawBooks.map((b) => `${b.author || ""}|${b.series_name || ""}|${b.series_volume || ""}|${b.status || ""}|${b.rating_global || 0}`)
+      });
+      let fpHash = 5381;
+      for (let i = 0; i < fpRaw.length; i++) {
+        fpHash = ((fpHash << 5) + fpHash + fpRaw.charCodeAt(i)) >>> 0;
+      }
+      const cacheKey = `radar3:u${userId}:${localDateStr}:${fpHash.toString(36)}`;
+
       if (!body.force) {
         const cached = await neonQuery(
           connStr,
-          "SELECT payload, updated_at FROM catalog_cache WHERE query_key = $1 AND updated_at > NOW() - INTERVAL '6 hours' LIMIT 1",
+          "SELECT payload FROM catalog_cache WHERE query_key = $1 AND updated_at > NOW() - INTERVAL '6 hours' LIMIT 1",
           [cacheKey]
         ).catch(() => []);
         if (cached && cached[0] && cached[0].payload) {
@@ -253,19 +286,23 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
             const hiddenSet = new Set(Array.isArray(prefs.hidden_keys) ? prefs.hidden_keys : []);
             parsed.upcoming = (parsed.upcoming || []).filter((x) => !hiddenSet.has(x.key));
             parsed.recent = (parsed.recent || []).filter((x) => !hiddenSet.has(x.key));
-            return { status: 200, data: { ok: true, ...parsed, cached: true } };
+            if ((parsed.upcoming.length + parsed.recent.length) > 0) {
+              return { status: 200, data: { ok: true, ...parsed, cached: true } };
+            }
           } catch {}
         }
       }
       const radar = await fetchReleasesRadar(rawBooks, prefs, localDateStr);
-      const writePromise = neonQuery(
-        connStr,
-        `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())
-         ON CONFLICT (query_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
-        [cacheKey, JSON.stringify(radar)]
-      ).catch(() => {});
-      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(writePromise);
-      else await writePromise;
+      if ((radar.upcoming.length + radar.recent.length) > 0) {
+        const writePromise = neonQuery(
+          connStr,
+          `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())
+           ON CONFLICT (query_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
+          [cacheKey, JSON.stringify(radar)]
+        ).catch(() => {});
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(writePromise);
+        else await writePromise;
+      }
       return { status: 200, data: { ok: true, ...radar } };
     }
 

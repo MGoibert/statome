@@ -46,6 +46,10 @@ let state = {
   radarData: null,
   radarLoading: false,
   radarError: "",
+  radarManageOpen: false,
+  radarAuthorQuery: "",
+  radarAuthorSuggestions: [],
+  radarAuthorSearching: false,
   libFilter: "Tous",
   libSearch: "",
   libAdvOpen: false,
@@ -279,6 +283,12 @@ async function apiCall(action, payload = null) {
     throw err;
   }
   if (!data.ok) throw new Error(data.error || "Erreur serveur");
+  if (
+    ["update_book", "delete_book", "import_books_batch"].includes(action) ||
+    (action === "add_book" && (!payload || !payload._keepRadar))
+  ) {
+    state.radarData = null;
+  }
   return data;
 }
 
