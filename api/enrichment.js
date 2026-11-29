@@ -1433,3 +1433,248 @@ export async function fetchFrenchSummaryForBook({ isbn = "", title = "", author 
     ...((gbRes && gbRes.results) || []).map((r) => r.description)
   ]);
 }
+
+/**
+ * Radar des Sorties VF (P4 bis) : détecte les prochaines sorties / précommandes et suites récentes
+ * pour les sagas entamées et les auteurs favoris / suivis du lecteur via Apple Books FR (0 Neuron IA).
+ */
+export async function fetchReleasesRadar(books = [], radarPrefs = {}, todayIso = "") {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(todayIso) ? todayIso : new Date().toISOString().slice(0, 10);
+  const cutoffDt = new Date(`${today}T00:00:00Z`);
+  cutoffDt.setUTCMonth(cutoffDt.getUTCMonth() - 18);
+  const recentFloorIso = cutoffDt.toISOString().slice(0, 10);
+
+  const followedAuthors = Array.isArray(radarPrefs.followed_authors) ? radarPrefs.followed_authors : [];
+  const mutedNormSet = new Set((Array.isArray(radarPrefs.muted_authors) ? radarPrefs.muted_authors : []).map((a) => normStr(a)));
+  const hiddenSet = new Set(Array.isArray(radarPrefs.hidden_keys) ? radarPrefs.hidden_keys : []);
+
+  const ownedTitleKeys = new Set();
+  const ownedSagaVols = new Map();
+  const sagaStats = new Map();
+  const authorStats = new Map();
+
+  for (const b of books) {
+    if (!b || b.format === "Magazine / Revue") continue;
+    const tNorm = normStr(cleanTitleFromSeries(b.title || ""));
+    const fullNorm = normStr(b.title || "");
+    if (tNorm.length >= 2) ownedTitleKeys.add(tNorm);
+    if (fullNorm.length >= 2) ownedTitleKeys.add(fullNorm);
+
+    const sName = String(b.series_name || "").trim();
+    const sNorm = normStr(sName);
+    const vol = b.series_volume !== null && b.series_volume !== undefined ? Number(b.series_volume) : null;
+    if (sNorm.length >= 2) {
+      if (!ownedSagaVols.has(sNorm)) ownedSagaVols.set(sNorm, new Set());
+      if (vol !== null && !isNaN(vol)) ownedSagaVols.get(sNorm).add(vol);
+
+      if (b.status !== "DNF") {
+        const cur = sagaStats.get(sNorm) || {
+          name: sName,
+          norm: sNorm,
+          author: String(b.author || "").trim(),
+          maxVol: 0,
+          activeScore: 0
+        };
+        if (vol !== null && vol > cur.maxVol) cur.maxVol = vol;
+        if (b.status === "En cours") cur.activeScore += 5;
+        else if (b.status === "Terminé") cur.activeScore += 3;
+        else if (b.status === "Bibliothèque") cur.activeScore += 1;
+        sagaStats.set(sNorm, cur);
+      }
+    }
+
+    const rawAuth = String(b.author || "").split(",")[0].trim();
+    const aNorm = normStr(rawAuth);
+    if (
+      aNorm.length >= 4 &&
+      !mutedNormSet.has(aNorm) &&
+      !/\b(inconnu|collectif|redaction|anonyme)\b/.test(aNorm)
+    ) {
+      const st = authorStats.get(aNorm) || { name: rawAuth, norm: aNorm, maxRating: 0, count: 0, reading: false };
+      if (Number(b.rating_global || 0) > st.maxRating) st.maxRating = Number(b.rating_global);
+      if (b.status === "Terminé" || b.status === "En cours") st.count += 1;
+      if (b.status === "En cours") st.reading = true;
+      authorStats.set(aNorm, st);
+    }
+  }
+
+  const targetAuthorsMap = new Map();
+  for (const fa of followedAuthors) {
+    const cleanA = String(fa || "").trim();
+    const n = normStr(cleanA);
+    if (n.length >= 3 && !mutedNormSet.has(n)) {
+      targetAuthorsMap.set(n, { name: cleanA, norm: n, followed: true, score: 200 });
+    }
+  }
+  const rankedLibAuthors = Array.from(authorStats.values())
+    .filter((a) => a.maxRating >= 4.0 || a.count >= 2 || a.reading)
+    .sort((a, b) => (b.maxRating * 10 + b.count * 3 + (b.reading ? 8 : 0)) - (a.maxRating * 10 + a.count * 3 + (a.reading ? 8 : 0)));
+
+  for (const a of rankedLibAuthors) {
+    if (targetAuthorsMap.size >= 14) break;
+    if (!targetAuthorsMap.has(a.norm)) {
+      targetAuthorsMap.set(a.norm, { name: a.name, norm: a.norm, followed: false, score: a.maxRating * 10 + a.count * 3 });
+    }
+  }
+  // Si la bibliothèque a peu d'auteurs notés, prendre quand même les 6 principaux auteurs présents
+  if (targetAuthorsMap.size < 4) {
+    for (const a of authorStats.values()) {
+      if (targetAuthorsMap.size >= 8) break;
+      if (!targetAuthorsMap.has(a.norm)) {
+        targetAuthorsMap.set(a.norm, { name: a.name, norm: a.norm, followed: false, score: 1 });
+      }
+    }
+  }
+
+  const topSagas = Array.from(sagaStats.values())
+    .filter((s) => s.activeScore > 0)
+    .sort((a, b) => b.activeScore - a.activeScore)
+    .slice(0, 10);
+
+  for (const sg of topSagas) {
+    const aNorm = normStr(sg.author.split(",")[0] || "");
+    if (aNorm.length >= 4 && !mutedNormSet.has(aNorm) && !targetAuthorsMap.has(aNorm) && targetAuthorsMap.size < 16) {
+      targetAuthorsMap.set(aNorm, { name: sg.author.split(",")[0].trim(), norm: aNorm, followed: false, score: sg.activeScore });
+    }
+  }
+
+  const authorList = Array.from(targetAuthorsMap.values());
+  const isBoxOrGuide = (t) =>
+    /^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(t) ||
+    /\b(?:intégrale|integrale|coffret|box\s*set|omnibus|tomes?\s*\d+\s*[-àa]\s*\d+)\b/i.test(t) ||
+    /\b(?:english|spanish|german|italian)\s+edition\b/i.test(t);
+
+  const fetchAppleByAuthor = async (authorObj) => {
+    try {
+      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(authorObj.name)}&attribute=authorTerm&country=fr&entity=ebook&limit=25`;
+      const resp = await fetch(url, { headers: DEFAULT_HEADERS });
+      if (!resp.ok) return [];
+      const json = await resp.json();
+      return (Array.isArray(json && json.results) ? json.results : []).map((it) => ({ it, authorObj }));
+    } catch {
+      return [];
+    }
+  };
+
+  const rawBatches = await Promise.all(authorList.map(fetchAppleByAuthor));
+  const candidatesByKey = new Map();
+
+  for (const batch of rawBatches) {
+    for (const { it, authorObj } of batch) {
+      const rawTrack = unescapeHtml(it.trackName || "");
+      if (!rawTrack || isBoxOrGuide(rawTrack)) continue;
+
+      const rawArtist = unescapeHtml(it.artistName || "");
+      const normArtist = normStr(rawArtist);
+      const expectedTokens = authorObj.norm.split(" ").filter((w) => w.length >= 3);
+      if (expectedTokens.length === 0 || !expectedTokens.every((tok) => normArtist.includes(tok))) continue;
+
+      const relIso = String(it.releaseDate || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(relIso)) continue;
+
+      const summary = formatCleanSummary(it.description || "");
+      const hasFrSummary = summary.length >= 30 && isFrenchSummary(summary);
+      const isFuture = relIso > today;
+      if (!hasFrSummary && !(isFuture && looksFrenchTitle(rawTrack))) continue;
+
+      const cleanedTrack = rawTrack
+        .replace(/\s*[-–—]?\s*(?:version française|édition française|french edition|ebook)\s*$/i, "")
+        .trim();
+      const { seriesName: extSeries, seriesVolume: extVol } = extractSeriesInfo(cleanedTrack);
+      let bareTitle = cleanTitleFromSeries(cleanedTrack) || cleanedTrack;
+      const normBare = normStr(bareTitle);
+      if (!normBare || ownedTitleKeys.has(normBare) || ownedTitleKeys.has(normStr(cleanedTrack))) continue;
+
+      // Vérifie si ce titre correspond à une saga connue du lecteur
+      let matchedSaga = null;
+      let resolvedVol = extVol;
+      const probeNorm = normStr(`${extSeries || ""} ${cleanedTrack}`);
+      for (const sg of sagaStats.values()) {
+        if (sg.norm.length >= 4 && probeNorm.includes(sg.norm)) {
+          matchedSaga = sg;
+          if (resolvedVol === null) {
+            const vm = cleanedTrack.match(/(?:\b(?:tome|vol(?:ume)?|livre|t)\.?\s*|#)(\d+(?:[.,]\d+)?)\b/i);
+            if (vm) resolvedVol = parseFloat(vm[1].replace(",", "."));
+          }
+          break;
+        }
+      }
+
+      const finalSeriesName = matchedSaga ? matchedSaga.name : (extSeries || "");
+      const finalSeriesNorm = normStr(finalSeriesName);
+      if (finalSeriesNorm && resolvedVol !== null && ownedSagaVols.has(finalSeriesNorm)) {
+        if (ownedSagaVols.get(finalSeriesNorm).has(Number(resolvedVol))) continue;
+      }
+
+      const isSagaNext = Boolean(
+        matchedSaga &&
+        ((resolvedVol !== null && resolvedVol > matchedSaga.maxVol) || isFuture)
+      );
+
+      // Si déjà paru, ne garder que les sorties récentes (18 derniers mois) OU une suite directe de saga commencée
+      if (!isFuture && !isSagaNext && relIso < recentFloorIso) continue;
+      // Éviter de proposer le Tome 4 d'une nouvelle saga inconnue si l'utilisateur n'a pas le Tome 1
+      if (!matchedSaga && resolvedVol !== null && resolvedVol > 1) continue;
+
+      const dedupKey = `${normBare.slice(0, 32)}|${authorLastNameToken(authorObj.name)}`;
+      if (hiddenSet.has(dedupKey) || candidatesByKey.has(dedupKey)) continue;
+
+      const rawGenres = Array.isArray(it.genres)
+        ? it.genres.map((g) => String(g || "").trim()).filter((g) => g && !/^(?:livres?|books?)$/i.test(g))
+        : [];
+      const officialG = mapOfficialShelvesToGenres(rawGenres);
+      const { genres: kwG, tags } = inferGenresAndTags(`${bareTitle} ${rawGenres.join(" ")} ${summary}`, "", `${bareTitle} ${rawGenres.join(" ")}`);
+      const primaryG = officialG[0] || kwG[0] || "Littérature & Contemporain";
+      const subgenres = inferFantasySubgenres(`${bareTitle} ${rawGenres.join(" ")} ${summary}`, "", bareTitle, authorObj.name)
+        .filter((sg) => {
+          const parents = SUBGENRE_TO_GENRE[sg] || [];
+          return parents.length === 0 || parents.includes(primaryG);
+        })
+        .slice(0, 2);
+
+      const rawArt = String(it.artworkUrl100 || "");
+      const cover_url = rawArt ? rawArt.replace(/100x100bb/i, "600x600bb") : "";
+      const reason = matchedSaga
+        ? `🐉 Suite de « ${matchedSaga.name} »${resolvedVol ? ` (Tome ${resolvedVol})` : ""}`
+        : (authorObj.followed ? `🔔 Auteur suivi : ${authorObj.name}` : `⭐ Nouveauté de ${authorObj.name}`);
+
+      candidatesByKey.set(dedupKey, {
+        key: dedupKey,
+        title: bareTitle,
+        author: authorObj.name,
+        series_name: finalSeriesName || "",
+        series_volume: resolvedVol,
+        release_date: relIso,
+        publication_year: Number(relIso.slice(0, 4)),
+        is_upcoming: isFuture,
+        is_saga_next: isSagaNext,
+        reason,
+        cover_url,
+        summary,
+        genres: [primaryG],
+        fantasy_subgenres: subgenres,
+        tags: tags.slice(0, 4)
+      });
+    }
+  }
+
+  const all = Array.from(candidatesByKey.values());
+  const upcoming = all
+    .filter((x) => x.is_upcoming)
+    .sort((a, b) => a.release_date.localeCompare(b.release_date))
+    .slice(0, 20);
+  const recent = all
+    .filter((x) => !x.is_upcoming)
+    .sort((a, b) => {
+      if (a.is_saga_next !== b.is_saga_next) return a.is_saga_next ? -1 : 1;
+      return b.release_date.localeCompare(a.release_date);
+    })
+    .slice(0, 24);
+
+  return {
+    upcoming,
+    recent,
+    tracked_authors: authorList.map((a) => ({ name: a.name, followed: a.followed })),
+    tracked_sagas_count: topSagas.length
+  };
+}

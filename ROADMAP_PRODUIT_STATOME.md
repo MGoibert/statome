@@ -44,12 +44,9 @@
 
 ---
 
-## 🔮 P4 bis — Veille Sorties & Découverte *(Points à étudier / discuter)*
+## 🔮 P4 bis — Veille Sorties & Découverte
 
-- [ ] **Radar « Prochaines sorties de mes Sagas & Auteurs suivis »**
-  - Suivi automatique des sagas en cours (détection tome `N+1` paru ou en précommande) + bouton `🔔 Suivre` sur un auteur (ou détection auto des auteurs favoris ≥ 4/5).
-  - Vue dédiée **« 📅 Sorties à venir »** en timeline + bouton 1 clic `+ Ajouter à ma Wishlist` + option d'ajout manuel d'une date de sortie.
-  - Sources propres envisagées : **Apple Books FR** (précommandes FR avec date exacte + couverture HD), Google Books, BnF, OpenLibrary (avec cache partagé Neon).
+- [x] **Radar « Prochaines sorties de mes Sagas & Auteurs suivis »** *(livré — vue `📚 Biblio → 📅 Sorties` : détection auto des précommandes VF et suites de sagas / nouveautés des 18 derniers mois sur Apple Books FR, suivi manuel d'auteurs `🔔`, résumés FR intégrés et ajout 1 clic en Wishlist / À lire)*
 - [ ] **Alertes proactives de sorties**
   - Email récapitulatif opt-in (hebdo ou mensuel) via **Resend** + **Cron Trigger Cloudflare Workers** (gratuit, plus fiable sur iOS que les push PWA).
 - [ ] **Découverte : « Sorties les plus attendues » & « Recommandées pour toi »**

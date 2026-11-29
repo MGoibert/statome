@@ -101,7 +101,7 @@
 
     for (const s of sessions) {
       const b = booksById[Number(s.book_id)];
-      if (!b || b.format === "Audio") continue;
+      if (!b || /audio/i.test(b.format || "")) continue;
       const totP = Number(b.page_count || 0);
       const dur = Number(s.duration_minutes || 0);
       const pRead = Number(s.pages_read || 0);
@@ -154,7 +154,7 @@
       const slotIdx = h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)));
       slots[slotIdx].mins += dur;
       const b = booksById[Number(s.book_id)];
-      if (!b || b.format !== "Audio") {
+      if (!b || !/audio/i.test(b.format || "")) {
         slots[slotIdx].pages += Number(s.pages_read || 0);
         slots[slotIdx].visMins += dur;
       }
@@ -996,7 +996,7 @@
 
       const visualFocusSess = periodSessions.filter((s) => {
         const b = booksById[Number(s.book_id)];
-        return (!b || b.format !== "Audio") && s.is_focused !== false;
+        return (!b || !/audio/i.test(b.format || "")) && s.is_focused !== false;
       });
       const focusMinsV = visualFocusSess.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
       const focusPagesV = visualFocusSess.reduce((a, s) => a + Number(s.pages_read || 0), 0);

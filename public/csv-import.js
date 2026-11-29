@@ -217,25 +217,41 @@
       const finishedAt = parseDateIso(getCol(rec, ["Date Read", "Last Date Read", "Date de fin", "Finished At"]));
       const format = mapFormat(getCol(rec, ["Format", "Binding", "Support"]));
       const review = getCol(rec, ["My Review", "Review", "Avis", "Critique", "Commentaire"]).trim();
-      const rawTags = getCol(rec, ["Tags", "Bookshelves", "Moods"]);
+      const rawTags = getCol(rec, ["Tags", "tags", "Bookshelves", "Moods"]);
       const tags = rawTags
-        ? rawTags.split(/[,;]/).map((t) => t.trim()).filter((t) => t && !/^(read|to-read|currently-reading|did-not-finish)$/i.test(t)).slice(0, 6)
+        ? rawTags.split(/[,;|]/).map((t) => t.trim()).filter((t) => t && !/^(read|to-read|currently-reading|did-not-finish)$/i.test(t)).slice(0, 6)
         : [];
-      const avgPop = parseNum(getCol(rec, ["Average Rating", "Note communauté"]));
+      const rawGenres = getCol(rec, ["genres", "Genres", "Genre"]);
+      const genres = rawGenres ? rawGenres.split(/[,;|]/).map((g) => g.trim()).filter(Boolean) : [];
+      const rawSubg = getCol(rec, ["fantasy_subgenres", "Sous-genres", "Subgenres"]);
+      const fantasy_subgenres = rawSubg ? rawSubg.split(/[,;|]/).map((g) => g.trim()).filter(Boolean) : [];
+      const seriesName = getCol(rec, ["series_name", "Série", "Saga", "Series"]).trim();
+      const seriesVol = parseNum(getCol(rec, ["series_volume", "Tome", "Volume"]));
+      const currentPage = parseNum(getCol(rec, ["current_page", "Page actuelle"]));
+      const summary = getCol(rec, ["summary", "Résumé", "Synopsis"]).trim();
+      const coverUrl = getCol(rec, ["cover_url", "Couverture", "Cover"]).trim();
+      const avgPop = parseNum(getCol(rec, ["Average Rating", "Note communauté", "popularity_score"]));
 
       mapped.push({
         isbn,
         title,
         author,
+        series_name: seriesName || null,
+        series_volume: seriesVol || null,
         publisher,
         publication_year: publicationYear,
         page_count: pageCount,
+        current_page: currentPage && currentPage > 0 ? Math.round(currentPage) : 0,
         format,
         status,
         finished_at: status === "Terminé" ? finishedAt : null,
         rating_global: ratingGlobal,
         popularity_score: avgPop && avgPop > 0 && avgPop <= 5 ? avgPop : null,
         final_review: review || null,
+        summary: summary || null,
+        cover_url: /^https?:\/\//i.test(coverUrl) ? coverUrl : null,
+        genres,
+        fantasy_subgenres,
         tags
       });
 

@@ -347,10 +347,36 @@ export async function handlePublicAuthAction({ action, connStr, headers, query, 
 /**
  * Traite les actions authentifiées de compte et d'administration (`admin_*`, `auth_change_password`, `delete_my_account`).
  */
-export async function handleAccountOrAdminAction({ action, connStr, body, userId, isAdmin }) {
+export async function handleAccountOrAdminAction({ action, connStr, body, userId, isAdmin, authUser }) {
+  if (action === "submit_feedback") {
+    const rawCat = String(body.category || "Idée").trim();
+    const category = ["Idée", "Bug", "Coup de cœur"].includes(rawCat) ? rawCat : "Idée";
+    const message = String(body.message || "").trim().slice(0, 2000);
+    if (message.length < 3) {
+      return { status: 400, data: { ok: false, error: "Veuillez écrire un message (3 caractères minimum)." } };
+    }
+    const uEmail = (authUser && authUser.email) || "";
+    const uName = (authUser && (authUser.name || authUser.display_name)) || uEmail || `Utilisateur #${userId}`;
+    await neonQuery(
+      connStr,
+      "INSERT INTO beta_feedback (user_id, user_email, user_name, category, message) VALUES ($1, $2, $3, $4, $5)",
+      [userId, uEmail, uName, category, message]
+    );
+    return { status: 200, data: { ok: true } };
+  }
+
+  if (action === "admin_delete_feedback") {
+    if (!isAdmin) return { status: 403, data: { ok: false, error: "Accès réservé au propriétaire." } };
+    const fid = Number(body.feedback_id);
+    if (fid) {
+      await neonQuery(connStr, "DELETE FROM beta_feedback WHERE id = $1", [fid]);
+    }
+    return { status: 200, data: { ok: true } };
+  }
+
   if (action === "admin_get_dashboard") {
     if (!isAdmin) return { status: 403, data: { ok: false, error: "Accès réservé au propriétaire." } };
-    const [settings, usersRows] = await Promise.all([
+    const [settings, usersRows, feedbackRows] = await Promise.all([
       getBetaSettings(connStr),
       neonQuery(
         connStr,
@@ -359,13 +385,26 @@ export async function handleAccountOrAdminAction({ action, connStr, body, userId
                 (SELECT COUNT(*) FROM reading_sessions s WHERE s.user_id = u.id) AS sessions_count
          FROM users u
          ORDER BY u.id ASC`
-      )
+      ),
+      neonQuery(
+        connStr,
+        "SELECT id, user_id, user_email, user_name, category, message, created_at FROM beta_feedback ORDER BY created_at DESC LIMIT 50"
+      ).catch(() => [])
     ]);
     return {
       status: 200,
       data: {
         ok: true,
         settings,
+        feedbacks: feedbackRows.map((f) => ({
+          id: Number(f.id),
+          user_id: Number(f.user_id || 0),
+          user_email: f.user_email || "",
+          user_name: f.user_name || "Lecteur",
+          category: f.category || "Idée",
+          message: f.message || "",
+          created_at: f.created_at
+        })),
         users: usersRows.map((u) => ({
           id: Number(u.id),
           email: u.email,

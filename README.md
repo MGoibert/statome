@@ -32,8 +32,15 @@ app_suivi_lecture/
     ├── sw.js                   # Service Worker (Cache-First sur assets versionnés, Network-First sur HTML)
     ├── shared/
     │   ├── taxonomy.js         # Source unique de vérité (Genres, Sous-genres, Tropes, Statuts, Formats)
-    │   └── utils.js            # Échappement XSS, dates locales, normalisation & chargement dynamique
-    ├── app.js                  # Vues Lecture, Bibliothèque/Sagas, Ajouter, Stats (Plotly lazy) & Modales
+    │   └── utils.js            # Échappement XSS, dates locales, formats, normalisation & chargement dynamique
+    ├── app.js                  # Noyau central (État global, Cache Local-First, Sync Neon, Vitesses & Objectifs)
+    ├── views/
+    │   ├── reading.js          # Vue 1 : Mode Lecture Zen & Chronomètre Focus / Détente
+    │   ├── library.js          # Vue 2 : Bibliothèque, Sagas, Piocheur PAL & Radar des Sorties VF
+    │   ├── add-book.js         # Vue 3 : Scanner ZBar WASM, Recherche rapide & Ajout compact
+    │   ├── stats.js            # Vue 4 : Statistiques analytiques & Graphiques Plotly lazy
+    │   ├── book-modal.js       # Vue 5 : Fiche Livre épurée, Résumé FR, Évaluation 6 critères & Revues
+    │   └── account-auth.js     # Vue 6 : Authentification, Mon Compte, Retours Bêta, Exports CSV/JSON & Admin
     ├── export-cards.js         # Analyseur ADN Lecteur & générateur de Stories HD 1080×1920
     ├── csv-import.js           # Import CSV 1-clic (Goodreads, StoryGraph, Babelio & générique)
     ├── zbar-wasm.js / zbar.wasm # Décodeur code-barres C++ compilé en WebAssembly (chargé à la demande)

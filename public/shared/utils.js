@@ -105,6 +105,18 @@
     return p;
   }
 
+  function isAudioFormat(fmt) {
+    return /audio/i.test(String(fmt || ""));
+  }
+
+  function isEbookFormat(fmt) {
+    return /num[ée]rique|ebook|e-book|kindle|kobo/i.test(String(fmt || ""));
+  }
+
+  function isMagazineFormat(fmt) {
+    return String(fmt || "") === "Magazine / Revue";
+  }
+
   root.STATOME_UTILS = {
     escapeHtml,
     escapeJsAttr,
@@ -112,6 +124,9 @@
     localMonthKey,
     formatFrenchMonthYear,
     normStr,
-    loadScriptOnce
+    loadScriptOnce,
+    isAudioFormat,
+    isEbookFormat,
+    isMagazineFormat
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

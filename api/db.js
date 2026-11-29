@@ -57,6 +57,11 @@ export async function ensureSchema(connStr) {
     neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_hash TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_expires_at TIMESTAMPTZ").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_attempts INTEGER DEFAULT 0").catch(() => {}),
+    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS radar_prefs TEXT").catch(() => {}),
+    neonQuery(
+      connStr,
+      "CREATE TABLE IF NOT EXISTS beta_feedback (id SERIAL PRIMARY KEY, user_id INTEGER, user_email TEXT, user_name TEXT, category TEXT, message TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())"
+    ).catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS target_finish_date TEXT").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_duration_minutes INTEGER").catch(() => {}),
     neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_current_minutes INTEGER DEFAULT 0").catch(() => {}),

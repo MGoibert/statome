@@ -244,6 +244,17 @@ body {
   margin-bottom: 6px;
 }
 
+.mode-toggle.mode-toggle-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.mode-toggle.mode-toggle-3 .mode-btn {
+  font-size: 0.78rem;
+  padding: 9px 4px;
+  white-space: nowrap;
+}
+
 .mode-btn {
   border: none;
   background: transparent;

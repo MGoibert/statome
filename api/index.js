@@ -14,7 +14,8 @@ import {
   fetchQuickAutocomplete,
   enrichBookMetadata,
   fetchSagaVolumes,
-  fetchFrenchSummaryForBook
+  fetchFrenchSummaryForBook,
+  fetchReleasesRadar
 } from "./enrichment.js";
 
 const { normalizeBookStatus } = globalThis.STATOME_TAXONOMY;
@@ -59,7 +60,8 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
     const isAdmin = Boolean(authUser.admin) || userId === 1;
 
     // 3. Gestion du compte & administration Bêta
-    const accountResp = await handleAccountOrAdminAction({ action, connStr, body, userId, isAdmin });
+    await ensureSchema(connStr);
+    const accountResp = await handleAccountOrAdminAction({ action, connStr, body, userId, isAdmin, authUser });
     if (accountResp) return accountResp;
 
     // 4. Autocomplétion & Enrichissement externe (avec cache partagé Neon)
@@ -138,13 +140,26 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
         neonQuery(connStr, "SELECT * FROM reading_sessions WHERE user_id = $1 ORDER BY start_time DESC", [userId]),
         neonQuery(connStr, "SELECT * FROM book_notes WHERE user_id = $1 ORDER BY page_number ASC NULLS LAST, created_at DESC", [userId]),
         neonQuery(connStr, "SELECT * FROM active_timer WHERE id = $1 OR user_id = $1 ORDER BY updated_at DESC LIMIT 1", [userId]).catch(() => []),
-        neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => [])
+        neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => [])
       ]);
 
       const uRow = (rawUser && rawUser[0]) || {};
       let goalsConfig = null;
       if (uRow.goals_config) {
         try { goalsConfig = JSON.parse(uRow.goals_config); } catch {}
+      }
+      let radarPrefs = { followed_authors: [], muted_authors: [], hidden_keys: [] };
+      if (uRow.radar_prefs) {
+        try {
+          const parsedPrefs = JSON.parse(uRow.radar_prefs);
+          if (parsedPrefs && typeof parsedPrefs === "object") {
+            radarPrefs = {
+              followed_authors: Array.isArray(parsedPrefs.followed_authors) ? parsedPrefs.followed_authors : [],
+              muted_authors: Array.isArray(parsedPrefs.muted_authors) ? parsedPrefs.muted_authors : [],
+              hidden_keys: Array.isArray(parsedPrefs.hidden_keys) ? parsedPrefs.hidden_keys : []
+            };
+          }
+        } catch {}
       }
       const goals = {
         annual_books: Number(uRow.annual_books_goal || 24),
@@ -182,6 +197,7 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
           ok: true,
           user: { ...authUser, admin: isAdmin },
           goals,
+          radar_prefs: radarPrefs,
           books,
           sessions,
           notes,
@@ -201,6 +217,56 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
         [annualBooks, dailyMinutes, configJson, userId]
       );
       return { status: 200, data: { ok: true, goals: { annual_books: annualBooks, daily_minutes: dailyMinutes, config: body.config || null } } };
+    }
+
+    if (action === "save_radar_prefs") {
+      const prefs = {
+        followed_authors: Array.isArray(body.followed_authors) ? body.followed_authors.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 40) : [],
+        muted_authors: Array.isArray(body.muted_authors) ? body.muted_authors.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 60) : [],
+        hidden_keys: Array.isArray(body.hidden_keys) ? body.hidden_keys.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 200) : []
+      };
+      await neonQuery(connStr, "UPDATE users SET radar_prefs = $1 WHERE id = $2", [JSON.stringify(prefs), userId]);
+      return { status: 200, data: { ok: true, radar_prefs: prefs } };
+    }
+
+    if (action === "fetch_releases_radar") {
+      const [rawBooks, rawUser] = await Promise.all([
+        neonQuery(connStr, "SELECT title, author, series_name, series_volume, status, rating_global, format FROM books WHERE user_id = $1", [userId]),
+        neonQuery(connStr, "SELECT radar_prefs FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => [])
+      ]);
+      let prefs = { followed_authors: [], muted_authors: [], hidden_keys: [] };
+      const uRow = (rawUser && rawUser[0]) || {};
+      if (uRow.radar_prefs) {
+        try { prefs = { ...prefs, ...JSON.parse(uRow.radar_prefs) }; } catch {}
+      }
+      const { localDateStr } = computeLocalDayInfo(new Date().toISOString(), body.tz_offset_min);
+      const cacheKey = `radar:u${userId}:${localDateStr}`;
+      if (!body.force) {
+        const cached = await neonQuery(
+          connStr,
+          "SELECT payload, updated_at FROM catalog_cache WHERE query_key = $1 AND updated_at > NOW() - INTERVAL '6 hours' LIMIT 1",
+          [cacheKey]
+        ).catch(() => []);
+        if (cached && cached[0] && cached[0].payload) {
+          try {
+            const parsed = JSON.parse(cached[0].payload);
+            const hiddenSet = new Set(Array.isArray(prefs.hidden_keys) ? prefs.hidden_keys : []);
+            parsed.upcoming = (parsed.upcoming || []).filter((x) => !hiddenSet.has(x.key));
+            parsed.recent = (parsed.recent || []).filter((x) => !hiddenSet.has(x.key));
+            return { status: 200, data: { ok: true, ...parsed, cached: true } };
+          } catch {}
+        }
+      }
+      const radar = await fetchReleasesRadar(rawBooks, prefs, localDateStr);
+      const writePromise = neonQuery(
+        connStr,
+        `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())
+         ON CONFLICT (query_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
+        [cacheKey, JSON.stringify(radar)]
+      ).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(writePromise);
+      else await writePromise;
+      return { status: 200, data: { ok: true, ...radar } };
     }
 
     // 6. Chronomètre persistant & Sessions de lecture

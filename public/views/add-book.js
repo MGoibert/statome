@@ -1,0 +1,1775 @@
+/**
+ * StaTome — Vue 3 : Ajouter un livre (Scanner code-barres ZBar WASM, Recherche rapide & Fiche compacte)
+ */
+
+// ==========================================
+// 3. VUE AJOUTER UN LIVRE (SCAN CODE-BARRES VIDÉO PAR DÉFAUT !)
+// ==========================================
+function renderAddView() {
+  const el = document.getElementById("view-add");
+  const d = state.addDraft;
+  const isCam = state.addMode === "camera";
+  const curY = new Date().getFullYear();
+  const years = ["Aucune"];
+  for (let y = curY - 1; y <= curY + 5; y++) years.push(String(y));
+
+  const resultsHtml = state.searchResults
+    .map(
+      (r, idx) => `
+      <div class="lib-card" onclick="window.applyEnrichedBook(${idx})">
+        ${r.cover_url ? `<img src="${escapeHtml(r.cover_url)}" style="width:48px;height:72px;object-fit:cover;border-radius:6px;flex-shrink:0;" />` : `<div style="width:48px;height:72px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`}
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.title)}</div>
+          <div style="font-size:0.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.author)} • ${r.page_count} p.</div>
+        </div>
+        <span style="color:var(--primary-light);font-weight:700;font-size:0.8rem;flex-shrink:0;">Choisir</span>
+      </div>
+    `
+    )
+    .join("");
+
+  const hasDraftBook = Boolean((d.title || "").trim() || state.addFormManualOpen);
+  const currentGenreList = String(d.genres || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const isAudioDraft = /audio/i.test(d.format || "");
+
+  const formCardHtml = !hasDraftBook ? `
+    <div style="display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap;margin-top:6px;padding:8px 4px;font-size:0.8rem;color:var(--muted);">
+      <a href="#" onclick="event.preventDefault();window.openManualBookDraft();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">✍️ Saisir un livre manuellement</a>
+      <span>•</span>
+      <a href="#" onclick="event.preventDefault();window.openCsvImportModal();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">📥 Importer un CSV</a>
+    </div>
+  ` : `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px;">
+        <div style="display:flex;gap:12px;align-items:center;min-width:0;">
+          ${d.cover_url
+            ? `<img src="${escapeHtml(d.cover_url)}" style="width:56px;height:84px;object-fit:cover;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,0.4);flex-shrink:0;" />`
+            : `<div style="width:56px;height:84px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.4rem;flex-shrink:0;">📖</div>`
+          }
+          <div style="min-width:0;">
+            <div style="font-weight:800;font-size:1rem;">📝 Fiche du livre</div>
+            <div style="font-size:0.78rem;color:var(--muted);">Vérifiez l'essentiel avant d'ajouter.</div>
+          </div>
+        </div>
+        <button type="button" class="btn" style="padding:5px 10px;font-size:0.75rem;flex-shrink:0;" onclick="window.resetAddDraft()">↺ Vider</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Titre *</label>
+          <input id="add-title" value="${escapeHtml(d.title)}" oninput="window.syncAddDraft()" placeholder="Titre de l'ouvrage" />
+        </div>
+        <div>
+          <label>Auteur *</label>
+          <input id="add-author" value="${escapeHtml(d.author)}" oninput="window.syncAddDraft()" placeholder="Nom de l'auteur" />
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div>
+          <label>Pages *</label>
+          <input type="number" id="add-pages" value="${escapeHtml(d.page_count)}" oninput="window.syncAddDraft()" />
+        </div>
+        <div>
+          <label>Format</label>
+          <select id="add-format" onchange="window.onAddFormatChange()">
+            ${BOOK_FORMATS.map((f) => `<option value="${escapeHtml(f)}" ${d.format === f ? "selected" : ""}>${escapeHtml(f)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Statut initial</label>
+          <select id="add-status" onchange="window.syncAddDraft()">
+            ${BOOK_STATUSES.map((s) => `<option value="${escapeHtml(s)}" ${normalizeBookStatus(d.status) === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Série / Saga (opt.)</label>
+          <input id="add-series" value="${escapeHtml(d.series_name)}" oninput="window.syncAddDraft()" placeholder="Nom de la saga" />
+        </div>
+        <div>
+          <label>Tome (opt.)</label>
+          <input type="number" step="0.5" id="add-vol" value="${escapeHtml(d.series_volume)}" oninput="window.syncAddDraft()" placeholder="Ex: 1" />
+        </div>
+      </div>
+
+      <div id="add-audio-dur-row" style="display:${isAudioDraft ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
+        <div style="font-size:0.8rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">🎧 Durée totale du livre audio (optionnel)</div>
+        <div class="grid-2">
+          <div>
+            <label style="font-size:0.74rem;">Heures</label>
+            <input type="number" min="0" id="add-audio-h" value="${escapeHtml(d.audio_duration_hours)}" oninput="window.syncAddDraft()" placeholder="Ex: 14" />
+          </div>
+          <div>
+            <label style="font-size:0.74rem;">Minutes</label>
+            <input type="number" min="0" max="59" id="add-audio-m" value="${escapeHtml(d.audio_duration_mins)}" oninput="window.syncAddDraft()" placeholder="Ex: 30" />
+          </div>
+        </div>
+      </div>
+
+      <div id="add-mag-issues-row" style="display:${d.format === "Magazine / Revue" ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);">
+        <div style="font-size:0.8rem;font-weight:700;color:#FBBF24;margin-bottom:4px;">📰 Numéros & Hors-Séries à suivre (optionnel)</div>
+        <div class="grid-2">
+          <div>
+            <label style="font-size:0.74rem;margin-top:2px;">Numéros / plages / HS</label>
+            <input id="add-mag-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="Ex: 570-584, HS 12" />
+          </div>
+          <div>
+            <label style="font-size:0.74rem;margin-top:2px;">Statut de ces numéros</label>
+            <select id="add-mag-issues-status" onchange="window.syncAddDraft()">
+              ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div style="margin-top:6px;">
+          <label style="font-size:0.74rem;margin-top:2px;">📅 Périodicité (alerte nouveau numéro)</label>
+          <select id="add-mag-frequency" onchange="window.syncAddDraft()">
+            ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(d.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
+          </select>
+        </div>
+        ${d.magazine_est_current_num ? `
+          <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(245,158,11,0.35);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:0.75rem;color:var(--text);">
+              💡 Dernier n° actuel estimé : <b style="color:#FBBF24;">n° ${d.magazine_est_current_num}</b>${d.magazine_est_current_label ? ` <span style="color:var(--muted);">(${escapeHtml(d.magazine_est_current_label)})</span>` : ""}
+            </div>
+            <button type="button" class="btn" style="padding:4px 9px;font-size:0.73rem;flex-shrink:0;" onclick="window.useEstimatedLatestMagIssue(${d.magazine_est_current_num})">
+              Utiliser n° ${d.magazine_est_current_num}
+            </button>
+          </div>
+        ` : ""}
+      </div>
+
+      <label>📚 Genre principal</label>
+      <div class="chips-wrap" style="margin-bottom:6px;">
+        ${MAIN_GENRES.map((mg) => {
+          const sel = currentGenreList.some((x) => x.toLowerCase() === mg.toLowerCase());
+          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleDraftMainGenre('${escapeJsAttr(mg)}')">${escapeHtml(mg)}</span>`;
+        }).join("")}
+      </div>
+
+      <label>✨ Sous-genres</label>
+      <div class="chips-wrap" style="margin-bottom:6px;">
+        ${getSubgenresForGenres(d.genres, d.fantasy_subgenres).map((sg) => {
+          const sel = (d.fantasy_subgenres || []).includes(sg);
+          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleDraftSubgenre('${escapeJsAttr(sg)}')">${escapeHtml(sg)}</span>`;
+        }).join("")}
+      </div>
+
+      <div>
+        <label>🏷️ Tropes & Tags (séparés par virgules)</label>
+        <input id="add-tags" value="${escapeHtml(d.tags)}" oninput="window.syncAddDraft()" placeholder="Ex: Enemies to Lovers, Huis clos, Magie" />
+        ${(typeof location !== "undefined" && /staging/i.test(location.hostname) && d.ai_debug) ? `<div style="font-size:0.7rem;margin-top:3px;color:${d.ai_debug.startsWith("🤖") ? "#34D399" : "var(--muted)"};">${escapeHtml(d.ai_debug)}</div>` : ""}
+      </div>
+
+      ${(d.summary || "").trim() ? `
+        <div class="summary-card" style="margin:10px 0 0;">
+          <div style="font-size:0.74rem;font-weight:700;color:var(--primary-light);margin-bottom:3px;">📖 Résumé extrait</div>
+          <div id="sum-txt-add-draft" class="summary-text clamped-2">${escapeHtml(d.summary)}</div>
+          ${d.summary.length > 150 ? `<button type="button" class="summary-toggle-btn" onclick="window.toggleSummaryClamp('add-draft', 'clamped-2', this)">Lire la suite ▾</button>` : ""}
+        </div>
+      ` : ""}
+
+      <details style="margin-top:12px;background:rgba(15,23,42,0.5);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
+        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">⚙️ Détails & PAL (Résumé, Prix, Éditeur, ISBN, Mois PAL...)</summary>
+        <div style="margin-top:8px;">
+          <label style="margin-top:2px;">📖 Résumé (en français)</label>
+          <textarea id="add-summary" rows="3" oninput="window.syncAddDraft()" placeholder="4e de couverture...">${escapeHtml(d.summary || "")}</textarea>
+          <div class="grid-2">
+            <div>
+              <label style="margin-top:2px;">Mois de la PAL</label>
+              <select id="add-pal-m" onchange="window.syncAddDraft()">
+                ${["Aucun", ...FRENCH_MONTHS].map((m) => `<option value="${m}" ${d.pal_month_name === m ? "selected" : ""}>${m}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label style="margin-top:2px;">Année de la PAL</label>
+              <select id="add-pal-y" onchange="window.syncAddDraft()">
+                ${years.map((y) => `<option value="${y}" ${String(d.pal_year_val) === y ? "selected" : ""}>${y}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="grid-3">
+            <div>
+              <label>Prix (€)</label>
+              <input type="number" step="0.1" id="add-price" value="${escapeHtml(d.price)}" oninput="window.syncAddDraft()" placeholder="Ex: 22.90" />
+            </div>
+            <div>
+              <label>Chapitres</label>
+              <input type="number" id="add-chaps" value="${escapeHtml(d.chapter_count)}" oninput="window.syncAddDraft()" placeholder="0" />
+            </div>
+            <div>
+              <label>Note comm. (/5)</label>
+              <input type="number" step="0.05" id="add-pop" value="${escapeHtml(d.popularity_score)}" oninput="window.syncAddDraft()" placeholder="Ex: 4.15" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div>
+              <label>Éditeur</label>
+              <input id="add-publisher" value="${escapeHtml(d.publisher)}" oninput="window.syncAddDraft()" />
+            </div>
+            <div>
+              <label>Pays auteur</label>
+              <input id="add-country" value="${escapeHtml(d.author_country)}" oninput="window.syncAddDraft()" />
+            </div>
+            <div>
+              <label>Année</label>
+              <input type="number" id="add-year" value="${escapeHtml(d.publication_year)}" oninput="window.syncAddDraft()" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label>ISBN-13</label>
+              <input id="add-isbn" value="${escapeHtml(d.isbn)}" oninput="window.syncAddDraft()" />
+            </div>
+            <div>
+              <label>URL Couverture</label>
+              <input id="add-cover" value="${escapeHtml(d.cover_url)}" oninput="window.syncAddDraft()" placeholder="https://..." />
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:14px;" onclick="window.submitNewBook()">
+        💾 Enregistrer dans ma bibliothèque
+      </button>
+    </div>
+  `;
+
+  el.innerHTML = `
+    <div class="mode-toggle" style="margin-bottom:12px;">
+      <button class="mode-btn ${isCam ? "active-focus" : ""}" onclick="window.setAddMode('camera')">
+        📷 Scanner le code-barres
+      </button>
+      <button class="mode-btn ${!isCam ? "active-focus" : ""}" onclick="window.setAddMode('search')">
+        🔍 Recherche ISBN / Titre
+      </button>
+    </div>
+
+    ${isCam ? `
+      <div class="card" style="text-align:center;">
+        ${!state.cameraActive ? `
+          <button class="btn btn-primary" style="width:100%;padding:14px;font-size:1rem;" onclick="window.startBarcodeCamera()">
+            📸 Allumer la caméra pour scanner
+          </button>
+          <div style="font-size:0.82rem;color:var(--muted);margin-top:8px;">
+            Pointez la caméra vers le code-barres ISBN au dos du livre : la fiche se remplit toute seule !
+          </div>
+        ` : `
+          <button class="btn btn-danger" style="width:100%;margin-bottom:8px;" onclick="window.stopBarcodeCamera()">
+            🛑 Éteindre la caméra
+          </button>
+          <div style="font-size:0.8rem;color:var(--primary-light);margin-bottom:6px;">
+            📹 Visée en direct : placez le code-barres du livre face à l'objectif...
+          </div>
+        `}
+        <div class="scanner-viewport" style="display:${state.cameraActive ? "block" : "none"};">
+          <video id="live-barcode-video" autoplay muted playsinline webkit-playsinline></video>
+          <div id="barcode-scanner-box"></div>
+          ${state.cameraActive ? `
+            <div class="scanner-overlay" aria-hidden="true">
+              <div class="scanner-reticle">
+                <div class="scanner-laser"></div>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+        ${state.cameraActive ? `
+          <div id="scanner-live-status" style="font-size:0.74rem;color:#34D399;margin-top:6px;">
+            ⏳ Initialisation du flux vidéo...
+          </div>
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin-top:8px;">
+            <span style="font-size:0.76rem;color:var(--muted);">🔍 Zoom :</span>
+            ${[1, 1.5, 2].map((z) => `
+              <button class="btn cam-zoom-btn ${state.cameraZoom === z ? "btn-primary" : ""}" data-zoom="${z}" style="padding:4px 10px;font-size:0.78rem;" onclick="window.setCameraZoom(${z})">${z}x</button>
+            `).join("")}
+            <button id="cam-lens-btn" class="btn" style="display:${state.rearCameras.length > 1 ? "inline-flex" : "none"};padding:4px 10px;font-size:0.78rem;" onclick="window.cycleRearCamera()">
+              🔄 Objectif (${state.rearCameraIdx + 1}/${Math.max(1, state.rearCameras.length)})
+            </button>
+            <button id="cam-torch-btn" class="btn ${state.cameraTorch ? "btn-warning" : ""}" style="display:${state.cameraHasTorch ? "inline-flex" : "none"};padding:4px 10px;font-size:0.78rem;" onclick="window.toggleCameraTorch()">
+              🔦 Flash
+            </button>
+          </div>
+        ` : ""}
+        <div id="scanner-slow-hint" style="display:${state.cameraActive && state.cameraSlowHint ? "block" : "none"};margin-top:8px;padding:8px 10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);border-radius:8px;font-size:0.8rem;color:#fde68a;text-align:left;">
+          💡 <b>Astuce :</b> passez en zoom <b>2x</b> en tenant le livre à 20 cm (pour une mise au point nette), ou utilisez le bouton <b>Photo</b> ci-dessous.
+        </div>
+        <div style="margin-top:10px;">
+          <input type="file" id="barcode-photo-input" accept="image/*" capture="environment" style="display:none;" onchange="window.handleBarcodePhoto(event)" />
+          <button class="btn" style="width:100%;padding:10px;font-size:0.85rem;border:1px dashed var(--primary-light);color:var(--primary-light);" onclick="document.getElementById('barcode-photo-input').click()">
+            📷 Ou prendre une photo nette du code-barres
+          </button>
+        </div>
+        ${state.cameraError ? `
+          <div style="margin-top:10px;padding:10px 12px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.4);border-radius:10px;font-size:0.83rem;color:#fecaca;text-align:left;">
+            <div style="font-weight:700;margin-bottom:4px;">⚠️ ${escapeHtml(state.cameraError.title)}</div>
+            <div style="color:#fee2e2;line-height:1.4;">${escapeHtml(state.cameraError.hint)}</div>
+            ${state.cameraError.tech ? `<div style="margin-top:6px;font-size:0.72rem;color:#fca5a5;opacity:0.85;">Détail technique : ${escapeHtml(state.cameraError.tech)}</div>` : ""}
+            <button class="btn" style="margin-top:8px;padding:6px 10px;font-size:0.78rem;" onclick="window.setAddMode('search')">
+              🔍 Passer à la recherche manuelle
+            </button>
+          </div>
+        ` : ""}
+        ${state.lastScannedCode ? `
+          <div style="margin-top:10px;padding:8px 12px;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.4);border-radius:8px;font-size:0.84rem;color:#6ee7b7;">
+            ✅ Dernier ISBN scanné : <b>${escapeHtml(state.lastScannedCode)}</b> — <i>${escapeHtml(d.title)}</i>
+          </div>
+        ` : ""}
+      </div>
+    ` : `
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">🔍 Recherche rapide ou Lien (Kindle, Audible, Kobo, Fnac)</div>
+        <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+          ${[
+            { fmt: "Broché", label: "📖 Papier" },
+            { fmt: "Numérique (E-book)", label: "📱 Liseuse" },
+            { fmt: "Livre Audio", label: "🎧 Audio" },
+            { fmt: "Magazine / Revue", label: "📰 Revue" }
+          ].map((opt) => {
+            const isSel = (opt.fmt === "Broché" && ["Broché", "Poche", "Relié / Collector", "Relié"].includes(d.format)) ||
+              (opt.fmt === "Numérique (E-book)" && /num[ée]rique/i.test(d.format || "")) ||
+              (opt.fmt === "Livre Audio" && /audio/i.test(d.format || "")) ||
+              d.format === opt.fmt;
+            return `<button type="button" class="pill quick-fmt-pill ${isSel ? "active" : ""}" data-fmt="${opt.fmt}" style="padding:5px 10px;font-size:0.76rem;" onclick="window.setQuickAddFormat('${opt.fmt}')">${opt.label}</button>`;
+          }).join("")}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <input type="search" id="ext-search-q" value="${escapeHtml(state.extSearchQuery || "")}" placeholder="Titre, auteur, ISBN ou collez un lien..." oninput="window.onExtSearchInput(this.value)" onpaste="window.onExtSearchPaste(event)" onkeydown="if(event.key==='Enter')window.runExternalSearch()" />
+          <button class="btn btn-primary" onclick="window.runExternalSearch()">Chercher</button>
+        </div>
+        <div id="ext-autocomplete-box" style="margin-top:8px;"></div>
+        <div id="add-enrich-banner" style="display:${state.enrichLoadingText ? "flex" : "none"};align-items:center;gap:8px;margin-top:8px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.14);border:1px solid rgba(99,102,241,0.4);font-size:0.8rem;color:var(--primary-light);font-weight:600;">
+          <span class="mini-spinner"></span>
+          <span id="add-enrich-banner-text">${escapeHtml(state.enrichLoadingText || "")}</span>
+        </div>
+        ${resultsHtml ? `<div style="display:grid;gap:8px;margin-top:12px;">${resultsHtml}</div>` : ""}
+      </div>
+    `}
+
+    ${formCardHtml}
+  `;
+}
+
+window.openManualBookDraft = function () {
+  state.addFormManualOpen = true;
+  renderAddView();
+};
+
+window.resetAddDraft = function () {
+  state.addFormManualOpen = false;
+  state.lastScannedCode = "";
+  state.searchResults = [];
+  state.addDraft = {
+    ...state.addDraft,
+    isbn: "",
+    title: "",
+    author: "",
+    series_name: "",
+    series_volume: "",
+    publisher: "",
+    price: "",
+    chapter_count: "",
+    tags: "",
+    ai_debug: "",
+    fantasy_subgenres: [],
+    popularity_score: "",
+    cover_url: "",
+    summary: "",
+    magazine_issues_raw: "",
+    magazine_est_current_num: null,
+    magazine_est_current_label: ""
+  };
+  renderAddView();
+};
+
+window.setAddMode = async function (mode) {
+  if (state.cameraActive && mode !== "camera") {
+    await window.stopBarcodeCamera();
+  }
+  state.addMode = mode;
+  renderAddView();
+};
+
+window.syncAddDraft = function () {
+  if (!document.getElementById("add-title")) return;
+  const g = (id, fallback = "") => {
+    const el = document.getElementById(id);
+    return el ? el.value : fallback;
+  };
+  state.addDraft.title = g("add-title", state.addDraft.title);
+  state.addDraft.author = g("add-author", state.addDraft.author);
+  state.addDraft.series_name = g("add-series", state.addDraft.series_name);
+  state.addDraft.series_volume = g("add-vol", state.addDraft.series_volume);
+  state.addDraft.page_count = g("add-pages", state.addDraft.page_count);
+  state.addDraft.chapter_count = g("add-chaps", state.addDraft.chapter_count);
+  state.addDraft.price = g("add-price", state.addDraft.price);
+  state.addDraft.format = g("add-format", state.addDraft.format);
+  state.addDraft.audio_duration_hours = g("add-audio-h", state.addDraft.audio_duration_hours);
+  state.addDraft.audio_duration_mins = g("add-audio-m", state.addDraft.audio_duration_mins);
+  state.addDraft.magazine_issues_raw = g("add-mag-issues-raw", state.addDraft.magazine_issues_raw);
+  state.addDraft.magazine_issues_status = g("add-mag-issues-status", state.addDraft.magazine_issues_status || "À lire");
+  state.addDraft.magazine_frequency = g("add-mag-frequency", state.addDraft.magazine_frequency || "");
+  state.addDraft.publisher = g("add-publisher", state.addDraft.publisher);
+  state.addDraft.author_country = g("add-country", state.addDraft.author_country);
+  state.addDraft.isbn = g("add-isbn", state.addDraft.isbn);
+  state.addDraft.publication_year = g("add-year", state.addDraft.publication_year);
+  state.addDraft.popularity_score = g("add-pop", state.addDraft.popularity_score);
+  state.addDraft.tags = g("add-tags", state.addDraft.tags);
+  state.addDraft.cover_url = g("add-cover", state.addDraft.cover_url);
+  state.addDraft.summary = g("add-summary", state.addDraft.summary);
+  state.addDraft.status = g("add-status", state.addDraft.status);
+  state.addDraft.pal_month_name = g("add-pal-m", state.addDraft.pal_month_name);
+  state.addDraft.pal_year_val = g("add-pal-y", state.addDraft.pal_year_val);
+};
+
+window.toggleDraftMainGenre = function (mg) {
+  window.syncAddDraft();
+  const list = String(state.addDraft.genres || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const idx = list.findIndex((x) => x.toLowerCase() === mg.toLowerCase());
+  if (idx >= 0) list.splice(idx, 1);
+  else list.push(mg);
+  state.addDraft.genres = list.join(", ");
+  renderAddView();
+};
+
+window.toggleDraftSubgenre = function (sg) {
+  window.syncAddDraft();
+  const arr = state.addDraft.fantasy_subgenres || [];
+  const idx = arr.indexOf(sg);
+  if (idx >= 0) arr.splice(idx, 1);
+  else arr.push(sg);
+  state.addDraft.fantasy_subgenres = arr;
+  renderAddView();
+};
+
+let isProcessingScan = false;
+
+function populateDraftFromMeta(meta) {
+  if (!meta) return;
+  const resolvedFormat = meta.detected_format || state.quickFormatChoice || meta.format || state.addDraft.format || "Broché";
+  state.addDraft = {
+    ...state.addDraft,
+    isbn: meta.isbn || state.addDraft.isbn || "",
+    title: meta.title || "",
+    author: meta.author || "",
+    author_country: meta.author_country || "France",
+    series_name: meta.series_name || "",
+    series_volume: meta.series_volume !== null && meta.series_volume !== undefined ? meta.series_volume : "",
+    publisher: meta.publisher || "",
+    publication_year: meta.publication_year || new Date().getFullYear(),
+    page_count: meta.page_count || 320,
+    price: meta.price !== null && meta.price !== undefined ? meta.price : "",
+    format: resolvedFormat,
+    magazine_issues_raw: meta.detected_issue_number ? String(meta.detected_issue_number) : state.addDraft.magazine_issues_raw,
+    magazine_frequency: meta.magazine_frequency || state.addDraft.magazine_frequency || "",
+    genres: Array.isArray(meta.genres) ? meta.genres.join(", ") : (meta.genres || "Fantasy"),
+    tags: Array.isArray(meta.tags) ? meta.tags.join(", ") : (meta.tags || ""),
+    ai_debug: meta.ai_debug || "",
+    fantasy_subgenres: Array.isArray(meta.fantasy_subgenres) ? meta.fantasy_subgenres : [],
+    popularity_score: meta.popularity_score !== null && meta.popularity_score !== undefined ? meta.popularity_score : "",
+    cover_url: meta.cover_url || "",
+    summary: meta.summary || ""
+  };
+}
+
+function forceSyncDraftToDom() {
+  const d = state.addDraft;
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val !== null && val !== undefined ? val : "";
+  };
+  setVal("add-title", d.title);
+  setVal("add-author", d.author);
+  setVal("add-series", d.series_name);
+  setVal("add-vol", d.series_volume);
+  setVal("add-pages", d.page_count);
+  setVal("add-chaps", d.chapter_count);
+  setVal("add-price", d.price);
+  setVal("add-format", d.format);
+  setVal("add-mag-issues-raw", d.magazine_issues_raw);
+  setVal("add-mag-frequency", d.magazine_frequency || "");
+  const magRow = document.getElementById("add-mag-issues-row");
+  if (magRow) magRow.style.display = d.format === "Magazine / Revue" ? "block" : "none";
+  setVal("add-publisher", d.publisher);
+  setVal("add-country", d.author_country);
+  setVal("add-isbn", d.isbn);
+  setVal("add-year", d.publication_year);
+  setVal("add-pop", d.popularity_score);
+  setVal("add-genres", d.genres);
+  setVal("add-tags", d.tags);
+  setVal("add-cover", d.cover_url);
+  setVal("add-summary", d.summary);
+}
+
+window.handleDetectedIsbn = async function (clean) {
+  if (isProcessingScan) return;
+  isProcessingScan = true;
+  if (navigator.vibrate) navigator.vibrate(100);
+  state.lastScannedCode = clean;
+  state.addDraft.isbn = clean;
+  state.addDraft.title = "⏳ Récupération des infos (BnF / Goodreads)...";
+  await window.stopBarcodeCamera();
+  renderAddView();
+  setSyncStatus(true, `ISBN ${clean}...`);
+  try {
+    const data = await apiCall("enrich_book", { q: clean });
+    if (data && data.best) {
+      // Si c'est un magazine déjà présent dans la bibliothèque, ouvrir directement son gestionnaire de numéros !
+      if (data.best.format === "Magazine / Revue" && data.best.title) {
+        const normT = data.best.title.toLowerCase().trim();
+        const existingMag = state.books.find(
+          (b) => b.format === "Magazine / Revue" && ((b.title || "").toLowerCase().trim() === normT || (b.isbn && b.isbn === clean))
+        );
+        if (existingMag) {
+          setSyncStatus(false, "Synchronisé");
+          window.openBookDetailModal(existingMag.id, "issues");
+          return;
+        }
+      }
+      populateDraftFromMeta(data.best);
+      state.addDraft.isbn = clean;
+    }
+    setSyncStatus(false, "Synchronisé");
+    renderAddView();
+    forceSyncDraftToDom();
+  } catch (e) {
+    setSyncStatus(false, "Erreur");
+    state.cameraError = {
+      title: `Impossible de récupérer les infos de l'ISBN ${clean}`,
+      hint: "Vérifiez votre connexion internet ou utilisez l'onglet « Recherche ISBN / Titre ».",
+      tech: e && e.message ? e.message : ""
+    };
+    renderAddView();
+  } finally {
+    isProcessingScan = false;
+  }
+};
+
+let cameraSlowTimer = null;
+let zbarLiveInterval = null;
+let activeMediaStream = null;
+let cachedZbarScanner = null;
+let cachedNativeDetector = null;
+let liveHwZoomActive = false;
+
+async function getConfiguredZbarScanner() {
+  if (cachedZbarScanner) return cachedZbarScanner;
+  if (typeof zbarWasm === "undefined") {
+    await loadScriptOnce("/zbar-wasm.js?v=57");
+  }
+  if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
+  try {
+    const sc = await zbarWasm.ZBarScanner.create();
+    const ST = zbarWasm.ZBarSymbolType;
+    const CT = zbarWasm.ZBarConfigType;
+    sc.setConfig(ST.ZBAR_NONE, CT.ZBAR_CFG_ENABLE, 0);
+    sc.setConfig(ST.ZBAR_EAN13, CT.ZBAR_CFG_ENABLE, 1);
+    sc.setConfig(ST.ZBAR_ISBN13, CT.ZBAR_CFG_ENABLE, 1);
+    sc.setConfig(ST.ZBAR_ISBN10, CT.ZBAR_CFG_ENABLE, 1);
+    sc.setConfig(ST.ZBAR_EAN8, CT.ZBAR_CFG_ENABLE, 1);
+    sc.setConfig(ST.ZBAR_UPCA, CT.ZBAR_CFG_ENABLE, 1);
+    sc.setConfig(ST.ZBAR_UPCE, CT.ZBAR_CFG_ENABLE, 1);
+    sc.setConfig(ST.ZBAR_NONE, CT.ZBAR_CFG_X_DENSITY, 2);
+    sc.setConfig(ST.ZBAR_NONE, CT.ZBAR_CFG_Y_DENSITY, 2);
+    if (CT.ZBAR_CFG_TEST_INVERTED !== undefined) {
+      sc.setConfig(ST.ZBAR_NONE, CT.ZBAR_CFG_TEST_INVERTED, 1);
+    }
+    sc.enableCache(false);
+    cachedZbarScanner = sc;
+    return sc;
+  } catch (e) {
+    console.warn("ZBar init error:", e);
+    return null;
+  }
+}
+
+function getNativeBarcodeDetector() {
+  if (cachedNativeDetector) return cachedNativeDetector;
+  try {
+    if (typeof window.BarcodeDetector !== "undefined") {
+      cachedNativeDetector = new window.BarcodeDetector({
+        formats: ["ean_13", "ean_8", "upc_a", "upc_e"]
+      });
+      return cachedNativeDetector;
+    }
+  } catch {}
+  return null;
+}
+
+function extractValidIsbn(raw) {
+  const digits = String(raw || "").replace(/[^0-9Xx]/g, "").toUpperCase();
+  if (digits.length === 13 && (digits.startsWith("978") || digits.startsWith("979") || digits.startsWith("977") || digits.startsWith("378"))) return digits;
+  if (digits.length === 10) return digits;
+  const m13 = digits.match(/((?:97[789]|378)\d{10})/);
+  if (m13) return m13[1];
+  return null;
+}
+
+function rgbaToGrayBuffer(rgba, stretchContrast = false) {
+  const len = rgba.length >> 2;
+  const gray = new Uint8Array(len);
+  let minL = 255;
+  let maxL = 0;
+  for (let i = 0, p = 0; i < len; i++, p += 4) {
+    const l = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
+    gray[i] = l;
+    if (stretchContrast) {
+      if (l < minL) minL = l;
+      if (l > maxL) maxL = l;
+    }
+  }
+  if (stretchContrast && maxL - minL > 20) {
+    const low = minL + ((maxL - minL) * 0.08);
+    const high = maxL - ((maxL - minL) * 0.08);
+    const span = Math.max(1, high - low);
+    for (let i = 0; i < len; i++) {
+      const v = ((gray[i] - low) * 255) / span;
+      gray[i] = v <= 0 ? 0 : v >= 255 ? 255 : v | 0;
+    }
+  }
+  return gray;
+}
+
+async function decodeCanvasForIsbn(canvas, zbarScanner, nativeDetector) {
+  const w = canvas.width;
+  const h = canvas.height;
+  if (!w || !h) return { isbn: null, raw: "" };
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const imgData = ctx.getImageData(0, 0, w, h);
+  let lastRaw = "";
+
+  if (zbarScanner && typeof zbarWasm !== "undefined") {
+    // 1. Luminance brute
+    const gray1 = rgbaToGrayBuffer(imgData.data, false);
+    const syms1 = await zbarWasm.scanGrayBuffer(gray1.buffer, w, h, zbarScanner).catch(() => []);
+    for (const s of syms1 || []) {
+      const val = s.decode();
+      if (val) lastRaw = val;
+      const isbn = extractValidIsbn(val);
+      if (isbn) return { isbn, raw: val };
+    }
+    // 2. Luminance à contraste normalisé (très efficace sur couvertures brillantes / faible lumière)
+    const gray2 = rgbaToGrayBuffer(imgData.data, true);
+    const syms2 = await zbarWasm.scanGrayBuffer(gray2.buffer, w, h, zbarScanner).catch(() => []);
+    for (const s of syms2 || []) {
+      const val = s.decode();
+      if (val) lastRaw = val;
+      const isbn = extractValidIsbn(val);
+      if (isbn) return { isbn, raw: val };
+    }
+  }
+
+  if (nativeDetector) {
+    const hits = await nativeDetector.detect(canvas).catch(() => []);
+    for (const hit of hits || []) {
+      if (hit && hit.rawValue) {
+        lastRaw = hit.rawValue;
+        const isbn = extractValidIsbn(hit.rawValue);
+        if (isbn) return { isbn, raw: hit.rawValue };
+      }
+    }
+  }
+
+  return { isbn: null, raw: lastRaw };
+}
+
+window.setCameraZoom = async function (z) {
+  state.cameraZoom = Number(z) || 1;
+  document.querySelectorAll(".cam-zoom-btn").forEach((btn) => {
+    const bz = Number(btn.getAttribute("data-zoom"));
+    btn.classList.toggle("btn-primary", bz === state.cameraZoom);
+  });
+  const video = document.getElementById("live-barcode-video");
+  if (!video) return;
+  liveHwZoomActive = false;
+  try {
+    const track = activeMediaStream && activeMediaStream.getVideoTracks && activeMediaStream.getVideoTracks()[0];
+    if (track && track.getCapabilities) {
+      const caps = track.getCapabilities();
+      if (caps && caps.zoom) {
+        const targetZoom = Math.min(caps.zoom.max || state.cameraZoom, Math.max(caps.zoom.min || 1, state.cameraZoom));
+        await track.applyConstraints({ advanced: [{ zoom: targetZoom }] });
+        liveHwZoomActive = true;
+      }
+    }
+  } catch {}
+  video.style.transition = "transform 0.2s ease";
+  video.style.transformOrigin = "center center";
+  video.style.transform = liveHwZoomActive ? "scale(1)" : `scale(${state.cameraZoom})`;
+};
+
+window.toggleCameraTorch = async function () {
+  const track = activeMediaStream && activeMediaStream.getVideoTracks && activeMediaStream.getVideoTracks()[0];
+  if (!track) return;
+  const next = !state.cameraTorch;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: next }] });
+    state.cameraTorch = next;
+    const btn = document.getElementById("cam-torch-btn");
+    if (btn) btn.classList.toggle("btn-warning", next);
+  } catch {}
+};
+
+window.cycleRearCamera = async function () {
+  if (!state.rearCameras || state.rearCameras.length < 2) return;
+  state.rearCameraIdx = (state.rearCameraIdx + 1) % state.rearCameras.length;
+  const targetDev = state.rearCameras[state.rearCameraIdx];
+  await openCameraStreamWithDevice(targetDev ? targetDev.deviceId : null);
+  const btn = document.getElementById("cam-lens-btn");
+  if (btn) btn.textContent = `🔄 Objectif (${state.rearCameraIdx + 1}/${state.rearCameras.length})`;
+};
+
+function stopActiveMediaStreamOnly() {
+  if (activeMediaStream) {
+    try {
+      activeMediaStream.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+    } catch {}
+    activeMediaStream = null;
+  }
+}
+
+async function openCameraStreamWithDevice(explicitDeviceId = null) {
+  stopActiveMediaStreamOnly();
+  state.cameraTorch = false;
+  state.cameraHasTorch = false;
+  liveHwZoomActive = false;
+
+  const attempts = [];
+  if (explicitDeviceId) {
+    attempts.push({
+      audio: false,
+      video: { deviceId: { exact: explicitDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    attempts.push({
+      audio: false,
+      video: { deviceId: { exact: explicitDeviceId } }
+    });
+  } else {
+    attempts.push({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    attempts.push({
+      audio: false,
+      video: { facingMode: "environment" }
+    });
+    attempts.push({ audio: false, video: true });
+  }
+
+  let lastErr = null;
+  for (const c of attempts) {
+    try {
+      activeMediaStream = await navigator.mediaDevices.getUserMedia(c);
+      break;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (!activeMediaStream) throw lastErr || new Error("Impossible d'ouvrir le flux vidéo");
+
+  const video = document.getElementById("live-barcode-video");
+  if (!video) throw new Error("Élément vidéo introuvable");
+  video.srcObject = activeMediaStream;
+  video.setAttribute("playsinline", "true");
+  video.muted = true;
+  await video.play();
+
+  const track = activeMediaStream.getVideoTracks()[0];
+  if (track) {
+    try {
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+        await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+      }
+      state.cameraHasTorch = Boolean(caps && caps.torch);
+      const torchBtn = document.getElementById("cam-torch-btn");
+      if (torchBtn) torchBtn.style.display = state.cameraHasTorch ? "inline-flex" : "none";
+    } catch {}
+
+    // Liste les objectifs arrière pour permettre le changement d'objectif en 1 clic si nécessaire
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const vids = devices.filter((d) => d.kind === "videoinput");
+      const rears = vids.filter((d) => !/\b(front|user|selfie|facetime|avant)\b/i.test(d.label || ""));
+      state.rearCameras = rears.length > 0 ? rears : vids;
+      const curSettings = track.getSettings ? track.getSettings() : {};
+      if (curSettings.deviceId) {
+        const idx = state.rearCameras.findIndex((d) => d.deviceId === curSettings.deviceId);
+        if (idx >= 0) state.rearCameraIdx = idx;
+      }
+      const lensBtn = document.getElementById("cam-lens-btn");
+      if (lensBtn) {
+        lensBtn.style.display = state.rearCameras.length > 1 ? "inline-flex" : "none";
+        lensBtn.textContent = `🔄 Objectif (${state.rearCameraIdx + 1}/${state.rearCameras.length})`;
+      }
+    } catch {}
+  }
+
+  if (state.cameraZoom !== 1) {
+    await window.setCameraZoom(state.cameraZoom);
+  }
+}
+
+function formatCameraError(err) {
+  const ua = navigator.userAgent || "";
+  const isInApp = /FBAN|FBAV|Instagram|WhatsApp|Snapchat|Line|MicroMessenger|TikTok/i.test(ua);
+  const name = (err && err.name) || "";
+  const msg = (err && err.message) || String(err || "");
+
+  if (isInApp) {
+    return {
+      title: "Navigateur intégré détecté (WhatsApp / Instagram...)",
+      hint: "Les navigateurs intégrés aux messageries bloquent souvent l'appareil photo. Ouvrez ce lien directement dans Safari (iPhone) ou Chrome (Android).",
+      tech: name || msg
+    };
+  }
+  if (typeof window !== "undefined" && !window.isSecureContext) {
+    return {
+      title: "Connexion non sécurisée",
+      hint: "L'accès à la caméra nécessite une adresse en HTTPS.",
+      tech: name || msg
+    };
+  }
+  if (/NotAllowedError|PermissionDenied/i.test(name + " " + msg)) {
+    return {
+      title: "Accès à la caméra refusé",
+      hint: "Autorisez la caméra dans les réglages de Safari / Chrome (icône cadenas ou « Aa » dans la barre d'adresse), puis réessayez.",
+      tech: name || msg
+    };
+  }
+  if (/NotFoundError|DevicesNotFound/i.test(name + " " + msg)) {
+    return {
+      title: "Aucune caméra détectée",
+      hint: "Votre appareil ne semble pas exposer de caméra compatible au navigateur.",
+      tech: name || msg
+    };
+  }
+  if (/NotReadableError|TrackStartError|AbortError/i.test(name + " " + msg)) {
+    return {
+      title: "Caméra déjà utilisée",
+      hint: "Une autre application utilise peut-être déjà la caméra. Fermez-la et réessayez.",
+      tech: name || msg
+    };
+  }
+  return {
+    title: "Impossible de démarrer la caméra",
+    hint: "Essayez de recharger la page, d'ouvrir l'app dans Safari/Chrome, ou utilisez la recherche par titre.",
+    tech: name ? `${name}: ${msg}` : msg
+  };
+}
+
+window.startBarcodeCamera = async function () {
+  isProcessingScan = false;
+  state.cameraActive = true;
+  state.cameraZoom = 1;
+  state.cameraTorch = false;
+  state.cameraError = null;
+  state.cameraSlowHint = false;
+  if (cameraSlowTimer) clearTimeout(cameraSlowTimer);
+  if (zbarLiveInterval) clearInterval(zbarLiveInterval);
+  renderAddView();
+
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("getUserMedia non supporté par ce navigateur");
+    }
+
+    const [zbarScanner, nativeDetector] = await Promise.all([
+      getConfiguredZbarScanner(),
+      Promise.resolve(getNativeBarcodeDetector())
+    ]);
+
+    await openCameraStreamWithDevice(null);
+
+    const cropCanvas = document.createElement("canvas");
+    const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
+    const fullCanvas = document.createElement("canvas");
+    const fullCtx = fullCanvas.getContext("2d", { willReadFrequently: true });
+
+    let frameBusy = false;
+    let frameCount = 0;
+
+    zbarLiveInterval = setInterval(async () => {
+      if (!state.cameraActive || isProcessingScan || frameBusy) return;
+      const video = document.getElementById("live-barcode-video");
+      if (!video || !video.videoWidth || !video.videoHeight || video.readyState < 2) return;
+
+      frameBusy = true;
+      frameCount++;
+      try {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+
+        const statusEl = document.getElementById("scanner-live-status");
+        if (statusEl && frameCount % 4 === 1) {
+          const engineLbl = zbarScanner ? "ZBar C++" : (nativeDetector ? "Natif" : "ZXing");
+          statusEl.textContent = `🟢 Analyse active (${vw}×${vh} • ${engineLbl})`;
+        }
+
+        // Passe 1 : Recadrage central en résolution 1:1 native du capteur (zéro perte de netteté sur les barres fines)
+        const zoomDiv = (!liveHwZoomActive && state.cameraZoom > 1) ? state.cameraZoom : 1;
+        const cw = Math.max(160, Math.round((vw * 0.80) / zoomDiv));
+        const ch = Math.max(100, Math.round((vh * 0.48) / zoomDiv));
+        const sx = Math.round((vw - cw) / 2);
+        const sy = Math.round((vh - ch) / 2);
+        cropCanvas.width = cw;
+        cropCanvas.height = ch;
+        cropCtx.drawImage(video, sx, sy, cw, ch, 0, 0, cw, ch);
+
+        const res1 = await decodeCanvasForIsbn(cropCanvas, zbarScanner, nativeDetector);
+        if (res1.isbn) {
+          await window.handleDetectedIsbn(res1.isbn);
+          return;
+        }
+
+        // Passe 2 : Image complète redimensionnée proprement à 960 px (si le code-barres est décentré)
+        const scale = Math.min(1, 960 / Math.max(vw, vh));
+        const fw = Math.max(240, Math.round(vw * scale));
+        const fh = Math.max(180, Math.round(vh * scale));
+        fullCanvas.width = fw;
+        fullCanvas.height = fh;
+        fullCtx.drawImage(video, 0, 0, vw, vh, 0, 0, fw, fh);
+
+        const res2 = await decodeCanvasForIsbn(fullCanvas, zbarScanner, nativeDetector);
+        if (res2.isbn) {
+          await window.handleDetectedIsbn(res2.isbn);
+          return;
+        }
+      } catch {} finally {
+        frameBusy = false;
+      }
+    }, 140);
+
+    cameraSlowTimer = setTimeout(() => {
+      if (state.cameraActive && !isProcessingScan) {
+        state.cameraSlowHint = true;
+        const hintEl = document.getElementById("scanner-slow-hint");
+        if (hintEl) hintEl.style.display = "block";
+      }
+    }, 7000);
+  } catch (err) {
+    stopActiveMediaStreamOnly();
+    state.cameraActive = false;
+    state.cameraSlowHint = false;
+    if (cameraSlowTimer) clearTimeout(cameraSlowTimer);
+    if (zbarLiveInterval) clearInterval(zbarLiveInterval);
+    state.cameraError = formatCameraError(err);
+    renderAddView();
+  }
+};
+
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = (e) => {
+      URL.revokeObjectURL(url);
+      reject(e);
+    };
+    img.src = url;
+  });
+}
+
+function buildPhotoCandidateCanvases(img) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const specs = [
+    { crop: 1.0, maxDim: 1600, rot: 0 },
+    { crop: 0.68, maxDim: 1400, rot: 0 },
+    { crop: 0.45, maxDim: 1100, rot: 0 },
+    { crop: 1.0, maxDim: 1400, rot: 90 },
+    { crop: 0.68, maxDim: 1200, rot: 90 },
+    { crop: 1.0, maxDim: 960, rot: 0 }
+  ];
+  const canvases = [];
+  for (const sp of specs) {
+    const sw = Math.round(iw * sp.crop);
+    const sh = Math.round(ih * sp.crop);
+    const sx = Math.round((iw - sw) / 2);
+    const sy = Math.round((ih - sh) / 2);
+    const scale = Math.min(1, sp.maxDim / Math.max(sw, sh));
+    const dw = Math.max(120, Math.round(sw * scale));
+    const dh = Math.max(120, Math.round(sh * scale));
+
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (sp.rot === 90) {
+      c.width = dh;
+      c.height = dw;
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+    } else {
+      c.width = dw;
+      c.height = dh;
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+    }
+    canvases.push(c);
+  }
+  return canvases;
+}
+
+function canvasToFile(canvas, name = "crop.jpg") {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      if (!blob) return resolve(null);
+      resolve(new File([blob], name, { type: "image/jpeg" }));
+    }, "image/jpeg", 0.92);
+  });
+}
+
+window.handleBarcodePhoto = async function (event) {
+  const file = event && event.target && event.target.files && event.target.files[0];
+  if (!file) return;
+  state.cameraError = null;
+  if (state.cameraActive) {
+    await window.stopBarcodeCamera();
+  }
+  setSyncStatus(true, "Lecture photo...");
+  try {
+    const [img, zbarScanner, nativeDetector] = await Promise.all([
+      loadImageElement(file),
+      getConfiguredZbarScanner(),
+      Promise.resolve(getNativeBarcodeDetector())
+    ]);
+    const candidates = buildPhotoCandidateCanvases(img);
+    let foundIsbn = null;
+    let lastRawCode = "";
+
+    for (const c of candidates) {
+      const res = await decodeCanvasForIsbn(c, zbarScanner, nativeDetector);
+      if (res.raw) lastRawCode = res.raw;
+      if (res.isbn) {
+        foundIsbn = res.isbn;
+        break;
+      }
+    }
+
+    if (foundIsbn) {
+      await window.handleDetectedIsbn(foundIsbn);
+    } else if (lastRawCode) {
+      setSyncStatus(false, "Prêt");
+      state.cameraError = {
+        title: "Code détecté mais ce n'est pas un ISBN de livre",
+        hint: `Code lu : ${lastRawCode}. Photographiez bien le code-barres commençant par 978 ou 979.`,
+        tech: ""
+      };
+      renderAddView();
+    } else {
+      throw new Error("Aucun code ISBN-13 lisible trouvé sur la photo.");
+    }
+  } catch (err) {
+    setSyncStatus(false, "Prêt");
+    state.cameraError = {
+      title: "Code-barres non détecté sur la photo",
+      hint: "Prenez la photo à environ 15–20 cm pour qu'elle soit bien nette et sans reflet sur les barres, ou utilisez la recherche par titre.",
+      tech: (err && err.message) || String(err || "")
+    };
+    renderAddView();
+  } finally {
+    if (event && event.target) event.target.value = "";
+  }
+};
+
+window.stopBarcodeCamera = async function () {
+  state.cameraActive = false;
+  state.cameraTorch = false;
+  state.cameraSlowHint = false;
+  if (cameraSlowTimer) {
+    clearTimeout(cameraSlowTimer);
+    cameraSlowTimer = null;
+  }
+  if (zbarLiveInterval) {
+    clearInterval(zbarLiveInterval);
+    zbarLiveInterval = null;
+  }
+  stopActiveMediaStreamOnly();
+  const video = document.getElementById("live-barcode-video");
+  if (video) {
+    try { video.srcObject = null; } catch {}
+  }
+  if (state.activeTab === "add") renderAddView();
+};
+
+let extAutocompleteTimer = null;
+let extAutocompleteSeq = 0;
+
+window.setQuickAddFormat = function (fmt) {
+  state.quickFormatChoice = fmt;
+  state.addDraft.format = fmt;
+  if (fmt === "Magazine / Revue" && (!state.addDraft.genres || state.addDraft.genres === "Fantasy")) {
+    state.addDraft.genres = "Presse & Magazines";
+    const gEl = document.getElementById("add-genres");
+    if (gEl) gEl.value = "Presse & Magazines";
+  }
+  const sel = document.getElementById("add-format");
+  if (sel) sel.value = fmt;
+  const audioRow = document.getElementById("add-audio-dur-row");
+  if (audioRow) audioRow.style.display = isAudioFormat(fmt) ? "block" : "none";
+  const magRow = document.getElementById("add-mag-issues-row");
+  if (magRow) magRow.style.display = isMagazineFormat(fmt) ? "block" : "none";
+  document.querySelectorAll(".quick-fmt-pill").forEach((btn) => {
+    const bFmt = btn.getAttribute("data-fmt");
+    btn.classList.toggle("active", bFmt === fmt);
+  });
+};
+
+window.onAddFormatChange = function () {
+  window.syncAddDraft();
+  const fmt = state.addDraft.format;
+  state.quickFormatChoice = (isEbookFormat(fmt) || isAudioFormat(fmt) || isMagazineFormat(fmt)) ? fmt : null;
+  const audioRow = document.getElementById("add-audio-dur-row");
+  if (audioRow) audioRow.style.display = isAudioFormat(fmt) ? "block" : "none";
+  const magRow = document.getElementById("add-mag-issues-row");
+  if (magRow) magRow.style.display = isMagazineFormat(fmt) ? "block" : "none";
+  document.querySelectorAll(".quick-fmt-pill").forEach((btn) => {
+    const bFmt = btn.getAttribute("data-fmt");
+    const isSel =
+      (bFmt === "Broché" && ["Broché", "Poche", "Relié / Collector", "Relié"].includes(fmt)) ||
+      (bFmt === "Numérique (E-book)" && isEbookFormat(fmt)) ||
+      (bFmt === "Livre Audio" && isAudioFormat(fmt)) ||
+      bFmt === fmt;
+    btn.classList.toggle("active", isSel);
+  });
+};
+
+function setAddEnrichBanner(text) {
+  state.enrichLoadingText = text || "";
+  const banner = document.getElementById("add-enrich-banner");
+  const txtEl = document.getElementById("add-enrich-banner-text");
+  if (banner) banner.style.display = state.enrichLoadingText ? "flex" : "none";
+  if (txtEl) txtEl.textContent = state.enrichLoadingText;
+}
+
+window.useEstimatedLatestMagIssue = function (num) {
+  state.addDraft.magazine_issues_raw = String(num);
+  const inp = document.getElementById("add-mag-issues-raw");
+  if (inp) inp.value = String(num);
+};
+
+async function resolveAddDraftMagazineLatest() {
+  const d = state.addDraft;
+  if (d.format !== "Magazine / Revue" || !String(d.title || "").trim()) {
+    d.magazine_est_current_num = null;
+    d.magazine_est_current_label = "";
+    d.magazine_ref_number = null;
+    d.magazine_ref_date = "";
+    return;
+  }
+  const anchor = await fetchLatestMagazineAnchorClient(d.title.trim());
+  if (!anchor) {
+    d.magazine_est_current_num = null;
+    d.magazine_est_current_label = "";
+    d.magazine_ref_number = null;
+    d.magazine_ref_date = "";
+    return;
+  }
+  if (!String(d.cover_url || "").trim() && anchor.coverUrl) {
+    d.cover_url = anchor.coverUrl;
+  }
+  if (!anchor.refNumber) {
+    d.magazine_est_current_num = null;
+    d.magazine_est_current_label = "";
+    d.magazine_ref_number = null;
+    d.magazine_ref_date = "";
+    return;
+  }
+  const freq = d.magazine_frequency || "monthly";
+  const refVal = isMonthlyGranularityFreq(freq) ? anchor.refMonth : anchor.refDateIso;
+  d.magazine_ref_number = anchor.refNumber;
+  d.magazine_ref_date = refVal;
+  const est = computeMagazineReleaseStatus({
+    format: "Magazine / Revue",
+    magazine_frequency: freq,
+    magazine_ref_number: anchor.refNumber,
+    magazine_last_release_date: refVal,
+    magazine_issues: []
+  });
+  d.magazine_est_current_num = est.currentEstNum || anchor.refNumber;
+  d.magazine_est_current_label = est.currentEstLabel || formatFrenchMonthYear(anchor.refMonth);
+}
+
+function renderAutocompleteBox() {
+  const box = document.getElementById("ext-autocomplete-box");
+  if (!box) return;
+  if (state.autocompleteLoading) {
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.35);font-size:0.8rem;color:var(--primary-light);">
+        <span class="mini-spinner"></span>
+        <span>Recherche de suggestions en cours...</span>
+      </div>
+    `;
+    return;
+  }
+  const items = state.autocompleteResults || [];
+  if (items.length === 0) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = `
+    <div style="display:grid;gap:6px;padding-top:4px;">
+      ${items.map((r, idx) => `
+        <div onclick="window.pickAutocompleteSuggestion(${idx})" style="cursor:pointer;display:flex;gap:10px;align-items:center;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.72);border:1px solid var(--border);">
+          ${r.cover_url
+            ? `<img src="${escapeHtml(r.cover_url)}" style="width:36px;height:54px;object-fit:cover;border-radius:5px;flex-shrink:0;" />`
+            : `<div style="width:36px;height:54px;background:#334155;border-radius:5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`
+          }
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.title)}</div>
+            <div style="font-size:0.75rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${escapeHtml(r.author || "Auteur inconnu")}${r.series_name ? ` • ${escapeHtml(r.series_name)}${r.series_volume ? ` #${r.series_volume}` : ""}` : ""}${r.popularity_score ? ` • ⭐ ${r.popularity_score}` : ""}
+            </div>
+          </div>
+          <span style="color:var(--primary-light);font-weight:700;font-size:0.76rem;flex-shrink:0;">Choisir</span>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function looksFrenchText(text = "") {
+  const s = String(text || "");
+  if (/[éèêëàâäîïôöùûüçœæ]/i.test(s)) return true;
+  if (/\b(?:le|la|les|des|du|un|une|tome|livre|l'|d'|aux|dans|pour|sur|avec|sans|roman|édition|français)\b/i.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+async function fetchAppleBooksFrClient(q) {
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&media=ebook&limit=10`;
+    const resp = await fetch(url);
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const items = (json && json.results) || [];
+    return items
+      .map((it, idx) => {
+        const rawTitle = String(it.trackName || "").trim();
+        if (!rawTitle) return null;
+        if (/^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(rawTitle)) return null;
+        const cleanedRaw = rawTitle
+          .replace(/\s*\((?:Enhanced Edition|Édition enrichie|Edition enrichie|French Edition|Édition française)\)\s*/gi, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        let author = String(it.artistName || "").trim();
+        if (author.includes(" & ") && Array.isArray(it.artistIds) && it.artistIds.length > 1) {
+          author = author.split(" & ")[0].trim();
+        }
+        const rawArt = String(it.artworkUrl100 || "");
+        const cover = rawArt ? rawArt.replace(/100x100bb/i, "400x400bb") : "";
+        const rating = Number(it.averageUserRating || 0) > 0 ? Math.round(Number(it.averageUserRating) * 100) / 100 : null;
+        const ratingCnt = Number(it.userRatingCount || 0);
+        const descSample = String(it.description || "").slice(0, 260);
+        const isFrTitle = looksFrenchText(cleanedRaw);
+        const isFrEdition = isFrTitle || looksFrenchText(descSample);
+        const score =
+          (isFrEdition ? 6 : 0) +
+          (isFrTitle ? 2 : 0) +
+          (ratingCnt > 0 ? Math.min(8, Math.log10(ratingCnt + 1) * 2.5) : 0) +
+          (rating ? 2 : 0) +
+          (cover ? 1 : 0) +
+          Math.max(0, (10 - idx) * 0.45);
+        return {
+          title: cleanedRaw,
+          author,
+          cover_url: cover,
+          isbn: "",
+          popularity_score: rating,
+          page_count: null,
+          series_name: "",
+          series_volume: null,
+          is_fr: isFrEdition,
+          _score: score
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b._score - a._score);
+  } catch {
+    return [];
+  }
+}
+
+window.onExtSearchInput = function (val) {
+  state.extSearchQuery = val;
+  const q = String(val || "").trim();
+  if (extAutocompleteTimer) clearTimeout(extAutocompleteTimer);
+  const looksLikeUrl = /^https?:\/\//i.test(q) || /\b(?:amazon|audible|kobo|fnac|goodreads)\.[a-z]{2,}\//i.test(q);
+  const looksLikeIsbn = /^\d[\d\s-]{8,16}[\dXx]$/.test(q);
+  if (q.length < 3 || looksLikeUrl || looksLikeIsbn) {
+    state.autocompleteLoading = false;
+    state.autocompleteResults = [];
+    renderAutocompleteBox();
+    return;
+  }
+  const seq = ++extAutocompleteSeq;
+  state.autocompleteLoading = true;
+  renderAutocompleteBox();
+  extAutocompleteTimer = setTimeout(async () => {
+    try {
+      // Mode Magazine / Revue : on interroge uniquement la BnF périodiques pour afficher LA fiche-revue unique (pas 150 numéros)
+      if (state.addDraft.format === "Magazine / Revue") {
+        const apiRes = await apiCall("quick_autocomplete", { q, format: "Magazine / Revue" }).catch(() => ({ suggestions: [] }));
+        if (seq !== extAutocompleteSeq) return;
+        state.autocompleteLoading = false;
+        state.autocompleteResults = (apiRes && apiRes.suggestions) || [];
+        renderAutocompleteBox();
+        return;
+      }
+
+      const appleItems = await fetchAppleBooksFrClient(q);
+      if (seq !== extAutocompleteSeq) return;
+      const appleFr = appleItems.filter((x) => x.is_fr);
+
+      let serverItems = [];
+      // Optimisation scalabilité : on n'appelle le Worker (Goodreads) qu'en renfort si Apple Books FR renvoie < 3 résultats
+      if (appleFr.length < 3) {
+        const apiRes = await apiCall("quick_autocomplete", { q }).catch(() => ({ suggestions: [] }));
+        if (seq !== extAutocompleteSeq) return;
+        serverItems = (apiRes && apiRes.suggestions) || [];
+      }
+
+      const merged = [];
+      const seen = new Set();
+      const normKey = (it) =>
+        `${String(it.title || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "").slice(0, 28)}|${String(it.author || "").toLowerCase().split(/\s+/).pop() || ""}`;
+      const pushUnique = (item) => {
+        const k = normKey(item);
+        if (seen.has(k)) return;
+        seen.add(k);
+        merged.push(item);
+      };
+      // 1. Éditions françaises populaires (Apple Books FR en direct du navigateur)
+      for (const a of appleFr) pushUnique(a);
+      // 2. Renfort serveur (Goodreads FR puis international) uniquement si besoin
+      for (const s of serverItems.filter((x) => x.is_fr || looksFrenchText(x.title))) pushUnique(s);
+      for (const s of serverItems) pushUnique(s);
+      for (const a of appleItems) pushUnique(a);
+
+      state.autocompleteLoading = false;
+      state.autocompleteResults = merged.slice(0, 6);
+      renderAutocompleteBox();
+    } catch {
+      if (seq === extAutocompleteSeq) {
+        state.autocompleteLoading = false;
+        renderAutocompleteBox();
+      }
+    }
+  }, 300);
+};
+
+window.onExtSearchPaste = function (event) {
+  const pasted = (event.clipboardData || window.clipboardData)?.getData("text") || "";
+  if (/^https?:\/\//i.test(pasted.trim()) || /\b(?:amazon|audible|kobo|fnac|goodreads)\.[a-z]{2,}\//i.test(pasted)) {
+    setTimeout(() => window.runExternalSearch(), 60);
+  }
+};
+
+function normalizeDupTitle(str) {
+  return String(str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/^(?:magazine|revue|mensuel|trimestriel|hebdomadaire)\s+/i, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function extractCoreDupTitle(str) {
+  const s = normalizeDupTitle(str)
+    .replace(/\b(?:tome|livre|vol|volume|partie|part|episode|n)\s*\d+\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s;
+}
+
+function findExistingLibraryDuplicate(title, isbn, seriesName = "", seriesVolume = null) {
+  const normT = normalizeDupTitle(title);
+  const coreT = extractCoreDupTitle(title);
+  const normS = normalizeDupTitle(seriesName);
+  const volNum = seriesVolume !== null && seriesVolume !== undefined && seriesVolume !== "" ? Number(seriesVolume) : null;
+  const cleanIsbn = String(isbn || "").replace(/[^0-9xX]/g, "").toUpperCase();
+  return (state.books || []).find((b) => {
+    if (cleanIsbn.length >= 8) {
+      const bIsbn = String(b.isbn || "").replace(/[^0-9xX]/g, "").toUpperCase();
+      if (bIsbn && bIsbn === cleanIsbn) return true;
+    }
+    const bNormT = normalizeDupTitle(b.title);
+    if (normT.length >= 2 && bNormT === normT) return true;
+
+    const bVol = b.series_volume !== null && b.series_volume !== undefined && b.series_volume !== "" ? Number(b.series_volume) : null;
+    const sameVolOrUnknown = volNum === null || bVol === null || volNum === bVol;
+
+    // Même saga + même numéro de tome (ex: "Harry Potter" tome 1)
+    if (normS.length >= 3 && volNum !== null && bVol === volNum) {
+      const bNormS = normalizeDupTitle(b.series_name);
+      if (bNormS && (bNormS === normS || bNormS.includes(normS) || normS.includes(bNormS))) return true;
+    }
+
+    // Correspondance par inclusion du titre principal (ex: "La Voie des rois" vs "Les Archives de Roshar, Tome 1 : La Voie des rois")
+    const bCoreT = extractCoreDupTitle(b.title);
+    const minLen = Math.min(coreT.length, bCoreT.length);
+    if (sameVolOrUnknown && minLen >= 8 && (coreT.includes(bCoreT) || bCoreT.includes(coreT))) {
+      return true;
+    }
+    return false;
+  }) || null;
+}
+
+window.openDuplicateExistingBook = function (bookId, detectedIssue) {
+  window.closeModal();
+  const b = state.books.find((x) => x.id === Number(bookId));
+  if (!b) return;
+  const isMag = b.format === "Magazine / Revue";
+  window.openBookDetailModal(b.id, isMag ? "issues" : "info");
+  if (isMag && detectedIssue) {
+    const numInp = document.getElementById("mag-add-num");
+    const hsChk = document.getElementById("mag-add-hs");
+    const rawN = String(detectedIssue);
+    if (/^hs\b/i.test(rawN)) {
+      if (hsChk) hsChk.checked = true;
+      if (numInp) numInp.value = rawN.replace(/^hs\s*/i, "").trim();
+    } else if (numInp) {
+      numInp.value = rawN;
+    }
+  }
+};
+
+window.allowDuplicateAddOnce = function (normTitle) {
+  state.confirmedDupTitle = normTitle || "";
+  window.closeModal();
+};
+
+function showDuplicateBookPopup(existing, detectedIssueNumber = "") {
+  if (!existing) return;
+  const isMag = existing.format === "Magazine / Revue";
+  const issueCount = Array.isArray(existing.magazine_issues) ? existing.magazine_issues.length : 0;
+  const safeIssue = escapeHtml(String(detectedIssueNumber || "")).replace(/'/g, "\\'");
+  const safeNorm = escapeHtml(normalizeDupTitle(existing.title)).replace(/'/g, "\\'");
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+      <h3 style="margin:0;color:#FBBF24;">⚠️ Déjà dans votre bibliothèque</h3>
+      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+    </div>
+    <div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:12px;">
+      <div style="font-weight:700;font-size:0.95rem;">${escapeHtml(existing.title)}</div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-top:2px;">
+        ${escapeHtml(existing.author || "")} • ${escapeHtml(existing.format || "")} • <b>${escapeHtml(existing.status || "")}</b>
+        ${isMag ? ` • 📰 ${issueCount} numéro(s)` : ""}
+      </div>
+    </div>
+    <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;">
+      ${isMag
+        ? (detectedIssueNumber
+          ? `Voulez-vous ouvrir la fiche existante pour y ajouter le numéro <b>${escapeHtml(detectedIssueNumber)}</b>, ou créer quand même une nouvelle fiche ?`
+          : "Cette revue existe déjà. Voulez-vous ouvrir sa fiche pour gérer ses numéros, ou créer quand même un doublon ?")
+        : "Ce livre est déjà enregistré. Voulez-vous ouvrir sa fiche existante ou continuer l'ajout malgré tout ?"}
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button type="button" class="btn btn-primary" onclick="window.openDuplicateExistingBook(${existing.id}, '${safeIssue}')">
+        ${isMag ? "📰 Ouvrir la fiche de la revue" : "📖 Ouvrir la fiche existante"}
+      </button>
+      <button type="button" class="btn" onclick="window.allowDuplicateAddOnce('${safeNorm}')">
+        ➕ Ajouter quand même (créer une nouvelle entrée)
+      </button>
+    </div>
+  `);
+}
+
+window.pickAutocompleteSuggestion = async function (idx) {
+  const item = (state.autocompleteResults || [])[idx];
+  if (!item) return;
+  state.autocompleteLoading = false;
+  state.autocompleteResults = [];
+  state.confirmedDupTitle = "";
+  state.addDraft.magazine_est_current_num = null;
+  state.addDraft.magazine_est_current_label = "";
+  state.addDraft.magazine_ref_number = null;
+  state.addDraft.magazine_ref_date = "";
+  renderAutocompleteBox();
+  populateDraftFromMeta(item);
+  renderAddView();
+  forceSyncDraftToDom();
+  // Si c'est une fiche-revue BnF déjà propre, ne pas l'écraser avec Goodreads !
+  if (item.format === "Magazine / Revue") {
+    state.extSearchQuery = item.title || "";
+    setAddEnrichBanner("Recherche du dernier numéro paru...");
+    await resolveAddDraftMagazineLatest();
+    setAddEnrichBanner("");
+    renderAddView();
+    forceSyncDraftToDom();
+    const existingMag = findExistingLibraryDuplicate(item.title, item.isbn);
+    if (existingMag) showDuplicateBookPopup(existingMag, "");
+    return;
+  }
+  const fullQ = `${item.title} ${item.author || ""}`.trim();
+  const enrichQ = item.isbn ? item.isbn : fullQ;
+  const preferredCover = item.cover_url && /mzstatic\.com/i.test(item.cover_url) ? item.cover_url : "";
+  state.extSearchQuery = fullQ;
+  setSyncStatus(true, "Enrichissement...");
+  setAddEnrichBanner("Auto-complétion des informations en cours...");
+  try {
+    const data = await apiCall("enrich_book", { q: enrichQ });
+    if (data && data.best) {
+      populateDraftFromMeta(data.best);
+      if (preferredCover) {
+        state.addDraft.cover_url = preferredCover;
+      } else if (!state.addDraft.cover_url && item.cover_url) {
+        state.addDraft.cover_url = item.cover_url;
+      }
+    }
+    if (state.addDraft.format === "Magazine / Revue") {
+      setAddEnrichBanner("Détection du dernier numéro actuel de la revue...");
+      await resolveAddDraftMagazineLatest();
+    }
+    setAddEnrichBanner("");
+    setSyncStatus(false, "Synchronisé");
+    renderAddView();
+    forceSyncDraftToDom();
+    const resolvedTitle = (data && data.best && data.best.title) || state.addDraft.title;
+    const resolvedIsbn = (data && data.best && data.best.isbn) || state.addDraft.isbn;
+    const existingDup = findExistingLibraryDuplicate(
+      resolvedTitle,
+      resolvedIsbn,
+      state.addDraft.series_name,
+      state.addDraft.series_volume
+    );
+    if (existingDup) {
+      showDuplicateBookPopup(existingDup, (data && data.best && data.best.detected_issue_number) || "");
+    }
+  } catch {
+    setAddEnrichBanner("");
+    setSyncStatus(false, "Synchronisé");
+  }
+};
+
+window.runExternalSearch = async function () {
+  const qEl = document.getElementById("ext-search-q");
+  const q = qEl ? qEl.value.trim() : "";
+  if (!q) return;
+  state.extSearchQuery = q;
+  state.autocompleteLoading = false;
+  state.autocompleteResults = [];
+  state.confirmedDupTitle = "";
+  renderAutocompleteBox();
+  setSyncStatus(true, "Recherche...");
+  setAddEnrichBanner("Recherche et auto-complétion en cours...");
+  try {
+    const isUrl = /^https?:\/\//i.test(q) || /\b(?:amazon|audible|kobo|fnac|goodreads)\.[a-z]{2,}\//i.test(q);
+    const isCode = /^\d[\d\s-]{8,16}[\dXx]$/.test(q) || /^\d{4}-?\d{3}[\dX]$/i.test(q);
+
+    if (state.addDraft.format === "Magazine / Revue" && !isCode && !isUrl) {
+      const magRes = await apiCall("quick_autocomplete", { q, format: "Magazine / Revue" });
+      const list = (magRes && magRes.suggestions) || [];
+      state.searchResults = list;
+      if (list[0]) {
+        populateDraftFromMeta(list[0]);
+        await resolveAddDraftMagazineLatest();
+      }
+      setAddEnrichBanner("");
+      setSyncStatus(false, "Synchronisé");
+      renderAddView();
+      forceSyncDraftToDom();
+      if (list[0]) {
+        const existingMag = findExistingLibraryDuplicate(state.addDraft.title, state.addDraft.isbn);
+        if (existingMag) showDuplicateBookPopup(existingMag, "");
+      }
+      return;
+    }
+
+    // Pour une recherche par titre (ex: "Harry Potter 1", "Dune 2"), résoudre d'abord via Apple Books FR
+    let queryForEnrich = q;
+    let appleBest = null;
+    if (!isUrl && !isCode) {
+      const appleItems = await fetchAppleBooksFrClient(q);
+      const appleFr = appleItems.filter((x) => x.is_fr);
+      appleBest = appleFr[0] || appleItems[0] || null;
+      if (appleBest && appleBest.title) {
+        queryForEnrich = `${appleBest.title} ${appleBest.author || ""}`.trim();
+      }
+    }
+
+    const data = await apiCall("enrich_book", { q: queryForEnrich });
+    state.searchResults = data.results || [];
+    if (data.best) {
+      populateDraftFromMeta(data.best);
+      if (appleBest && appleBest.cover_url && /mzstatic\.com/i.test(appleBest.cover_url)) {
+        state.addDraft.cover_url = appleBest.cover_url;
+      } else if (!state.addDraft.cover_url && appleBest && appleBest.cover_url) {
+        state.addDraft.cover_url = appleBest.cover_url;
+      }
+      if (state.addDraft.format === "Magazine / Revue") {
+        await resolveAddDraftMagazineLatest();
+      }
+    } else if (appleBest) {
+      populateDraftFromMeta(appleBest);
+    }
+    setAddEnrichBanner("");
+    setSyncStatus(false, "Synchronisé");
+    renderAddView();
+    forceSyncDraftToDom();
+    const existingDup = findExistingLibraryDuplicate(
+      state.addDraft.title,
+      state.addDraft.isbn,
+      state.addDraft.series_name,
+      state.addDraft.series_volume
+    );
+    if (existingDup) {
+      showDuplicateBookPopup(existingDup, (data && data.best && data.best.detected_issue_number) || "");
+    }
+  } catch (e) {
+    setAddEnrichBanner("");
+    setSyncStatus(false, "Erreur");
+  }
+};
+
+window.applyEnrichedBook = function (idx) {
+  const r = state.searchResults[idx];
+  if (!r) return;
+  populateDraftFromMeta(r);
+  renderAddView();
+};
+
+window.submitNewBook = async function () {
+  window.syncAddDraft();
+  const d = state.addDraft;
+  if (!d.title.trim()) return alert("Le titre du livre est obligatoire.");
+  const dupBook = findExistingLibraryDuplicate(d.title, d.isbn, d.series_name, d.series_volume);
+  if (dupBook && state.confirmedDupTitle !== normalizeDupTitle(dupBook.title) && state.confirmedDupTitle !== normalizeDupTitle(d.title)) {
+    if (!confirm(`« ${dupBook.title} » existe déjà dans votre bibliothèque (${dupBook.status}). Voulez-vous quand même créer une nouvelle entrée ?`)) {
+      return;
+    }
+  }
+
+  let pal_year = d.pal_year_val && d.pal_year_val !== "Aucune" ? Number(d.pal_year_val) : null;
+  let pal_month = null;
+  if (d.pal_month_name && d.pal_month_name !== "Aucun") {
+    const mIdx = FRENCH_MONTHS.indexOf(d.pal_month_name);
+    if (mIdx >= 0) {
+      const y = pal_year || new Date().getFullYear();
+      pal_year = y;
+      pal_month = `${y}-${String(mIdx + 1).padStart(2, "0")}`;
+    }
+  }
+
+  const audioH = Math.max(0, Number(d.audio_duration_hours || 0));
+  const audioM = Math.max(0, Number(d.audio_duration_mins || 0));
+  const audioTotalMin = (isAudioFormat(d.format) && (audioH > 0 || audioM > 0)) ? Math.round(audioH * 60 + audioM) : null;
+
+  // Parser les numéros / plages / HS saisis à l'ajout d'une revue (ex: "570-584, 590, HS 12")
+  let initialMagIssues = null;
+  if (d.format === "Magazine / Revue" && String(d.magazine_issues_raw || "").trim()) {
+    const rawParts = String(d.magazine_issues_raw).split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+    const issStatus = d.magazine_issues_status || "À lire";
+    const parsedList = [];
+    const seenIss = new Set();
+    const todayIso = localDateKey(new Date());
+    const pushIss = (numStr, isHs) => {
+      const k = `${isHs ? "HS" : "N"}:${numStr}`;
+      if (seenIss.has(k)) return;
+      seenIss.add(k);
+      parsedList.push({
+        id: `${Date.now()}-${parsedList.length}-${Math.random().toString(36).slice(2, 5)}`,
+        number: numStr,
+        is_hs: isHs,
+        title: "",
+        status: issStatus,
+        rating: null,
+        finished_at: issStatus === "Terminé" ? todayIso : null
+      });
+    };
+    for (const part of rawParts) {
+      const rangeM = part.match(/^(\d+)\s*[-àa]\s*(\d+)$/i);
+      if (rangeM) {
+        const a = parseInt(rangeM[1], 10);
+        const b = parseInt(rangeM[2], 10);
+        if (b >= a && b - a <= 200) {
+          for (let n = a; n <= b; n++) pushIss(String(n), false);
+        }
+      } else if (/^hs\b/i.test(part)) {
+        const num = part.replace(/^hs\s*/i, "").trim() || part;
+        pushIss(num, true);
+      } else {
+        pushIss(part.replace(/^n°\s*/i, "").trim(), false);
+      }
+    }
+    if (parsedList.length > 0) initialMagIssues = parsedList;
+  }
+
+  let magRefNum = d.format === "Magazine / Revue" && d.magazine_ref_number ? Number(d.magazine_ref_number) : null;
+  let magRefDate = d.format === "Magazine / Revue" && d.magazine_ref_date ? String(d.magazine_ref_date) : null;
+  if (d.format === "Magazine / Revue" && d.magazine_frequency && !magRefNum) {
+    setSyncStatus(true, "Recherche du dernier numéro...");
+    const anchor = await fetchLatestMagazineAnchorClient(d.title.trim());
+    if (anchor) {
+      magRefNum = anchor.refNumber;
+      magRefDate = isMonthlyGranularityFreq(d.magazine_frequency) ? anchor.refMonth : anchor.refDateIso;
+    }
+  }
+
+  const payload = {
+    isbn: d.isbn.trim() || null,
+    title: d.title.trim(),
+    author: d.author.trim() || "Auteur inconnu",
+    author_country: d.author_country.trim() || "France",
+    series_name: d.series_name.trim() || null,
+    series_volume: d.series_volume !== "" && Number(d.series_volume) > 0 ? Number(d.series_volume) : null,
+    publisher: d.publisher.trim() || null,
+    publication_year: d.publication_year ? Number(d.publication_year) : null,
+    page_count: Math.max(1, Number(d.page_count || 300)),
+    chapter_count: d.chapter_count && Number(d.chapter_count) > 0 ? Number(d.chapter_count) : null,
+    price: d.price !== "" && Number(d.price) > 0 ? Number(d.price) : null,
+    format: d.format || "Broché",
+    audio_duration_minutes: audioTotalMin,
+    magazine_issues: initialMagIssues,
+    magazine_frequency: d.format === "Magazine / Revue" ? (d.magazine_frequency || null) : null,
+    magazine_last_release_date: magRefDate,
+    magazine_ref_number: magRefNum,
+    genres: d.genres.split(",").map((s) => s.trim()).filter(Boolean),
+    tags: d.tags.split(",").map((s) => s.trim()).filter(Boolean),
+    fantasy_subgenres: d.fantasy_subgenres || [],
+    popularity_score: d.popularity_score !== "" && Number(d.popularity_score) > 0 ? Number(d.popularity_score) : null,
+    cover_url: d.cover_url.trim() || null,
+    summary: (d.summary || "").trim() || null,
+    status: (initialMagIssues && initialMagIssues.some((i) => i.status === "En cours")) ? "En cours" : (d.status || "Bibliothèque"),
+    pal_month,
+    pal_year
+  };
+
+  setSyncStatus(true, "Ajout...");
+  try {
+    await apiCall("add_book", payload);
+    state.searchResults = [];
+    state.autocompleteResults = [];
+    state.extSearchQuery = "";
+    state.quickFormatChoice = null;
+    state.lastScannedCode = "";
+    state.addFormManualOpen = false;
+    state.addDraft.title = "";
+    state.addDraft.isbn = "";
+    state.addDraft.cover_url = "";
+    state.addDraft.audio_duration_hours = "";
+    state.addDraft.audio_duration_mins = "";
+    state.addDraft.magazine_issues_raw = "";
+    state.addDraft.magazine_frequency = "";
+    state.addDraft.magazine_est_current_num = null;
+    state.addDraft.magazine_est_current_label = "";
+    state.addDraft.magazine_ref_number = null;
+    state.addDraft.magazine_ref_date = "";
+    await window.syncFromServer();
+    window.switchTab(payload.status === "En cours" ? "reading" : "library");
+  } catch (e) {
+    alert("Erreur : " + e.message);
+  }
+};
+
