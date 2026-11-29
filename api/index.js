@@ -483,8 +483,11 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     `Format attendu: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes courts>"]}\n` +
     `Genres autorisés (choisis-en EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
     `Sous-genres autorisés (choisis-en 1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
-    "Tropes (LIBRES, 3 à 5 max, 1 à 3 mots chacun, sans virgule, en français ou termes BookTok courants ex: Enemies to Lovers, Found Family, Slow Burn, École de magie, Dark Academia, Élu / Prophétie, Royauté, Dragons, Huis clos, Tournoi mortel, Grumpy x Sunshine, Braquage, Guerre, Anti-héros...). " +
-    "N'invente JAMAIS un trope qui n'est pas au cœur du livre (ex: pas de Vampires pour Harry Potter).";
+    "Règles pour les tropes (3 à 5 max, 1 à 3 mots chacun, sans virgule):\n" +
+    "- Écris TOUS les tropes en FRANÇAIS naturel (ex: École de magie, Sorciers, Magie, Élu / Prophétie, Royauté, Dragons, Huis clos, Tournoi mortel, Braquage, Guerre, Anti-héros, Voyage dans le temps, Secrets de famille...).\n" +
+    "- Seules exceptions anglaises autorisées : les tropes BookTok courants intraduisibles (Enemies to Lovers, Found Family, Slow Burn, Dark Academia, Grumpy x Sunshine, Friends to Lovers, Forced Proximity, Fake Dating).\n" +
+    "- Ne recopie JAMAIS de catégories ou mots anglais génériques venant des tags lecteurs (interdit : Wizards, Magic and Supernatural, Fiction, Young Adult, Fantasy, Novels, etc.) : traduis ou reformule en vrais tropes français.\n" +
+    "- N'invente JAMAIS un trope absent du cœur de l'histoire.";
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -494,7 +497,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     (summary ? `Résumé: ${summary}` : "");
 
   try {
-    const resp = await aiBinding.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+    const aiCall = aiBinding.run("@cf/meta/llama-3.1-8b-instruct-fast", {
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
@@ -503,7 +506,9 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
       temperature: 0.1,
       response_format: { type: "json_object" }
     });
-    if (!resp) return { ok: false, reason: "empty_resp" };
+    const timeout = new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 6000));
+    const resp = await Promise.race([aiCall, timeout]);
+    if (!resp || resp.__timeout) return { ok: false, reason: resp && resp.__timeout ? "timeout" : "empty_resp" };
 
     let parsed = null;
     if (resp && typeof resp.response === "object" && resp.response !== null) {
@@ -1531,7 +1536,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 4;
+  result.taxonomy_v = 5;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2245,7 +2250,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 4 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 5 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
