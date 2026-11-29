@@ -597,11 +597,13 @@ async function fetchLatestMagazineAnchorClient(title) {
     const json = await resp.json();
     const results = Array.isArray(json && json.results) ? json.results : [];
     let best = null;
+    let fallbackCover = "";
     for (const r of results) {
       const name = String(r.trackName || "").trim();
       const relIso = String(r.releaseDate || "").slice(0, 10);
-      if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(relIso)) continue;
-      if (/\b(?:hors[- ]?s[ée]rie|hs|int[ée]grale|coffret|best\s*of|anthologie|sp[ée]cial\s+compilation)\b/i.test(name)) continue;
+      const rawArt = String(r.artworkUrl100 || "");
+      const coverUrl = rawArt ? rawArt.replace(/100x100bb/i, "400x400bb") : "";
+      if (!name) continue;
       const normName = name
         .toLowerCase()
         .normalize("NFD")
@@ -609,6 +611,9 @@ async function fetchLatestMagazineAnchorClient(title) {
         .replace(/[^a-z0-9]+/g, " ")
         .trim();
       if (!normName.includes(normBase)) continue;
+      if (!fallbackCover && coverUrl) fallbackCover = coverUrl;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(relIso)) continue;
+      if (/\b(?:hors[- ]?s[ée]rie|hs|int[ée]grale|coffret|best\s*of|anthologie|sp[ée]cial\s+compilation)\b/i.test(name)) continue;
       // Extraire le numéro de fascicule (ex: "n° 117", "Tome 604", "- 604", "#117", "586")
       const explicitM = name.match(/(?:\bn[°o.]|\bnum[ée]ro|\btome|\bvol\.?|#)\s*(\d{1,4})\b/i);
       const dashM = name.match(/[-–—]\s*(\d{1,4})\b/);
@@ -618,10 +623,14 @@ async function fetchLatestMagazineAnchorClient(title) {
       const num = parseInt(rawNum, 10);
       if (isNaN(num) || num <= 0 || (num >= 1950 && num <= 2035)) continue;
       if (!best || num > best.refNumber || (num === best.refNumber && relIso > best.refDateIso)) {
-        best = { refNumber: num, refDateIso: relIso, refMonth: relIso.slice(0, 7) };
+        best = { refNumber: num, refDateIso: relIso, refMonth: relIso.slice(0, 7), coverUrl: coverUrl || fallbackCover };
       }
     }
-    return best;
+    if (best) {
+      if (!best.coverUrl && fallbackCover) best.coverUrl = fallbackCover;
+      return best;
+    }
+    return fallbackCover ? { refNumber: null, refDateIso: "", refMonth: "", coverUrl: fallbackCover } : null;
   } catch {
     return null;
   } finally {
@@ -652,19 +661,29 @@ function getHighestValidRegularIssueNumber(book, maxAllowed) {
 function autoProbeMissingMagazineAnchors(booksList) {
   const list = Array.isArray(booksList) ? booksList : [];
   for (const b of list) {
-    if (b.format !== "Magazine / Revue" || !b.magazine_frequency || b.magazine_ref_number || magAnchorProbedIds[b.id]) continue;
+    if (b.format !== "Magazine / Revue" || magAnchorProbedIds[b.id]) continue;
+    const needsAnchor = Boolean(b.magazine_frequency && !b.magazine_ref_number);
+    const needsCover = !String(b.cover_url || "").trim();
+    if (!needsAnchor && !needsCover) continue;
     magAnchorProbedIds[b.id] = true;
     fetchLatestMagazineAnchorClient(b.title).then(async (anchor) => {
       if (!anchor) return;
       const target = state.books.find((x) => x.id === b.id);
-      if (!target || target.magazine_ref_number) return;
-      const refVal = isMonthlyGranularityFreq(target.magazine_frequency || "") ? anchor.refMonth : anchor.refDateIso;
-      target.magazine_ref_number = anchor.refNumber;
-      target.magazine_last_release_date = refVal;
-      await apiCall("update_book", {
-        book_id: target.id,
-        data: { magazine_ref_number: anchor.refNumber, magazine_last_release_date: refVal }
-      }).catch(() => {});
+      if (!target) return;
+      const patch = {};
+      if (target.magazine_frequency && !target.magazine_ref_number && anchor.refNumber) {
+        const refVal = isMonthlyGranularityFreq(target.magazine_frequency || "") ? anchor.refMonth : anchor.refDateIso;
+        target.magazine_ref_number = anchor.refNumber;
+        target.magazine_last_release_date = refVal;
+        patch.magazine_ref_number = anchor.refNumber;
+        patch.magazine_last_release_date = refVal;
+      }
+      if (!String(target.cover_url || "").trim() && anchor.coverUrl) {
+        target.cover_url = anchor.coverUrl;
+        patch.cover_url = anchor.coverUrl;
+      }
+      if (Object.keys(patch).length === 0) return;
+      await apiCall("update_book", { book_id: target.id, data: patch }).catch(() => {});
       if (state.activeTab === "library") renderLibraryView();
       if (state.bookModalId === target.id && state.bookModalTab === "issues") {
         window.openBookDetailModal(target.id, "issues");
@@ -3759,6 +3778,16 @@ async function resolveAddDraftMagazineLatest() {
     d.magazine_ref_date = "";
     return;
   }
+  if (!String(d.cover_url || "").trim() && anchor.coverUrl) {
+    d.cover_url = anchor.coverUrl;
+  }
+  if (!anchor.refNumber) {
+    d.magazine_est_current_num = null;
+    d.magazine_est_current_label = "";
+    d.magazine_ref_number = null;
+    d.magazine_ref_date = "";
+    return;
+  }
   const freq = d.magazine_frequency || "monthly";
   const refVal = isMonthlyGranularityFreq(freq) ? anchor.refMonth : anchor.refDateIso;
   d.magazine_ref_number = anchor.refNumber;
@@ -3960,15 +3989,44 @@ function normalizeDupTitle(str) {
     .trim();
 }
 
-function findExistingLibraryDuplicate(title, isbn) {
+function extractCoreDupTitle(str) {
+  const s = normalizeDupTitle(str)
+    .replace(/\b(?:tome|livre|vol|volume|partie|part|episode|n)\s*\d+\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s;
+}
+
+function findExistingLibraryDuplicate(title, isbn, seriesName = "", seriesVolume = null) {
   const normT = normalizeDupTitle(title);
+  const coreT = extractCoreDupTitle(title);
+  const normS = normalizeDupTitle(seriesName);
+  const volNum = seriesVolume !== null && seriesVolume !== undefined && seriesVolume !== "" ? Number(seriesVolume) : null;
   const cleanIsbn = String(isbn || "").replace(/[^0-9xX]/g, "").toUpperCase();
   return (state.books || []).find((b) => {
     if (cleanIsbn.length >= 8) {
       const bIsbn = String(b.isbn || "").replace(/[^0-9xX]/g, "").toUpperCase();
       if (bIsbn && bIsbn === cleanIsbn) return true;
     }
-    return normT.length >= 2 && normalizeDupTitle(b.title) === normT;
+    const bNormT = normalizeDupTitle(b.title);
+    if (normT.length >= 2 && bNormT === normT) return true;
+
+    const bVol = b.series_volume !== null && b.series_volume !== undefined && b.series_volume !== "" ? Number(b.series_volume) : null;
+    const sameVolOrUnknown = volNum === null || bVol === null || volNum === bVol;
+
+    // Même saga + même numéro de tome (ex: "Harry Potter" tome 1)
+    if (normS.length >= 3 && volNum !== null && bVol === volNum) {
+      const bNormS = normalizeDupTitle(b.series_name);
+      if (bNormS && (bNormS === normS || bNormS.includes(normS) || normS.includes(bNormS))) return true;
+    }
+
+    // Correspondance par inclusion du titre principal (ex: "La Voie des rois" vs "Les Archives de Roshar, Tome 1 : La Voie des rois")
+    const bCoreT = extractCoreDupTitle(b.title);
+    const minLen = Math.min(coreT.length, bCoreT.length);
+    if (sameVolOrUnknown && minLen >= 8 && (coreT.includes(bCoreT) || bCoreT.includes(coreT))) {
+      return true;
+    }
+    return false;
   }) || null;
 }
 
@@ -4060,6 +4118,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
   }
   const fullQ = `${item.title} ${item.author || ""}`.trim();
   const enrichQ = item.isbn ? item.isbn : fullQ;
+  const preferredCover = item.cover_url && /mzstatic\.com/i.test(item.cover_url) ? item.cover_url : "";
   state.extSearchQuery = fullQ;
   setSyncStatus(true, "Enrichissement...");
   setAddEnrichBanner("Auto-complétion des informations en cours...");
@@ -4067,7 +4126,11 @@ window.pickAutocompleteSuggestion = async function (idx) {
     const data = await apiCall("enrich_book", { q: enrichQ });
     if (data && data.best) {
       populateDraftFromMeta(data.best);
-      if (!state.addDraft.cover_url && item.cover_url) state.addDraft.cover_url = item.cover_url;
+      if (preferredCover) {
+        state.addDraft.cover_url = preferredCover;
+      } else if (!state.addDraft.cover_url && item.cover_url) {
+        state.addDraft.cover_url = item.cover_url;
+      }
     }
     if (state.addDraft.format === "Magazine / Revue") {
       setAddEnrichBanner("Détection du dernier numéro actuel de la revue...");
@@ -4079,7 +4142,12 @@ window.pickAutocompleteSuggestion = async function (idx) {
     forceSyncDraftToDom();
     const resolvedTitle = (data && data.best && data.best.title) || state.addDraft.title;
     const resolvedIsbn = (data && data.best && data.best.isbn) || state.addDraft.isbn;
-    const existingDup = findExistingLibraryDuplicate(resolvedTitle, resolvedIsbn);
+    const existingDup = findExistingLibraryDuplicate(
+      resolvedTitle,
+      resolvedIsbn,
+      state.addDraft.series_name,
+      state.addDraft.series_volume
+    );
     if (existingDup) {
       showDuplicateBookPopup(existingDup, (data && data.best && data.best.detected_issue_number) || "");
     }
@@ -4096,11 +4164,15 @@ window.runExternalSearch = async function () {
   state.extSearchQuery = q;
   state.autocompleteLoading = false;
   state.autocompleteResults = [];
+  state.confirmedDupTitle = "";
   renderAutocompleteBox();
   setSyncStatus(true, "Recherche...");
   setAddEnrichBanner("Recherche et auto-complétion en cours...");
   try {
-    if (state.addDraft.format === "Magazine / Revue" && !/^(?:977|378)\d{10}$/.test(q.replace(/\D/g, "")) && !/^\d{4}-?\d{3}[\dX]$/i.test(q)) {
+    const isUrl = /^https?:\/\//i.test(q) || /\b(?:amazon|audible|kobo|fnac|goodreads)\.[a-z]{2,}\//i.test(q);
+    const isCode = /^\d[\d\s-]{8,16}[\dXx]$/.test(q) || /^\d{4}-?\d{3}[\dX]$/i.test(q);
+
+    if (state.addDraft.format === "Magazine / Revue" && !isCode && !isUrl) {
       const magRes = await apiCall("quick_autocomplete", { q, format: "Magazine / Revue" });
       const list = (magRes && magRes.suggestions) || [];
       state.searchResults = list;
@@ -4112,20 +4184,53 @@ window.runExternalSearch = async function () {
       setSyncStatus(false, "Synchronisé");
       renderAddView();
       forceSyncDraftToDom();
+      if (list[0]) {
+        const existingMag = findExistingLibraryDuplicate(state.addDraft.title, state.addDraft.isbn);
+        if (existingMag) showDuplicateBookPopup(existingMag, "");
+      }
       return;
     }
-    const data = await apiCall("enrich_book", { q });
+
+    // Pour une recherche par titre (ex: "Harry Potter 1", "Dune 2"), résoudre d'abord via Apple Books FR
+    let queryForEnrich = q;
+    let appleBest = null;
+    if (!isUrl && !isCode) {
+      const appleItems = await fetchAppleBooksFrClient(q);
+      const appleFr = appleItems.filter((x) => x.is_fr);
+      appleBest = appleFr[0] || appleItems[0] || null;
+      if (appleBest && appleBest.title) {
+        queryForEnrich = `${appleBest.title} ${appleBest.author || ""}`.trim();
+      }
+    }
+
+    const data = await apiCall("enrich_book", { q: queryForEnrich });
     state.searchResults = data.results || [];
     if (data.best) {
       populateDraftFromMeta(data.best);
+      if (appleBest && appleBest.cover_url && /mzstatic\.com/i.test(appleBest.cover_url)) {
+        state.addDraft.cover_url = appleBest.cover_url;
+      } else if (!state.addDraft.cover_url && appleBest && appleBest.cover_url) {
+        state.addDraft.cover_url = appleBest.cover_url;
+      }
       if (state.addDraft.format === "Magazine / Revue") {
         await resolveAddDraftMagazineLatest();
       }
+    } else if (appleBest) {
+      populateDraftFromMeta(appleBest);
     }
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
+    const existingDup = findExistingLibraryDuplicate(
+      state.addDraft.title,
+      state.addDraft.isbn,
+      state.addDraft.series_name,
+      state.addDraft.series_volume
+    );
+    if (existingDup) {
+      showDuplicateBookPopup(existingDup, (data && data.best && data.best.detected_issue_number) || "");
+    }
   } catch (e) {
     setAddEnrichBanner("");
     setSyncStatus(false, "Erreur");
@@ -4143,8 +4248,8 @@ window.submitNewBook = async function () {
   window.syncAddDraft();
   const d = state.addDraft;
   if (!d.title.trim()) return alert("Le titre du livre est obligatoire.");
-  const dupBook = findExistingLibraryDuplicate(d.title, d.isbn);
-  if (dupBook && state.confirmedDupTitle !== normalizeDupTitle(d.title)) {
+  const dupBook = findExistingLibraryDuplicate(d.title, d.isbn, d.series_name, d.series_volume);
+  if (dupBook && state.confirmedDupTitle !== normalizeDupTitle(dupBook.title) && state.confirmedDupTitle !== normalizeDupTitle(d.title)) {
     if (!confirm(`« ${dupBook.title} » existe déjà dans votre bibliothèque (${dupBook.status}). Voulez-vous quand même créer une nouvelle entrée ?`)) {
       return;
     }
