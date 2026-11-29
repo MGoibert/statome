@@ -505,12 +505,20 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     });
     if (!resp) return { ok: false, reason: "empty_resp" };
 
-    const rawText = typeof resp === "string"
-      ? resp
-      : (resp.response || (resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content) || JSON.stringify(resp));
-    const jsonMatch = String(rawText).match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return { ok: false, reason: "no_json" };
-    const parsed = JSON.parse(jsonMatch[0]);
+    let parsed = null;
+    if (resp && typeof resp.response === "object" && resp.response !== null) {
+      parsed = resp.response;
+    } else {
+      const rawText = typeof resp === "string"
+        ? resp
+        : (typeof resp.response === "string"
+          ? resp.response
+          : ((resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content) || JSON.stringify(resp)));
+      const jsonMatch = String(rawText).match(/\{[\s\S]*\}/);
+      if (!jsonMatch) return { ok: false, reason: `no_json:${String(rawText).slice(0, 40)}` };
+      parsed = JSON.parse(jsonMatch[0]);
+    }
+    if (!parsed || typeof parsed !== "object") return { ok: false, reason: "bad_parsed" };
 
     // 1. Valider le genre principal
     const rawGenre = String(parsed.genre || "").trim();
@@ -1523,7 +1531,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 3;
+  result.taxonomy_v = 4;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2237,7 +2245,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 3 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 4 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
