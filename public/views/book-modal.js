@@ -1058,9 +1058,17 @@ async function ensureBookSummary(bookId, force = false) {
   if (summaryInFlightMap.has(id)) return summaryInFlightMap.get(id);
 
   summaryAttemptedIds.add(id);
-  const p = apiCall("fetch_book_summary", { book_id: id, force: Boolean(force) })
-    .then((res) => {
-      const sum = (res && res.summary) ? String(res.summary).trim() : "";
+  const p = (async () => {
+    try {
+      // 1. Priorité Apple Books FR en direct du navigateur (4e de couverture éditeur propre, 0 blocage IP Worker)
+      let sum = await fetchAppleFrenchSummaryClient(book.title, book.author);
+      if (sum) {
+        apiCall("update_book", { book_id: id, data: { summary: sum } }).catch(() => {});
+      } else {
+        // 2. Fallback serveur BnF / Google Books si absent d'Apple Books FR
+        const res = await apiCall("fetch_book_summary", { book_id: id, force: Boolean(force) });
+        sum = (res && res.summary) ? String(res.summary).trim() : "";
+      }
       const target = state.books.find((b) => b.id === id);
       if (target) {
         target.summary = sum;
@@ -1079,8 +1087,7 @@ async function ensureBookSummary(bookId, force = false) {
         }
       }
       return sum;
-    })
-    .catch(() => {
+    } catch {
       const modalSlot = document.getElementById(`modal-summary-slot-${id}`);
       if (modalSlot) modalSlot.innerHTML = "";
       const palSlot = document.getElementById(`pal-summary-slot-${id}`);
@@ -1089,10 +1096,10 @@ async function ensureBookSummary(bookId, force = false) {
         palSlot.style.marginTop = "0";
       }
       return "";
-    })
-    .finally(() => {
+    } finally {
       summaryInFlightMap.delete(id);
-    });
+    }
+  })();
 
   summaryInFlightMap.set(id, p);
   return p;

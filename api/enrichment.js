@@ -10,7 +10,7 @@ import {
   classifyBookWithWorkersAI
 } from "./ai-classifier.js";
 
-export const TAXONOMY_VERSION = 18;
+export const TAXONOMY_VERSION = 19;
 
 const DEFAULT_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -943,7 +943,7 @@ export async function fetchQuickAutocomplete(queryStr, formatHint = "") {
   }
 }
 
-export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding = null) {
+export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding = null, appleHint = null) {
   const parsedLink = parseBookLinkUrl(isbnOrQuery);
   const cleanInput = parsedLink.query;
   const digitsOnly = cleanInput.replace(/[^0-9Xx]/g, "").toUpperCase();
@@ -1012,6 +1012,14 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
 
   let grData = grInitial;
   let appleData = appleInitial || {};
+  if (appleHint && typeof appleHint === "object") {
+    appleData = {
+      ...appleData,
+      genres: (Array.isArray(appleHint.genres) && appleHint.genres.length > 0) ? appleHint.genres : (appleData.genres || []),
+      summary: appleHint.summary ? formatCleanSummary(appleHint.summary) : (appleData.summary || ""),
+      cover_url: appleHint.cover_url || appleData.cover_url || ""
+    };
+  }
   const knownTitle = result.title || (gbRes.data && gbRes.data.title) || olData.title || appleData.title || "";
   const knownAuthor = result.author || (gbRes.data && gbRes.data.author) || appleData.author || "";
   const origTitle = bnfData.original_title || "";

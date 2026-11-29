@@ -31,7 +31,12 @@ const {
   loadScriptOnce,
   isAudioFormat,
   isEbookFormat,
-  isMagazineFormat
+  isMagazineFormat,
+  cleanFrenchSummary,
+  isFrenchSummaryText,
+  searchAppleAuthorsClient,
+  fetchAppleFrenchSummaryClient,
+  computeAppleReleasesRadarClient
 } = window.STATOME_UTILS;
 
 let state = {

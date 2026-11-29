@@ -90,7 +90,8 @@ export async function handleApiRequest({ query = {}, headers = {}, body = {}, en
       const googleBooksApiKey = (env && env.GOOGLE_BOOKS_API_KEY) || "";
       const skipAi = Boolean(body.skip_ai || query.skip_ai === "1" || query.skip_ai === "true");
       const aiBinding = skipAi ? null : ((env && env.AI) || null);
-      const { best, results } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding);
+      const appleHint = (body && body.apple_hint && typeof body.apple_hint === "object") ? body.apple_hint : null;
+      const { best, results } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding, appleHint);
       if (cacheKey && best && best.title && !skipAi) {
         const writePromise = neonQuery(
           connStr,

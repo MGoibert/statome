@@ -559,7 +559,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=58");
+    await loadScriptOnce("/zbar-wasm.js?v=59");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
@@ -1280,6 +1280,10 @@ async function fetchAppleBooksFrClient(q) {
           (rating ? 2 : 0) +
           (cover ? 1 : 0) +
           Math.max(0, (10 - idx) * 0.45);
+        const cleanDesc = cleanFrenchSummary(it.description || "");
+        const appleGenres = Array.isArray(it.genres)
+          ? it.genres.map((g) => String(g || "").trim()).filter((g) => g && !/^(?:livres?|books?)$/i.test(g))
+          : [];
         return {
           title: cleanedRaw,
           author,
@@ -1289,6 +1293,8 @@ async function fetchAppleBooksFrClient(q) {
           page_count: null,
           series_name: "",
           series_volume: null,
+          summary: cleanDesc && isFrenchSummaryText(cleanDesc) ? cleanDesc : "",
+          apple_genres: appleGenres,
           is_fr: isFrEdition,
           _score: score
         };
@@ -1519,7 +1525,10 @@ window.pickAutocompleteSuggestion = async function (idx) {
   setSyncStatus(true, "Enrichissement...");
   setAddEnrichBanner("Auto-complétion des informations en cours...");
   try {
-    const data = await apiCall("enrich_book", { q: enrichQ });
+    const appleHint = (item.summary || (item.apple_genres && item.apple_genres.length))
+      ? { summary: item.summary || "", genres: item.apple_genres || [], cover_url: preferredCover }
+      : null;
+    const data = await apiCall("enrich_book", { q: enrichQ, apple_hint: appleHint });
     if (data && data.best) {
       populateDraftFromMeta(data.best);
       if (preferredCover) {
@@ -1599,7 +1608,10 @@ window.runExternalSearch = async function () {
       }
     }
 
-    const data = await apiCall("enrich_book", { q: queryForEnrich });
+    const appleHint = appleBest && (appleBest.summary || (appleBest.apple_genres && appleBest.apple_genres.length))
+      ? { summary: appleBest.summary || "", genres: appleBest.apple_genres || [], cover_url: appleBest.cover_url || "" }
+      : null;
+    const data = await apiCall("enrich_book", { q: queryForEnrich, apple_hint: appleHint });
     state.searchResults = data.results || [];
     if (data.best) {
       populateDraftFromMeta(data.best);

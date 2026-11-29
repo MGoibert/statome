@@ -707,9 +707,9 @@ window.onRadarAuthorSearchInput = function (val) {
   renderRadarAuthorSuggestionsBox();
   radarAuthorSearchTimer = setTimeout(async () => {
     try {
-      const res = await apiCall("search_radar_authors", { q });
+      const authors = await searchAppleAuthorsClient(q, state.books);
       if (seq !== radarAuthorSearchSeq) return;
-      state.radarAuthorSuggestions = (res && Array.isArray(res.authors)) ? res.authors : [];
+      state.radarAuthorSuggestions = Array.isArray(authors) ? authors : [];
     } catch {
       if (seq !== radarAuthorSearchSeq) return;
       state.radarAuthorSuggestions = [];
@@ -719,7 +719,7 @@ window.onRadarAuthorSearchInput = function (val) {
         renderRadarAuthorSuggestionsBox();
       }
     }
-  }, 280);
+  }, 220);
 };
 
 window.selectRadarAuthorToFollow = async function (idx) {
@@ -745,7 +745,9 @@ window.loadReleasesRadar = async function (force = false) {
   state.radarError = "";
   if (state.libViewMode === "releases") renderLibraryResultsOnly();
   try {
-    const res = await apiCall("fetch_releases_radar", { force: Boolean(force) });
+    // Exécuté directement depuis le navigateur sur Apple Books FR (`access-control-allow-origin: *`)
+    // pour éviter tout blocage Akamai sur les IP datacenter Cloudflare Workers !
+    const res = await computeAppleReleasesRadarClient(state.books, state.radarPrefs);
     state.radarData = {
       upcoming: res.upcoming || [],
       recent: res.recent || [],
