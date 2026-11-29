@@ -168,19 +168,19 @@ export function inferFantasySubgenres(text = "", publisher = "", title = "", aut
 
 function mapSingleShelfToGenre(s, allNormShelves = []) {
   const matchAny = (list) => list.some((kw) => s === kw || hasKeyword(s, kw));
-  if (matchAny(["manga", "mangas", "comics", "graphic novels", "graphic novel", "bande dessinée", "bandes dessinées", "shonen", "seinen", "shojo", "josei", "webtoon", "manhwa", "comic book"])) {
+  if (matchAny(["manga", "mangas", "bd et mangas", "comics", "graphic novels", "graphic novel", "bande dessinée", "bandes dessinées", "shonen", "seinen", "shojo", "josei", "webtoon", "manhwa", "comic book"])) {
     return "Manga / BD & Graphique";
   }
   if (matchAny(["fantasy", "romantasy", "high fantasy", "epic fantasy", "urban fantasy", "dark fantasy", "grimdark", "cozy fantasy", "fae", "magic", "dragons", "witches", "mythology", "fairy tales"])) {
     return "Fantasy";
   }
-  if (matchAny(["science fiction", "sci-fi", "sci fi", "dystopia", "dystopian", "space opera", "cyberpunk", "post apocalyptic", "post-apocalyptic", "time travel", "steampunk", "hard science fiction", "aliens"])) {
+  if (matchAny(["science fiction", "science-fiction", "sci-fi", "sci fi", "dystopia", "dystopian", "space opera", "cyberpunk", "post apocalyptic", "post-apocalyptic", "time travel", "steampunk", "hard science fiction", "aliens"])) {
     return "Science-Fiction";
   }
-  if (matchAny(["thriller", "mystery", "crime", "mystery thriller", "psychological thriller", "detective", "suspense", "noir", "cozy mystery", "espionage", "policier", "polar", "whodunit"])) {
+  if (matchAny(["thriller", "mystery", "crime", "mystery thriller", "psychological thriller", "policier et suspense", "detective", "suspense", "noir", "cozy mystery", "espionage", "policier", "polar", "whodunit"])) {
     return "Thriller / Polar";
   }
-  if (matchAny(["contemporary romance", "historical romance", "dark romance", "paranormal romance", "new adult", "chick lit", "romantic comedy", "rom-com", "sports romance"])) {
+  if (matchAny(["contemporary romance", "romance contemporaine", "historical romance", "romance historique", "dark romance", "paranormal romance", "romance paranormale", "romans amoureux", "new adult", "chick lit", "romantic comedy", "comédie romantique", "rom-com", "sports romance"])) {
     return "Romance";
   }
   if (s === "romance") {
@@ -199,7 +199,7 @@ function mapSingleShelfToGenre(s, allNormShelves = []) {
   if (matchAny(["horror", "horreur", "épouvante", "gothic", "ghosts", "vampires", "supernatural", "occult", "paranormal", "zombies", "werewolves", "lovecraftian"])) {
     return "Horreur & Fantastique";
   }
-  if (matchAny(["nonfiction", "non-fiction", "biography", "memoir", "autobiography", "self help", "self-help", "personal development", "psychology", "philosophy", "business", "economics", "sociology", "politics", "essays", "popular science", "true crime", "essai", "biographie"])) {
+  if (matchAny(["nonfiction", "non-fiction", "biography", "memoir", "autobiography", "self help", "self-help", "personal development", "développement personnel", "psychology", "philosophy", "business", "economics", "sociology", "politics", "essays", "popular science", "true crime", "essai", "essais", "biographie", "biographies", "mémoires"])) {
     return "Non-Fiction & Essais";
   }
   if (matchAny(["contemporary", "contemporary fiction", "literary fiction", "classics", "classic", "poetry", "plays", "short stories", "womens fiction"])) {
@@ -242,30 +242,37 @@ export async function classifyBookWithWorkersAI(aiBinding, info) {
   if (!title) return { ok: false, reason: "no_title" };
   const author = String((info && info.author) || "").trim();
   const series = String((info && info.series_name) || "").trim();
+  const publisher = String((info && info.publisher) || "").trim();
+  const collection = String((info && info.collection) || "").trim();
   const shelves = Array.isArray(info && info.structuredLabels)
-    ? info.structuredLabels.slice(0, 8).join(", ")
+    ? info.structuredLabels.slice(0, 12).join(", ")
     : "";
-  const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 420);
+  const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 1400);
   const subgenreList = Object.keys(BOOK_SUBGENRE_TO_GENRE).join(" | ");
   const categorizedTropes = Object.entries(VALID_BOOK_TROPES_BY_CATEGORY)
     .map(([cat, items]) => `- ${cat}: ${items.join(" | ")}`)
     .join("\n");
 
   const systemPrompt =
-    "Libraire expert. Utilise le titre, l'auteur, le résumé et ta connaissance littéraire du livre. Réponds en JSON STRICT uniquement.\n" +
+    "Libraire expert. Utilise le titre, l'auteur, l'éditeur/collection, les tags officiels, le résumé complet et ta connaissance littéraire. Réponds en JSON STRICT uniquement.\n" +
     `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<2 à 5 tropes exacts>"]}\n` +
     `Genres (1 exact): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
     `Sous-genres (1-2 cohérents): ${subgenreList}\n` +
     `Tropes autorisés (2 à 5 pour une fiction ; vide uniquement pour un essai/non-fiction sans trope) :\n${categorizedTropes}\n` +
-    "Règles: 1) Cœur du livre d'abord (ex: Empire galactique + Politique & Complots pour Dune ; Dystopie / Rébellion + Survie pour une dystopie ; Whodunit + Huis clos pour un polar à énigme). " +
+    "Règles: 1) Cœur du livre d'abord en lisant TOUT le résumé jusqu'à la fin ET les signaux éditeur/tags (ex: Mnémos/Bragelonne/De Saxus/L'Atalante/Le Bélial = Imaginaire Fantasy/SF ; Steampunk/alchimie/magie en fin de résumé = Fantasy/Steampunk). " +
     "2) En Romantasy/Romance, inclure 1-2 tropes Romance & Relations + univers. " +
     "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux, et jamais Manga / BD & Graphique pour un roman (même illustré ou collector).";
+
+  const pubLine = publisher
+    ? `Éditeur: ${publisher}${collection && collection.toLowerCase() !== publisher.toLowerCase() ? ` (Collection: ${collection})` : ""}\n`
+    : (collection ? `Collection: ${collection}\n` : "");
 
   const userPrompt =
     `Titre: ${title}\n` +
     (author ? `Auteur: ${author}\n` : "") +
     (series ? `Saga: ${series}\n` : "") +
-    (shelves ? `Tags: ${shelves}\n` : "") +
+    pubLine +
+    (shelves ? `Tags officiels: ${shelves}\n` : "") +
     (summary ? `Résumé: ${summary}` : "");
 
   try {
