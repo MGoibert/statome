@@ -721,3 +721,18 @@ dialog::backdrop {
   color: #fbbf24;
   font-weight: 800;
 }
+
+.mini-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(165, 180, 252, 0.35);
+  border-top-color: var(--primary-light);
+  border-radius: 50%;
+  animation: statomeSpin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes statomeSpin {
+  to { transform: rotate(360deg); }
+}

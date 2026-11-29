@@ -219,6 +219,10 @@ let state = {
     magazine_issues_raw: "",
     magazine_issues_status: "À lire",
     magazine_frequency: "",
+    magazine_est_current_num: null,
+    magazine_est_current_label: "",
+    magazine_ref_number: null,
+    magazine_ref_date: "",
     genres: "Fantasy",
     tags: "",
     fantasy_subgenres: [],
@@ -231,6 +235,8 @@ let state = {
   quickFormatChoice: null,
   extSearchQuery: "",
   autocompleteResults: [],
+  autocompleteLoading: false,
+  enrichLoadingText: "",
   valInputMode: "default", // "default" | "pct"
   searchResults: [],
   // Stats state
@@ -2742,6 +2748,10 @@ function renderAddView() {
           <button class="btn btn-primary" onclick="window.runExternalSearch()">Chercher</button>
         </div>
         <div id="ext-autocomplete-box" style="margin-top:8px;"></div>
+        <div id="add-enrich-banner" style="display:${state.enrichLoadingText ? "flex" : "none"};align-items:center;gap:8px;margin-top:8px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.14);border:1px solid rgba(99,102,241,0.4);font-size:0.8rem;color:var(--primary-light);font-weight:600;">
+          <span class="mini-spinner"></span>
+          <span id="add-enrich-banner-text">${escapeHtml(state.enrichLoadingText || "")}</span>
+        </div>
         ${resultsHtml ? `<div style="display:grid;gap:8px;margin-top:12px;">${resultsHtml}</div>` : ""}
       </div>
     `}
@@ -2849,6 +2859,16 @@ function renderAddView() {
             ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(d.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
           </select>
         </div>
+        ${d.magazine_est_current_num ? `
+          <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(245,158,11,0.35);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:0.75rem;color:var(--text);">
+              💡 Dernier n° actuel estimé : <b style="color:#FBBF24;">n° ${d.magazine_est_current_num}</b>${d.magazine_est_current_label ? ` <span style="color:var(--muted);">(${escapeHtml(d.magazine_est_current_label)})</span>` : ""}
+            </div>
+            <button type="button" class="btn" style="padding:4px 9px;font-size:0.73rem;flex-shrink:0;" onclick="window.useEstimatedLatestMagIssue(${d.magazine_est_current_num})">
+              Utiliser n° ${d.magazine_est_current_num}
+            </button>
+          </div>
+        ` : ""}
       </div>
 
       <div class="grid-3">
@@ -3708,9 +3728,64 @@ window.onAddFormatChange = function () {
   });
 };
 
+function setAddEnrichBanner(text) {
+  state.enrichLoadingText = text || "";
+  const banner = document.getElementById("add-enrich-banner");
+  const txtEl = document.getElementById("add-enrich-banner-text");
+  if (banner) banner.style.display = state.enrichLoadingText ? "flex" : "none";
+  if (txtEl) txtEl.textContent = state.enrichLoadingText;
+}
+
+window.useEstimatedLatestMagIssue = function (num) {
+  state.addDraft.magazine_issues_raw = String(num);
+  const inp = document.getElementById("add-mag-issues-raw");
+  if (inp) inp.value = String(num);
+};
+
+async function resolveAddDraftMagazineLatest() {
+  const d = state.addDraft;
+  if (d.format !== "Magazine / Revue" || !String(d.title || "").trim()) {
+    d.magazine_est_current_num = null;
+    d.magazine_est_current_label = "";
+    d.magazine_ref_number = null;
+    d.magazine_ref_date = "";
+    return;
+  }
+  const anchor = await fetchLatestMagazineAnchorClient(d.title.trim());
+  if (!anchor) {
+    d.magazine_est_current_num = null;
+    d.magazine_est_current_label = "";
+    d.magazine_ref_number = null;
+    d.magazine_ref_date = "";
+    return;
+  }
+  const freq = d.magazine_frequency || "monthly";
+  const refVal = isMonthlyGranularityFreq(freq) ? anchor.refMonth : anchor.refDateIso;
+  d.magazine_ref_number = anchor.refNumber;
+  d.magazine_ref_date = refVal;
+  const est = computeMagazineReleaseStatus({
+    format: "Magazine / Revue",
+    magazine_frequency: freq,
+    magazine_ref_number: anchor.refNumber,
+    magazine_last_release_date: refVal,
+    magazine_issues: []
+  });
+  d.magazine_est_current_num = est.currentEstNum || anchor.refNumber;
+  d.magazine_est_current_label = est.currentEstLabel || formatFrenchMonthYear(anchor.refMonth);
+}
+
 function renderAutocompleteBox() {
   const box = document.getElementById("ext-autocomplete-box");
   if (!box) return;
+  if (state.autocompleteLoading) {
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.35);font-size:0.8rem;color:var(--primary-light);">
+        <span class="mini-spinner"></span>
+        <span>Recherche de suggestions en cours...</span>
+      </div>
+    `;
+    return;
+  }
   const items = state.autocompleteResults || [];
   if (items.length === 0) {
     box.innerHTML = "";
@@ -3807,17 +3882,21 @@ window.onExtSearchInput = function (val) {
   const looksLikeUrl = /^https?:\/\//i.test(q) || /\b(?:amazon|audible|kobo|fnac|goodreads)\.[a-z]{2,}\//i.test(q);
   const looksLikeIsbn = /^\d[\d\s-]{8,16}[\dXx]$/.test(q);
   if (q.length < 3 || looksLikeUrl || looksLikeIsbn) {
+    state.autocompleteLoading = false;
     state.autocompleteResults = [];
     renderAutocompleteBox();
     return;
   }
   const seq = ++extAutocompleteSeq;
+  state.autocompleteLoading = true;
+  renderAutocompleteBox();
   extAutocompleteTimer = setTimeout(async () => {
     try {
       // Mode Magazine / Revue : on interroge uniquement la BnF périodiques pour afficher LA fiche-revue unique (pas 150 numéros)
       if (state.addDraft.format === "Magazine / Revue") {
         const apiRes = await apiCall("quick_autocomplete", { q, format: "Magazine / Revue" }).catch(() => ({ suggestions: [] }));
         if (seq !== extAutocompleteSeq) return;
+        state.autocompleteLoading = false;
         state.autocompleteResults = (apiRes && apiRes.suggestions) || [];
         renderAutocompleteBox();
         return;
@@ -3852,9 +3931,15 @@ window.onExtSearchInput = function (val) {
       for (const s of serverItems) pushUnique(s);
       for (const a of appleItems) pushUnique(a);
 
+      state.autocompleteLoading = false;
       state.autocompleteResults = merged.slice(0, 6);
       renderAutocompleteBox();
-    } catch {}
+    } catch {
+      if (seq === extAutocompleteSeq) {
+        state.autocompleteLoading = false;
+        renderAutocompleteBox();
+      }
+    }
   }, 300);
 };
 
@@ -3949,8 +4034,13 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "") {
 window.pickAutocompleteSuggestion = async function (idx) {
   const item = (state.autocompleteResults || [])[idx];
   if (!item) return;
+  state.autocompleteLoading = false;
   state.autocompleteResults = [];
   state.confirmedDupTitle = "";
+  state.addDraft.magazine_est_current_num = null;
+  state.addDraft.magazine_est_current_label = "";
+  state.addDraft.magazine_ref_number = null;
+  state.addDraft.magazine_ref_date = "";
   renderAutocompleteBox();
   populateDraftFromMeta(item);
   renderAddView();
@@ -3958,6 +4048,11 @@ window.pickAutocompleteSuggestion = async function (idx) {
   // Si c'est une fiche-revue BnF déjà propre, ne pas l'écraser avec Goodreads !
   if (item.format === "Magazine / Revue") {
     state.extSearchQuery = item.title || "";
+    setAddEnrichBanner("Recherche du dernier numéro paru...");
+    await resolveAddDraftMagazineLatest();
+    setAddEnrichBanner("");
+    renderAddView();
+    forceSyncDraftToDom();
     const existingMag = findExistingLibraryDuplicate(item.title, item.isbn);
     if (existingMag) showDuplicateBookPopup(existingMag, "");
     return;
@@ -3966,12 +4061,18 @@ window.pickAutocompleteSuggestion = async function (idx) {
   const enrichQ = item.isbn ? item.isbn : fullQ;
   state.extSearchQuery = fullQ;
   setSyncStatus(true, "Enrichissement...");
+  setAddEnrichBanner("Auto-complétion des informations en cours...");
   try {
     const data = await apiCall("enrich_book", { q: enrichQ });
     if (data && data.best) {
       populateDraftFromMeta(data.best);
       if (!state.addDraft.cover_url && item.cover_url) state.addDraft.cover_url = item.cover_url;
     }
+    if (state.addDraft.format === "Magazine / Revue") {
+      setAddEnrichBanner("Détection du dernier numéro actuel de la revue...");
+      await resolveAddDraftMagazineLatest();
+    }
+    setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
@@ -3982,6 +4083,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
       showDuplicateBookPopup(existingDup, (data && data.best && data.best.detected_issue_number) || "");
     }
   } catch {
+    setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
   }
 };
@@ -3991,15 +4093,21 @@ window.runExternalSearch = async function () {
   const q = qEl ? qEl.value.trim() : "";
   if (!q) return;
   state.extSearchQuery = q;
+  state.autocompleteLoading = false;
   state.autocompleteResults = [];
   renderAutocompleteBox();
   setSyncStatus(true, "Recherche...");
+  setAddEnrichBanner("Recherche et auto-complétion en cours...");
   try {
     if (state.addDraft.format === "Magazine / Revue" && !/^(?:977|378)\d{10}$/.test(q.replace(/\D/g, "")) && !/^\d{4}-?\d{3}[\dX]$/i.test(q)) {
       const magRes = await apiCall("quick_autocomplete", { q, format: "Magazine / Revue" });
       const list = (magRes && magRes.suggestions) || [];
       state.searchResults = list;
-      if (list[0]) populateDraftFromMeta(list[0]);
+      if (list[0]) {
+        populateDraftFromMeta(list[0]);
+        await resolveAddDraftMagazineLatest();
+      }
+      setAddEnrichBanner("");
       setSyncStatus(false, "Synchronisé");
       renderAddView();
       forceSyncDraftToDom();
@@ -4007,11 +4115,18 @@ window.runExternalSearch = async function () {
     }
     const data = await apiCall("enrich_book", { q });
     state.searchResults = data.results || [];
-    if (data.best) populateDraftFromMeta(data.best);
+    if (data.best) {
+      populateDraftFromMeta(data.best);
+      if (state.addDraft.format === "Magazine / Revue") {
+        await resolveAddDraftMagazineLatest();
+      }
+    }
+    setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
   } catch (e) {
+    setAddEnrichBanner("");
     setSyncStatus(false, "Erreur");
   }
 };
@@ -4089,9 +4204,9 @@ window.submitNewBook = async function () {
     if (parsedList.length > 0) initialMagIssues = parsedList;
   }
 
-  let magRefNum = null;
-  let magRefDate = null;
-  if (d.format === "Magazine / Revue" && d.magazine_frequency) {
+  let magRefNum = d.format === "Magazine / Revue" && d.magazine_ref_number ? Number(d.magazine_ref_number) : null;
+  let magRefDate = d.format === "Magazine / Revue" && d.magazine_ref_date ? String(d.magazine_ref_date) : null;
+  if (d.format === "Magazine / Revue" && d.magazine_frequency && !magRefNum) {
     setSyncStatus(true, "Recherche du dernier numéro...");
     const anchor = await fetchLatestMagazineAnchorClient(d.title.trim());
     if (anchor) {
@@ -4143,6 +4258,10 @@ window.submitNewBook = async function () {
     state.addDraft.audio_duration_mins = "";
     state.addDraft.magazine_issues_raw = "";
     state.addDraft.magazine_frequency = "";
+    state.addDraft.magazine_est_current_num = null;
+    state.addDraft.magazine_est_current_label = "";
+    state.addDraft.magazine_ref_number = null;
+    state.addDraft.magazine_ref_date = "";
     await window.syncFromServer();
     window.switchTab(payload.status === "En cours" ? "reading" : "library");
   } catch (e) {
