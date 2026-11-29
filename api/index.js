@@ -464,6 +464,30 @@ const VALID_BOOK_MAIN_GENRES = [
   "Non-Fiction & Essais"
 ];
 
+const VALID_BOOK_TROPES = [
+  // Fantasy & Imaginaire
+  "Magie", "Sorciers & Sorcières", "École de magie", "Dragons", "Faë", "Vampires",
+  "Loups-garous / Métamorphes", "Dieux & Mythologie", "Contes & Folklore", "Élu / Prophétie",
+  "Quête & Aventure", "Royauté & Cour", "Politique & Complots", "Guerre & Batailles",
+  "Tournoi / Épreuves", "Portail / Autre monde", "Pirates / Maritime", "Objets magiques", "Nécromancie",
+  // Romance & Dynamiques relationnelles
+  "Enemies to Lovers", "Friends to Lovers", "Slow Burn", "Found Family", "Grumpy x Sunshine",
+  "Forced Proximity", "Fake Dating", "Amour interdit", "Triangle amoureux", "Seconde chance",
+  "Mariage arrangé", "Âmes sœurs", "Rivalité", "Amitié forte",
+  // Polar / Thriller / Suspense
+  "Enquête & Mystères", "Huis clos", "Secrets de famille", "Tueur en série", "Disparition",
+  "Vengeance", "Braquage / Heist", "Espionnage", "Manipulation psychologique",
+  "Narrateur non fiable", "Cold Case", "Survie",
+  // Science-Fiction
+  "Exploration spatiale", "Empire galactique", "Premier contact / Aliens", "Intelligence Artificielle",
+  "Voyage dans le temps", "Multivers", "Dystopie / Rébellion", "Post-Apocalyptique",
+  "Écologie / Nature", "Cyberpunk / Transhumanisme",
+  // Horreur, Personnages & Ambiances
+  "Dark Academia", "Maison hantée / Fantômes", "Occulte / Malédiction", "Monstres & Créatures",
+  "Anti-héros", "Rédemption", "Récit initiatique", "Double temporalité", "Humour / Satire",
+  "Cozy / Réconfortant", "Drame familial", "Mémoire & Histoire", "Société & Engagement"
+];
+
 async function classifyBookWithWorkersAI(aiBinding, info) {
   if (!aiBinding || typeof aiBinding.run !== "function") {
     return { ok: false, reason: "no_binding" };
@@ -479,14 +503,11 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
   const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
 
   const systemPrompt =
-    "Tu es un libraire francophone expert en Bookstagram/Goodreads. Analyse UNIQUEMENT le livre fourni et réponds en JSON STRICT (sans texte autour).\n" +
-    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes>"]}\n` +
-    `Genres autorisés (EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
-    `Sous-genres autorisés (1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
-    "Règles strictes pour les tropes (3 à 5 max, 1 à 3 mots chacun, sans virgule):\n" +
-    "- Un trope = un motif narratif concret recherché par les lecteurs (cadre, dynamique relationnelle, ressort d'intrigue ou thème fort : ex. de style uniquement -> Planète désertique / Politique / Huis clos / Vengeance / Found Family / Enemies to Lovers).\n" +
-    "- Écris en FRANÇAIS naturel (exceptions anglaises autorisées UNIQUEMENT pour les vrais termes BookTok intraduisibles si pertinents : Enemies to Lovers, Found Family, Slow Burn, Dark Academia, Grumpy x Sunshine).\n" +
-    "- INTERDIT : le titre du livre, le nom de la saga, les noms propres, les jugements critiques (ex: Œuvre prophétique, Chef-d'œuvre), les phrases abstraites du résumé, ou les catégories anglaises génériques (Wizards, Fiction, Young Adult, Science Fiction, Fantasy).";
+    "Tu es un libraire francophone expert. Analyse UNIQUEMENT le livre fourni et réponds en JSON STRICT (sans texte autour).\n" +
+    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes exacts>"]}\n` +
+    `Genres autorisés (choisis-en EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
+    `Sous-genres autorisés (choisis-en 1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
+    `Tropes autorisés (choisis-en 3 à 5 EXACTEMENT dans cette liste qui correspondent vraiment au cœur de CE livre, n'invente rien hors liste): ${VALID_BOOK_TROPES.join(" | ")}`;
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -502,7 +523,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
         { role: "user", content: userPrompt }
       ],
       max_tokens: 280,
-      temperature: 0.25,
+      temperature: 0.1,
       response_format: { type: "json_object" }
     });
     const timeout = new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 6000));
@@ -544,22 +565,15 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
       if (validatedSubs.length >= 3) break;
     }
 
-    // 3. Nettoyer les tropes libres guidés (3 à 5 max, courts, sans virgule, ni titre/saga/jugements critiques)
+    // 3. Valider les tropes strictement contre VALID_BOOK_TROPES (insensible à la casse/accents)
+    const normKeyT = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    const tropesByNorm = new Map(VALID_BOOK_TROPES.map((t) => [normKeyT(t), t]));
     const rawTropes = Array.isArray(parsed.tropes) ? parsed.tropes : [];
-    const seenT = new Set();
     const cleanedTropes = [];
-    const titleLow = title.toLowerCase();
-    const seriesLow = series.toLowerCase();
     for (const t of rawTropes) {
-      const clean = String(t || "").replace(/,/g, " ").replace(/\s+/g, " ").trim();
-      if (clean.length < 2 || clean.length > 32) continue;
-      if (clean.split(/\s+/).length > 4) continue;
-      const key = clean.toLowerCase();
-      if (key === titleLow || (seriesLow && key === seriesLow)) continue;
-      if (/^(?:œuvre|oeuvre|roman|livre|chef[- ]d['’]œuvre|histoire de)\b/i.test(clean)) continue;
-      if (seenT.has(key)) continue;
-      seenT.add(key);
-      cleanedTropes.push(clean);
+      const exact = tropesByNorm.get(normKeyT(t));
+      if (!exact || cleanedTropes.includes(exact)) continue;
+      cleanedTropes.push(exact);
       if (cleanedTropes.length >= 5) break;
     }
 
@@ -1540,7 +1554,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 7;
+  result.taxonomy_v = 8;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2254,7 +2268,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 7 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 8 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
