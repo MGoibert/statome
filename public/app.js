@@ -630,6 +630,43 @@ function addDaysToIso(isoDate, days) {
   return localDateKey(dt);
 }
 
+function getHighestValidRegularIssueNumber(book, maxAllowed) {
+  const issues = Array.isArray(book && book.magazine_issues) ? book.magazine_issues : [];
+  let maxN = null;
+  for (const iss of issues) {
+    if (iss.is_hs) continue;
+    const match = String(iss.number || "").match(/^\s*(\d+)/);
+    if (!match) continue;
+    const n = parseInt(match[1], 10);
+    if (!isNaN(n) && n <= maxAllowed && (maxN === null || n > maxN)) maxN = n;
+  }
+  return maxN;
+}
+
+function autoProbeMissingMagazineAnchors(booksList) {
+  const list = Array.isArray(booksList) ? booksList : [];
+  for (const b of list) {
+    if (b.format !== "Magazine / Revue" || !b.magazine_frequency || b.magazine_ref_number || magAnchorProbedIds[b.id]) continue;
+    magAnchorProbedIds[b.id] = true;
+    fetchLatestMagazineAnchorClient(b.title).then(async (anchor) => {
+      if (!anchor) return;
+      const target = state.books.find((x) => x.id === b.id);
+      if (!target || target.magazine_ref_number) return;
+      const refVal = isMonthlyGranularityFreq(target.magazine_frequency || "") ? anchor.refMonth : anchor.refDateIso;
+      target.magazine_ref_number = anchor.refNumber;
+      target.magazine_last_release_date = refVal;
+      await apiCall("update_book", {
+        book_id: target.id,
+        data: { magazine_ref_number: anchor.refNumber, magazine_last_release_date: refVal }
+      }).catch(() => {});
+      if (state.activeTab === "library") renderLibraryView();
+      if (state.bookModalId === target.id && state.bookModalTab === "issues") {
+        window.openBookDetailModal(target.id, "issues");
+      }
+    });
+  }
+}
+
 function computeMagazineReleaseStatus(book) {
   if (!book || book.format !== "Magazine / Revue" || !book.magazine_frequency) {
     return { active: false };
@@ -638,6 +675,30 @@ function computeMagazineReleaseStatus(book) {
   const userMaxNum = getHighestRegularIssueNumber(book);
   const refNum = book.magazine_ref_number ? Number(book.magazine_ref_number) : null;
   const rawRef = String(book.magazine_last_release_date || "").trim();
+
+  const evaluateWithAnchor = (mode, currentEstNum, currentEstDate, nextEstDate, refDateStr, fmtFn) => {
+    const maxPlausible = currentEstNum + 2;
+    const suspectNumber = (userMaxNum !== null && userMaxNum > maxPlausible) ? userMaxNum : null;
+    const validMaxNum = suspectNumber !== null ? getHighestValidRegularIssueNumber(book, maxPlausible) : userMaxNum;
+    const isUpToDate = validMaxNum !== null && validMaxNum >= currentEstNum;
+    const status = suspectNumber !== null && !isUpToDate ? "suspect" : (isUpToDate ? "up_to_date" : "due");
+    return {
+      active: true,
+      mode,
+      hasAnchor: true,
+      status,
+      freq,
+      lastNumber: validMaxNum,
+      suspectNumber,
+      currentEstNum,
+      currentEstLabel: fmtFn(currentEstDate),
+      nextNumber: isUpToDate ? Math.max(validMaxNum, currentEstNum) + 1 : currentEstNum,
+      lastDate: refDateStr,
+      nextDate: isUpToDate ? nextEstDate : currentEstDate,
+      lastLabel: fmtFn(refDateStr),
+      nextLabel: fmtFn(isUpToDate ? nextEstDate : currentEstDate)
+    };
+  };
 
   if (isMonthlyGranularityFreq(freq)) {
     const refYm = /^\d{4}-\d{2}/.test(rawRef) ? rawRef.slice(0, 7) : "";
@@ -655,25 +716,13 @@ function computeMagazineReleaseStatus(book) {
       const currentEstNum = refNum + stepsElapsed;
       const currentEstYm = addMonthsToYm(refYm, stepsElapsed * step);
       const nextEstYm = addMonthsToYm(refYm, (stepsElapsed + 1) * step);
-      const isUpToDate = userMaxNum !== null && userMaxNum >= currentEstNum;
-      return {
-        active: true,
-        mode: "month",
-        hasAnchor: true,
-        status: isUpToDate ? "up_to_date" : "due",
-        freq,
-        lastNumber: userMaxNum,
-        currentEstNum,
-        currentEstLabel: formatFrenchMonthYear(currentEstYm),
-        nextNumber: isUpToDate ? Math.max(userMaxNum, currentEstNum) + 1 : currentEstNum,
-        lastDate: refYm,
-        nextDate: isUpToDate ? nextEstYm : currentEstYm,
-        lastLabel: formatFrenchMonthYear(refYm),
-        nextLabel: formatFrenchMonthYear(isUpToDate ? nextEstYm : currentEstYm)
-      };
+      return evaluateWithAnchor("month", currentEstNum, currentEstYm, nextEstYm, refYm, formatFrenchMonthYear);
     }
 
-    // Fallback sans numéro de repère : comparaison par mois seul
+    // Sans numéro de repère : ne pas afficher de faux "À jour" tant que le repère n'est pas vérifié
+    if (!magAnchorProbedIds[book.id]) {
+      return { active: true, mode: "month", status: "needs_date", freq, lastNumber: userMaxNum, nextNumber: userMaxNum !== null ? userMaxNum + 1 : null };
+    }
     const nextYm = addMonthsToYm(refYm, step);
     const status = todayYm >= nextYm ? "due" : "up_to_date";
     return {
@@ -707,24 +756,12 @@ function computeMagazineReleaseStatus(book) {
     const currentEstNum = refNum + stepsElapsed;
     const currentEstDate = addDaysToIso(refDate, stepsElapsed * stepDays);
     const nextEstDate = addDaysToIso(refDate, (stepsElapsed + 1) * stepDays);
-    const isUpToDate = userMaxNum !== null && userMaxNum >= currentEstNum;
-    return {
-      active: true,
-      mode: "date",
-      hasAnchor: true,
-      status: isUpToDate ? "up_to_date" : "due",
-      freq,
-      lastNumber: userMaxNum,
-      currentEstNum,
-      currentEstLabel: formatShortFrenchDate(currentEstDate),
-      nextNumber: isUpToDate ? Math.max(userMaxNum, currentEstNum) + 1 : currentEstNum,
-      lastDate: refDate,
-      nextDate: isUpToDate ? nextEstDate : currentEstDate,
-      lastLabel: formatShortFrenchDate(refDate),
-      nextLabel: formatShortFrenchDate(isUpToDate ? nextEstDate : currentEstDate)
-    };
+    return evaluateWithAnchor("date", currentEstNum, currentEstDate, nextEstDate, refDate, formatShortFrenchDate);
   }
 
+  if (!magAnchorProbedIds[book.id]) {
+    return { active: true, mode: "date", status: "needs_date", freq, lastNumber: userMaxNum, nextNumber: userMaxNum !== null ? userMaxNum + 1 : null };
+  }
   const nextDate = addPeriodToIsoDate(refDate, freq);
   if (!nextDate) return { active: false };
   const status = todayIso >= nextDate ? "due" : "up_to_date";
@@ -2461,11 +2498,13 @@ function renderLibraryResultsOnly() {
       const magInProg = magIssues.filter((i) => i.status === "En cours").length;
       const magHs = magIssues.filter((i) => i.is_hs).length;
       const magRel = isMag ? computeMagazineReleaseStatus(b) : { active: false };
-      const magRelBadge = magRel.status === "due"
-        ? `<span class="status-badge" style="background:rgba(245,158,11,0.2);color:#FBBF24;border:1px solid rgba(245,158,11,0.55);margin-left:4px;">🔔 ${magRel.nextNumber ? `N° ${magRel.nextNumber} ?` : "Nouveau n° ?"}</span>`
-        : (magRel.status === "up_to_date"
-          ? `<span class="status-badge" style="background:rgba(52,211,153,0.16);color:#34D399;border:1px solid rgba(52,211,153,0.45);margin-left:4px;">✅ À jour</span>`
-          : "");
+      const magRelBadge = magRel.status === "suspect"
+        ? `<span class="status-badge" style="background:rgba(244,63,94,0.18);color:#FB7185;border:1px solid rgba(244,63,94,0.5);margin-left:4px;">⚠️ N° ${magRel.suspectNumber} ? (actuel ~${magRel.currentEstNum})</span>`
+        : (magRel.status === "due"
+          ? `<span class="status-badge" style="background:rgba(245,158,11,0.2);color:#FBBF24;border:1px solid rgba(245,158,11,0.55);margin-left:4px;">🔔 ${magRel.nextNumber ? `N° ${magRel.nextNumber} ?` : "Nouveau n° ?"}</span>`
+          : (magRel.status === "up_to_date"
+            ? `<span class="status-badge" style="background:rgba(52,211,153,0.16);color:#34D399;border:1px solid rgba(52,211,153,0.45);margin-left:4px;">✅ À jour</span>`
+            : ""));
       const footer = isMag
         ? `<div style="font-size:0.72rem;color:#FBBF24;margin-top:4px;">📰 ${magIssues.length} numéro(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${magInProg ? ` • ${magInProg} en cours` : ""}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer"}</div>`
         : (b.status === "En cours"
@@ -2505,6 +2544,7 @@ function renderLibraryResultsOnly() {
       ${cardsHtml || `<div style="text-align:center;color:var(--muted);padding:30px;">Aucun livre ne correspond à vos filtres.</div>`}
     </div>
   `;
+  autoProbeMissingMagazineAnchors(filtered);
 }
 
 function renderLibraryView() {
@@ -5574,7 +5614,21 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
     const magRel = computeMagazineReleaseStatus(book);
     const isMonthMode = isMonthlyGranularityFreq(book.magazine_frequency || "");
     let releaseBannerHtml = "";
-    if (magRel.status === "due") {
+    if (magRel.status === "suspect") {
+      const nextLbl = `n° ${magRel.currentEstNum}`;
+      releaseBannerHtml = `
+        <div style="background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.5);border-radius:10px;padding:10px;margin-bottom:8px;">
+          <div style="font-weight:700;font-size:0.84rem;color:#FB7185;">⚠️ Numéro incohérent détecté (n° ${magRel.suspectNumber})</div>
+          <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">
+            Le numéro actuel estimé est <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}). Le <b>n° ${magRel.suspectNumber}</b> ne semble pas encore paru (cliquez sur sa pastille ci-dessous pour le modifier ou le supprimer).
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn btn-primary" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'À lire')">➕ Ajouter ${escapeHtml(nextLbl)}</button>
+            <button type="button" class="btn" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'Wishlist')">💫 Wishlist</button>
+          </div>
+        </div>
+      `;
+    } else if (magRel.status === "due") {
       const nextLbl = magRel.nextNumber ? `n° ${magRel.nextNumber}` : "nouveau numéro";
       let dueWhen = "";
       if (magRel.hasAnchor) {
@@ -6125,6 +6179,11 @@ window.addMagazineIssue = async function (bookId) {
   const title = (document.getElementById("mag-add-title")?.value || "").trim();
   const parsedNum = parseInt(num, 10);
   const prevRel = computeMagazineReleaseStatus(book);
+  if (!is_hs && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum + 5) {
+    if (!confirm(`Le numéro ${parsedNum} semble bien supérieur au numéro actuel estimé (n° ${prevRel.currentEstNum}). Voulez-vous quand même l'ajouter ?`)) {
+      return;
+    }
+  }
   const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
   const todayIso = localDateKey(new Date());
   issues.push({
@@ -6137,7 +6196,7 @@ window.addMagazineIssue = async function (bookId) {
     finished_at: status === "Terminé" ? todayIso : null
   });
   const extraPatch = {};
-  if (!is_hs && book.magazine_frequency && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum) {
+  if (!is_hs && book.magazine_frequency && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum && parsedNum <= prevRel.currentEstNum + 2) {
     extraPatch.magazine_ref_number = parsedNum;
     extraPatch.magazine_last_release_date = isMonthlyGranularityFreq(book.magazine_frequency) ? localMonthKey(new Date()) : todayIso;
   }
