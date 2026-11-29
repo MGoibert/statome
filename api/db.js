@@ -3,6 +3,7 @@
  * Gère les requêtes paramétrées, l'évolution idempotente du schéma et la normalisation des lignes.
  */
 import "../public/shared/taxonomy.js";
+import { formatCleanSummary } from "./enrichment.js";
 
 const { normalizeBookStatus } = globalThis.STATOME_TAXONOMY;
 
@@ -105,7 +106,7 @@ export function normalizeBook(row) {
     fantasy_subgenre: subg.join(", "),
     popularity_score: row.popularity_score !== null && row.popularity_score !== undefined ? Number(row.popularity_score) : null,
     cover_url: row.cover_url || "",
-    summary: row.summary || "",
+    summary: row.summary ? formatCleanSummary(row.summary) : "",
     status: normalizeBookStatus(row.status),
     pal_month: row.pal_month || "",
     pal_year: row.pal_year ? Number(row.pal_year) : null,

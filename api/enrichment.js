@@ -10,7 +10,7 @@ import {
   classifyBookWithWorkersAI
 } from "./ai-classifier.js";
 
-export const TAXONOMY_VERSION = 17;
+export const TAXONOMY_VERSION = 18;
 
 const DEFAULT_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -31,7 +31,7 @@ const ISO_COUNTRY_MAP = {
 
 function decodeHtmlEntities(str) {
   return String(str || "")
-    .replace(/&nbsp;/gi, " ")
+    .replace(/&nbsp;|&#160;|&#xa0;/gi, " ")
     .replace(/&apos;|&#39;|&#x27;|&rsquo;|&lsquo;/gi, "'")
     .replace(/&quot;|&ldquo;|&rdquo;/gi, '"')
     .replace(/&laquo;/gi, "« ")
@@ -60,18 +60,44 @@ export function unescapeHtml(str) {
     .trim();
 }
 
-export function formatCleanSummary(raw) {
-  if (!raw) return "";
-  const withBreaks = String(raw)
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li|blockquote)>/gi, "\n\n")
-    .replace(/<[^>]+>/g, " ");
-  return decodeHtmlEntities(withBreaks)
+function repairFrenchTypography(str) {
+  return String(str || "")
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, " ")
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+/g, " ")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
+    // Espace accidentel avant virgule, point ou parenthèse fermante
+    .replace(/ +([,.)\]])/g, "$1")
+    // Espace accidentel après apostrophe d'élision (ex: "l' histoire" -> "l'histoire")
+    .replace(/\b([cCdDjJlLmMnNsStT]|qu|Qu|[lL]orsqu|[pP]uisqu|[qQ]uoiqu|[jJ]usqu|[qQ]uelqu|[pP]resqu)['’]\s+([a-zàâäéèêëiîïoôöuùûüyœA-ZÀÂÄÉÈÊËIÎÏOÔÖUÙÛÜŒhH])/g, "$1'$2")
+    // Apostrophes manquantes sur élisions incomplètes (ex: BnF/Electre "lorsqu elle", "aujourd hui", "qu elles")
+    .replace(/\b(lorsqu|puisqu|quoiqu|jusqu|quelqu|presqu)\s+([a-zàâäéèêëiîïoôöuùûüyœhA-ZÀÂÄÉÈÊËIÎÏOÔÖUÙÛÜŒ])/gi, "$1'$2")
+    .replace(/\b(aujourd)\s+(hui)\b/gi, "$1'$2")
+    .replace(/\b(qu)\s+([aàâäeéèêëiîïoôöuùûüyœAÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ]|[hH][aàâäeéèêëiîïoôöuùûüyœ])/gi, "$1'$2")
+    // d / l minuscules devant voyelle ou h muet (y compris noms propres : "d Histoire", "d Artepolis", "d Argilès")
+    .replace(/(^|[\s(«"'-])([dl])\s+([aàâäeéèêëiîïoôöuùûüyœAÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ]|[hH][aàâäeéèêëiîïoôöuùûüyœ])/g, "$1$2'$3")
+    // Majuscules d'élision en début de phrase (ex: "C est", "L histoire", "D autres", "J ai")
+    .replace(/(^|[.!?…«"\n]\s*)([DLCJMNST])\s+([aàâäeéèêëiîïoôöuùûüyœ]|h[aàâäeéèêëiîïoôöuùûüyœ]|[AÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ][a-zàâäéèêëîïôöùûüçœ])/g, "$1$2'$3")
+    // Pronoms/négations minuscules devant voyelle minuscule (ex: "s agit-il", "n a pas", "s apprêtent")
+    .replace(/(^|[\s(«"'-])([cjmnst])\s+([aàâäeéèêëiîïoôöuùûüyœ]|h[aàâäeéèêëiîïoôöuùûüyœ])/g, "$1$2'$3")
+    // Espaces manquants après ponctuation collée à une majuscule (ex: "?De", "meurtre.Les", "!Rien", "…Mais")
+    .replace(/([a-zàâäéèêëîïôöùûüçœ0-9»")]{2,}[.!?…]+|\s[!?…]+)([A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇŒ«])/g, "$1 $2")
+    .replace(/,([A-Za-zÀ-ÖØ-öø-ÿ])/g, ", $1")
+    .replace(/([:;])([A-Za-zÀ-ÖØ-öø-ÿ«])/g, "$1 $2")
+    // Entité HTML tronquée en toute fin de notice BnF (ex: "changer le monde&amp;")
+    .replace(/\s*&(?:amp|[a-z0-9#]{0,6})?;?$/i, "…")
+    .trim();
+}
+
+export function formatCleanSummary(raw) {
+  if (!raw) return "";
+  const withBreaks = String(raw)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|blockquote|h[1-6])>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "");
+  return repairFrenchTypography(decodeHtmlEntities(withBreaks))
     .replace(/^(?:résumé|quatrième de couverture|4e de couverture|synopsis)\s*[:\-–—]\s*/i, "")
     .trim()
     .slice(0, 2200);
@@ -90,11 +116,18 @@ export function isFrenchSummary(text) {
 }
 
 export function pickFrenchSummary(candidates = []) {
-  const valid = candidates
-    .map((c) => formatCleanSummary(c))
-    .filter((s) => s.length >= 25 && isFrenchSummary(s));
-  if (valid.length === 0) return "";
-  return valid.sort((a, b) => b.length - a.length)[0];
+  const scored = [];
+  candidates.forEach((c, idx) => {
+    const s = formatCleanSummary(c);
+    if (s.length >= 25 && isFrenchSummary(s)) {
+      // Privilégie la 4e de couverture éditeur propre (Apple Books FR en idx 0) et les textes structurés en paragraphes
+      const sourceBonus = idx === 0 && s.length >= 160 ? 320 : 0;
+      const paraBonus = s.includes("\n\n") && s.length >= 160 ? 180 : 0;
+      scored.push({ s, score: Math.min(s.length, 1500) + sourceBonus + paraBonus });
+    }
+  });
+  if (scored.length === 0) return "";
+  return scored.sort((a, b) => b.score - a.score)[0].s;
 }
 
 export function normStr(s) {
@@ -592,7 +625,7 @@ async function fetchFromAppleBooksFr(queryStr, expectedAuthor = "", expectedTitl
   const q = String(queryStr || "").trim();
   if (!q) return {};
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&entity=ebook&limit=5`;
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&entity=ebook&limit=8`;
     const resp = await fetch(url, { headers: DEFAULT_HEADERS });
     if (!resp.ok) return {};
     const json = await resp.json();
@@ -603,15 +636,20 @@ async function fetchFromAppleBooksFr(queryStr, expectedAuthor = "", expectedTitl
     const normExpT = normStr(cleanTitleFromSeries(expectedTitle || ""));
 
     const matching = items.filter((it) => {
+      const rawTrack = String(it.trackName || "").trim();
+      if (/^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(rawTrack)) return false;
       const itAuth = normStr(it.artistName || "");
-      const itTitle = normStr(cleanTitleFromSeries(it.trackName || ""));
+      const itTitle = normStr(cleanTitleFromSeries(rawTrack));
       if (authTok && itAuth && !itAuth.includes(authTok)) return false;
       if (normExpT && normExpT.length >= 4 && itTitle && !itTitle.includes(normExpT) && !normExpT.includes(itTitle)) {
         return false;
       }
       return true;
     });
-    const best = matching[0] || (!authTok && !normExpT ? items[0] : null);
+    const best =
+      matching.find((it) => isFrenchSummary(formatCleanSummary(it.description || ""))) ||
+      matching[0] ||
+      (!authTok && !normExpT ? items.find((it) => isFrenchSummary(formatCleanSummary(it.description || ""))) || items[0] : null);
     if (!best) return {};
 
     const genres = Array.isArray(best.genres)
