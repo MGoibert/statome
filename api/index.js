@@ -507,21 +507,21 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
   const shelves = Array.isArray(info && info.structuredLabels)
     ? info.structuredLabels.slice(0, 8).join(", ")
     : "";
-  const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 280);
+  const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 420);
   const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
   const categorizedTropes = Object.entries(VALID_BOOK_TROPES_BY_CATEGORY)
     .map(([cat, items]) => `- ${cat}: ${items.join(" | ")}`)
     .join("\n");
 
   const systemPrompt =
-    "Libraire expert. Réponds en JSON STRICT uniquement.\n" +
-    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<1 à 5 tropes exacts, ou [] si essai/non-fiction>"]}\n` +
+    "Libraire expert. Utilise le titre, l'auteur, le résumé et ta connaissance littéraire du livre. Réponds en JSON STRICT uniquement.\n" +
+    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<2 à 5 tropes exacts>"]}\n` +
     `Genres (1 exact): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
     `Sous-genres (1-2 cohérents): ${subgenreList}\n` +
-    `Tropes (choisis les 1 à 5 tropes centraux du roman, ou [] pour un essai/non-fiction):\n${categorizedTropes}\n` +
-    "Règles: 1) Cœur du livre d'abord (ex: Dystopie / Rébellion + Survie, Whodunit + Huis clos, Maison hantée / Fantômes + Folie & Paranoïa). " +
+    `Tropes autorisés (2 à 5 pour une fiction ; vide uniquement pour un essai/non-fiction sans trope) :\n${categorizedTropes}\n` +
+    "Règles: 1) Cœur du livre d'abord (ex: Empire galactique + Politique & Complots pour Dune ; Dystopie / Rébellion + Survie pour une dystopie ; Whodunit + Huis clos pour un polar à énigme). " +
     "2) En Romantasy/Romance, inclure 1-2 tropes Romance & Relations + univers. " +
-    "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux. Jamais de remplissage.";
+    "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux.";
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -1578,7 +1578,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 13;
+  result.taxonomy_v = 14;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2292,7 +2292,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 13 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 14 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
