@@ -172,13 +172,15 @@
       .slice(0, 2200);
   }
 
+  const NON_FRENCH_CHARS_RE = /[åøðþğışőűãõñčďěňřšťůžľĺŕășțąćęłńśźżß¿¡\u0400-\u04FF\u0370-\u03FF]/i;
+
   function isFrenchSummaryText(text) {
     const s = String(text || "").trim();
     if (s.length < 25) return false;
-    if (/[čďěňřšťůžľĺŕășțąćęłńśźżß¿¡]/i.test(s.slice(0, 400))) return false;
+    if (NON_FRENCH_CHARS_RE.test(s.slice(0, 400))) return false;
     const frMatches = s.match(/\b(?:le|la|les|un|une|des|du|dans|pour|avec|sur|par|plus|mais|son|sa|ses|cette|ces|qui|que|dont|est|sont|tout|tous|toute|sans|entre|après|avant|contre|chez|leur|leurs|elle|ils|elles|nous|vous|aux|d'|l'|qu'|n'|s'|c')\b/gi);
     const enMatches = s.match(/\b(?:the|and|with|from|that|this|have|has|had|will|would|their|there|where|when|what|which|who|into|about|after|before|between|through|without|her|his|she|they|them|been|were|was|are)\b/gi);
-    const otherMatches = s.match(/\b(?:und|der|die|das|ein|eine|mit|für|una|del|los|las|por|para|con|uma|não|della|nel|degli|een|het|van)\b/gi);
+    const otherMatches = s.match(/\b(?:und|der|die|das|ein|eine|mit|für|una|del|los|las|por|para|con|uma|não|della|nel|degli|een|het|van|och|det|att|som|ikke|jeg)\b/gi);
     const frCount = frMatches ? frMatches.length : 0;
     const enCount = enMatches ? enMatches.length : 0;
     const otherCount = otherMatches ? otherMatches.length : 0;
@@ -230,8 +232,17 @@
     return cleaned.replace(/^[-:;.,\s]+|[-:;.,\s]+$/g, "") || String(rawTitle).trim();
   }
 
+  function normalizePrimaryAuthorClient(raw = "") {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    // Format "Sanderson, Brandon" (1 seule virgule, 1 mot de chaque côté) -> "Brandon Sanderson"
+    const mLastFirst = s.match(/^([^,;&\s]+),\s*([^,;&\s]+(?:\s+[A-Z]\.)?)$/);
+    if (mLastFirst) return `${mLastFirst[2]} ${mLastFirst[1]}`.trim();
+    return s.split(/\s*(?:,|;|&)\s*/)[0].trim();
+  }
+
   function authorOrderAgnosticKeyClient(name = "") {
-    return normStr(name)
+    return normStr(normalizePrimaryAuthorClient(name) || name)
       .split(" ")
       .filter((w) => w.length >= 2)
       .sort()
@@ -250,10 +261,10 @@
 
     try {
       const [rAttr, rGen] = await Promise.all([
-        fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&attribute=authorTerm&country=fr&media=ebook&limit=25`)
+        fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&attribute=authorTerm&country=fr&lang=fr_fr&media=ebook&limit=25`)
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
-        fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&media=ebook&limit=15`)
+        fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&lang=fr_fr&media=ebook&limit=15`)
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null)
       ]);
@@ -265,13 +276,12 @@
       for (const it of items) {
         const rawTrack = String(it.trackName || "").trim();
         if (!rawTrack || /^(?:résumé|resume|fiche de lecture|summary of|study guide)\b/i.test(rawTrack)) continue;
-        if (/[čďěňřšťůžľĺŕășțąćęłńśźżß]/i.test(rawTrack)) continue;
+        if (NON_FRENCH_CHARS_RE.test(rawTrack)) continue;
 
         const fullArtist = String(it.artistName || "").trim();
         const normFull = normStr(fullArtist);
         if (!normFull || !qTokens.every((tok) => normFull.includes(tok))) continue;
 
-        // Isoler l'auteur correspondant quand il y a des co-auteurs / traducteurs ("Robert Jordan & Brandon Sanderson")
         const parts = fullArtist.split(/\s*(?:&|,|;)\s*/).map((p) => p.trim()).filter(Boolean);
         const matchingPart = parts.find((p) => qTokens.every((tok) => normStr(p).includes(tok))) || parts[0] || fullArtist;
         const matchedIdx = parts.indexOf(matchingPart);
@@ -285,7 +295,8 @@
           name: matchingPart,
           artist_id: resolvedId || null,
           cover_url: "",
-          sample_books: [],
+          fr_books: [],
+          fallback_books: [],
           fr_hits: 0,
           total_hits: 0
         };
@@ -293,33 +304,47 @@
         entry.total_hits += 1;
 
         const desc = cleanFrenchSummary(it.description || "");
-        const isFr = (desc.length >= 25 && isFrenchSummaryText(desc)) || looksFrenchTitleClient(rawTrack);
-        if (isFr) entry.fr_hits += 1;
+        const isStrictFr = desc.length >= 30 && isFrenchSummaryText(desc);
+        if (isStrictFr) entry.fr_hits += 1;
 
         const cleanT = cleanTitleBareClient(rawTrack);
-        if (cleanT && entry.sample_books.length < 3 && !entry.sample_books.some((t) => normStr(t) === normStr(cleanT))) {
-          if (isFr || entry.sample_books.length === 0) entry.sample_books.push(cleanT);
-        }
-        if (!entry.cover_url && it.artworkUrl100 && (isFr || !entry.cover_url)) {
-          entry.cover_url = String(it.artworkUrl100).replace(/100x100bb/i, "200x200bb");
+        if (cleanT && !NON_FRENCH_CHARS_RE.test(cleanT)) {
+          if (isStrictFr) {
+            if (entry.fr_books.length < 3 && !entry.fr_books.some((t) => normStr(t) === normStr(cleanT))) {
+              entry.fr_books.push(cleanT);
+            }
+            if (!entry.cover_url && it.artworkUrl100) {
+              entry.cover_url = String(it.artworkUrl100).replace(/100x100bb/i, "200x200bb");
+            }
+          } else if (entry.fallback_books.length < 2 && !entry.fallback_books.some((t) => normStr(t) === normStr(cleanT))) {
+            entry.fallback_books.push(cleanT);
+          }
         }
         byAuthor.set(aKey, entry);
       }
     } catch {}
 
-    // Complète avec les auteurs déjà présents dans la bibliothèque locale si pertinent
+    // Enrichit / complète avec les livres déjà dans la bibliothèque locale du lecteur
     for (const b of localBooks || []) {
       if (!b || isMagazineFormat(b.format)) continue;
-      const rawA = String(b.author || "").split(",")[0].trim();
+      const rawA = normalizePrimaryAuthorClient(b.author || "");
       const normA = normStr(rawA);
       if (!normA || !qTokens.every((tok) => normA.includes(tok))) continue;
       const aKey = authorOrderAgnosticKeyClient(rawA);
-      if (!byAuthor.has(aKey)) {
+      const ex = byAuthor.get(aKey);
+      if (ex) {
+        if (b.title && !ex.fr_books.some((t) => normStr(t) === normStr(b.title))) {
+          ex.fr_books.unshift(b.title);
+          ex.fr_books = ex.fr_books.slice(0, 3);
+        }
+        if (!ex.cover_url && b.cover_url) ex.cover_url = b.cover_url;
+      } else {
         byAuthor.set(aKey, {
           name: rawA,
           artist_id: null,
           cover_url: b.cover_url || "",
-          sample_books: b.title ? [b.title] : [],
+          fr_books: b.title ? [b.title] : [],
+          fallback_books: [],
           fr_hits: 2,
           total_hits: 1
         });
@@ -329,11 +354,11 @@
     return Array.from(byAuthor.values())
       .sort((a, b) => (b.fr_hits * 4 + b.total_hits) - (a.fr_hits * 4 + a.total_hits))
       .slice(0, 6)
-      .map(({ name, artist_id, cover_url, sample_books }) => ({
-        name,
-        artist_id,
-        cover_url,
-        sample_books
+      .map((e) => ({
+        name: e.name,
+        artist_id: e.artist_id,
+        cover_url: e.cover_url,
+        sample_books: e.fr_books.length > 0 ? e.fr_books.slice(0, 3) : e.fallback_books.slice(0, 2)
       }));
   }
 
@@ -416,7 +441,7 @@
           const cur = sagaStats.get(sNorm) || {
             name: sName,
             norm: sNorm,
-            author: String(b.author || "").trim(),
+            author: normalizePrimaryAuthorClient(b.author || ""),
             maxVol: 0,
             activeScore: 0
           };
@@ -428,7 +453,7 @@
         }
       }
 
-      const rawAuth = String(b.author || "").split(",")[0].trim();
+      const rawAuth = normalizePrimaryAuthorClient(b.author || "");
       const aKey = authorOrderAgnosticKeyClient(rawAuth);
       if (
         aKey.length >= 4 &&
@@ -490,7 +515,7 @@
       /^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(t) ||
       /\b(?:intégrale|integrale|coffret|box\s*set|omnibus|tomes?\s*\d+\s*[-àa]\s*\d+)\b/i.test(t) ||
       /\b(?:english|spanish|german|italian)\s+edition\b/i.test(t) ||
-      /[čďěňřšťůžľĺŕășțąćęłńśźżß¿¡]/i.test(t);
+      NON_FRENCH_CHARS_RE.test(t);
 
     const fetchByAuthor = async (authorObj) => {
       try {
@@ -499,7 +524,7 @@
         let canonicalName = authorObj.name;
         let searchItems = [];
 
-        const sResp = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(authorObj.name)}&attribute=authorTerm&country=fr&media=ebook&limit=25`);
+        const sResp = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(authorObj.name)}&attribute=authorTerm&country=fr&lang=fr_fr&media=ebook&limit=25`);
         if (sResp.ok) {
           const sJson = await sResp.json();
           searchItems = Array.isArray(sJson && sJson.results) ? sJson.results : [];
@@ -527,7 +552,7 @@
 
         let lookupItems = [];
         if (artistId) {
-          const lResp = await fetch(`https://itunes.apple.com/lookup?id=${artistId}&entity=ebook&country=fr&limit=100&sort=recent`);
+          const lResp = await fetch(`https://itunes.apple.com/lookup?id=${artistId}&entity=ebook&country=fr&lang=fr_fr&limit=100&sort=recent`);
           if (lResp.ok) {
             const lJson = await lResp.json();
             lookupItems = (Array.isArray(lJson && lJson.results) ? lJson.results : []).filter(

@@ -1559,6 +1559,18 @@ window.startBookReread = async function (bookId) {
 window.saveBookRatings = async function (bookId) {
   const ratings = readRatingSliders("ed");
   const final_review = document.getElementById("ed-final-review").value.trim() || null;
+  const ratedBook = state.books.find((b) => b.id === Number(bookId));
+  // Si un livre reçoit ≥ 4/5 et que son auteur avait été masqué du radar, le réactiver automatiquement
+  if (ratedBook && Number(ratings.rating_global || 0) >= 4.0 && state.radarPrefs && Array.isArray(state.radarPrefs.muted_authors) && state.radarPrefs.muted_authors.length > 0) {
+    const bAuthKey = normStr(ratedBook.author || "").split(" ").filter((w) => w.length >= 2).sort().join(" ");
+    const beforeLen = state.radarPrefs.muted_authors.length;
+    state.radarPrefs.muted_authors = state.radarPrefs.muted_authors.filter(
+      (a) => normStr(typeof a === "object" ? a.name : a).split(" ").filter((w) => w.length >= 2).sort().join(" ") !== bAuthKey
+    );
+    if (state.radarPrefs.muted_authors.length !== beforeLen) {
+      apiCall("save_radar_prefs", state.radarPrefs).catch(() => {});
+    }
+  }
   window.closeModal();
   await apiCall("update_book", {
     book_id: bookId,

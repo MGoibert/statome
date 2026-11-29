@@ -646,6 +646,15 @@ function renderReleasesRadarHtml(resultsEl) {
               </span>
             `).join("") || `<span style="font-size:0.75rem;color:var(--muted);">Notez un livre ≥ 4★ ou recherchez un auteur ci-dessus pour le suivre.</span>`}
           </div>
+          ${(state.radarPrefs && Array.isArray(state.radarPrefs.muted_authors) && state.radarPrefs.muted_authors.length > 0) ? `
+            <div style="margin-top:8px;padding-top:7px;border-top:1px dashed var(--border);font-size:0.73rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
+              <span>🔇 Masqués :</span>
+              ${state.radarPrefs.muted_authors.map((ma) => {
+                const mName = typeof ma === "object" ? (ma.name || "") : String(ma || "");
+                return `<button type="button" class="btn" style="padding:2px 8px;font-size:0.7rem;" title="Réactiver cet auteur" onclick="window.unmuteRadarAuthor('${escapeJsAttr(mName)}')">↺ ${escapeHtml(mName)}</button>`;
+              }).join("")}
+            </div>
+          ` : ""}
         </div>
       </details>
     </div>
@@ -816,9 +825,23 @@ window.removeRadarAuthor = async function (name, wasFollowed) {
   prefs.followed_authors = (prefs.followed_authors || []).filter(
     (a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) !== targetKey
   );
-  if (!(prefs.muted_authors || []).some((a) => authorAgnosticKeyClient(a) === targetKey)) {
+  // N'ajoute aux auteurs masqués QUE s'il s'agissait d'un auteur auto-détecté (⭐) de la bibliothèque
+  if (!wasFollowed && !(prefs.muted_authors || []).some((a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) === targetKey)) {
     prefs.muted_authors = [...(prefs.muted_authors || []), name];
   }
+  state.radarPrefs = prefs;
+  state.radarManageOpen = true;
+  saveLocalCache();
+  await apiCall("save_radar_prefs", prefs).catch(() => {});
+  await window.loadReleasesRadar(true);
+};
+
+window.unmuteRadarAuthor = async function (name) {
+  const prefs = state.radarPrefs || { followed_authors: [], muted_authors: [], hidden_keys: [] };
+  const targetKey = authorAgnosticKeyClient(name);
+  prefs.muted_authors = (prefs.muted_authors || []).filter(
+    (a) => authorAgnosticKeyClient(typeof a === "object" ? a.name : a) !== targetKey
+  );
   state.radarPrefs = prefs;
   state.radarManageOpen = true;
   saveLocalCache();

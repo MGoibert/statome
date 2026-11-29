@@ -559,7 +559,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=59");
+    await loadScriptOnce("/zbar-wasm.js?v=60");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
