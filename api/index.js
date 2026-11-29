@@ -250,8 +250,15 @@ function hasKeyword(text, kw) {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "u").test(text);
 }
 
-function inferGenresAndTags(text, publisher = "") {
+function countKeyword(text, kw) {
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matches = text.match(new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, "gu"));
+  return matches ? matches.length : 0;
+}
+
+function inferGenresAndTags(text, publisher = "", structuredText = "") {
   const combined = `${text} ${publisher}`.toLowerCase();
+  const structLow = `${structuredText} ${publisher}`.toLowerCase();
   const genres = [];
   const tags = [];
 
@@ -270,23 +277,29 @@ function inferGenresAndTags(text, publisher = "") {
     if (kws.some((kw) => hasKeyword(combined, kw)) && !genres.includes(label)) genres.push(label);
   }
 
+  // Règles tropes nettoyées (plan B anti-faux-positifs) : strict = exigé dans les tags structurés ou >= 2 mentions dans le résumé
   const tagRules = [
-    [["sorcière", "sorcières", "sorcellerie", "witch", "coven"], "Sorcières"],
-    [["magie", "sortilège", "magic", "alchimie"], "Magie"],
-    [["dragon", "dragons"], "Dragons"],
-    [["fae", "faë", "fairies"], "Faë"],
-    [["vampire", "vampires"], "Vampires"],
-    [["royaume", "trône", "politique", "complot", "intrigue", "king", "queen"], "Politique & Complots"],
-    [["académie", "université", "academia", "campus"], "Académie / Campus"],
-    [["secret", "mystère", "énigme", "mystery", "enquête"], "Enquête & Mystères"],
-    [["enemies to lovers", "ennemis", "rival"], "Enemies to Lovers"],
-    [["found family", "allié", "équipier"], "Found Family"],
-    [["psychologique", "manipulation", "mensonge"], "Suspense Psychologique"],
-    [["espace", "planète", "galaxie"], "Exploration Spatiale"],
-    [["quête", "aventure"], "Quête & Aventure"]
+    { kws: ["sorcière", "sorcières", "sorcellerie", "witch", "witches", "coven"], label: "Sorcières", strict: true },
+    { kws: ["magie", "sortilège", "magic", "alchimie"], label: "Magie", strict: false },
+    { kws: ["dragon", "dragons"], label: "Dragons", strict: true },
+    { kws: ["fae", "faë", "fairies"], label: "Faë", strict: true },
+    { kws: ["vampire", "vampires"], label: "Vampires", strict: true },
+    { kws: ["complot", "intrigue politique", "court politics", "trône"], label: "Politique & Complots", strict: false },
+    { kws: ["académie", "université", "academia", "campus", "boarding school", "poudlard", "hogwarts", "école de magie"], label: "Académie / École", strict: false },
+    { kws: ["enquête", "murder mystery", "whodunit", "détective", "detective", "policier"], label: "Enquête & Mystères", strict: false },
+    { kws: ["enemies to lovers", "enemies-to-lovers"], label: "Enemies to Lovers", strict: false },
+    { kws: ["found family", "famille de cœur"], label: "Found Family", strict: false },
+    { kws: ["slow burn", "slow-burn"], label: "Slow Burn", strict: false },
+    { kws: ["psychologique", "psychological thriller", "manipulation"], label: "Suspense Psychologique", strict: true },
+    { kws: ["space opera", "planète", "galaxie", "vaisseau spatial"], label: "Exploration Spatiale", strict: false },
+    { kws: ["quête", "quest"], label: "Quête & Aventure", strict: false }
   ];
-  for (const [kws, label] of tagRules) {
-    if (kws.some((kw) => hasKeyword(combined, kw)) && !tags.includes(label)) tags.push(label);
+  for (const rule of tagRules) {
+    const inStruct = rule.kws.some((kw) => hasKeyword(structLow, kw));
+    const hits = rule.kws.reduce((sum, kw) => sum + countKeyword(combined, kw), 0);
+    if ((inStruct || (rule.strict ? hits >= 2 : hits >= 1)) && !tags.includes(rule.label)) {
+      tags.push(rule.label);
+    }
   }
 
   return { genres: genres.slice(0, 4), tags: tags.slice(0, 6) };
@@ -438,6 +451,106 @@ const SUBGENRE_TO_GENRE = {
   "Économie & Business": ["Non-Fiction & Essais"],
   "Sciences & Nature": ["Non-Fiction & Essais"]
 };
+
+const VALID_BOOK_MAIN_GENRES = [
+  "Fantasy",
+  "Science-Fiction",
+  "Thriller / Polar",
+  "Romance",
+  "Littérature & Contemporain",
+  "Historique",
+  "Horreur & Fantastique",
+  "Manga / BD & Graphique",
+  "Non-Fiction & Essais"
+];
+
+async function classifyBookWithWorkersAI(aiBinding, info) {
+  if (!aiBinding || typeof aiBinding.run !== "function") return null;
+  const title = String((info && info.title) || "").trim();
+  if (!title) return null;
+  const author = String((info && info.author) || "").trim();
+  const series = String((info && info.series_name) || "").trim();
+  const shelves = Array.isArray(info && info.structuredLabels)
+    ? info.structuredLabels.slice(0, 15).join(", ")
+    : "";
+  const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 550);
+  const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
+
+  const systemPrompt =
+    "Tu es un libraire francophone expert. Classe ce livre en JSON STRICT uniquement (sans texte autour).\n" +
+    `Format attendu: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes courts>"]}\n` +
+    `Genres autorisés (choisis-en EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
+    `Sous-genres autorisés (choisis-en 1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
+    "Tropes (LIBRES, 3 à 5 max, 1 à 3 mots chacun, sans virgule, en français ou termes BookTok courants ex: Enemies to Lovers, Found Family, Slow Burn, École de magie, Dark Academia, Élu / Prophétie, Royauté, Dragons, Huis clos, Tournoi mortel, Grumpy x Sunshine, Braquage, Guerre, Anti-héros...). " +
+    "N'invente JAMAIS un trope qui n'est pas au cœur du livre (ex: pas de Vampires pour Harry Potter).";
+
+  const userPrompt =
+    `Titre: ${title}\n` +
+    (author ? `Auteur: ${author}\n` : "") +
+    (series ? `Saga: ${series}\n` : "") +
+    (shelves ? `Tags lecteurs: ${shelves}\n` : "") +
+    (summary ? `Résumé: ${summary}` : "");
+
+  try {
+    const aiCall = aiBinding.run("@cf/meta/llama-3.2-3b-instruct", {
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      max_tokens: 180,
+      temperature: 0.1
+    });
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 3500));
+    const resp = await Promise.race([aiCall, timeout]);
+    if (!resp) return null;
+
+    const rawText = typeof resp === "string"
+      ? resp
+      : (resp.response || (resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content) || "");
+    const jsonMatch = String(rawText).match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+    const parsed = JSON.parse(jsonMatch[0]);
+
+    // 1. Valider le genre principal
+    const rawGenre = String(parsed.genre || "").trim();
+    const matchedGenre = VALID_BOOK_MAIN_GENRES.find((g) => g.toLowerCase() === rawGenre.toLowerCase()) || "";
+
+    // 2. Valider les sous-genres (liste blanche + cohérence avec le genre principal)
+    const validSubKeys = Object.keys(SUBGENRE_TO_GENRE);
+    const rawSubs = Array.isArray(parsed.subgenres) ? parsed.subgenres : [];
+    const validatedSubs = [];
+    for (const s of rawSubs) {
+      const sTrim = String(s || "").trim();
+      const exact = validSubKeys.find((k) => k.toLowerCase() === sTrim.toLowerCase());
+      if (!exact || validatedSubs.includes(exact)) continue;
+      if (matchedGenre) {
+        const parents = SUBGENRE_TO_GENRE[exact] || [];
+        if (parents.length > 0 && !parents.includes(matchedGenre)) continue;
+      }
+      validatedSubs.push(exact);
+      if (validatedSubs.length >= 3) break;
+    }
+
+    // 3. Nettoyer les tropes libres guidés (3 à 5 max, courts, sans virgule)
+    const rawTropes = Array.isArray(parsed.tropes) ? parsed.tropes : [];
+    const seenT = new Set();
+    const cleanedTropes = [];
+    for (const t of rawTropes) {
+      const clean = String(t || "").replace(/,/g, " ").replace(/\s+/g, " ").trim();
+      if (clean.length < 2 || clean.length > 34) continue;
+      const key = clean.toLowerCase();
+      if (seenT.has(key)) continue;
+      seenT.add(key);
+      cleanedTropes.push(clean);
+      if (cleanedTropes.length >= 5) break;
+    }
+
+    if (!matchedGenre && validatedSubs.length === 0 && cleanedTropes.length === 0) return null;
+    return { genre: matchedGenre, subgenres: validatedSubs, tropes: cleanedTropes };
+  } catch {
+    return null;
+  }
+}
 
 function mapSingleShelfToGenre(s, allNormShelves = []) {
   const matchAny = (list) => list.some((kw) => s === kw || hasKeyword(s, kw));
@@ -1177,7 +1290,7 @@ async function fetchQuickAutocomplete(queryStr, formatHint = "") {
   }
 }
 
-async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
+async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding = null) {
   const parsedLink = parseBookLinkUrl(isbnOrQuery);
   const cleanInput = parsedLink.query;
   const digitsOnly = cleanInput.replace(/[^0-9Xx]/g, "").toUpperCase();
@@ -1342,9 +1455,11 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
   const officialGenres = mapOfficialShelvesToGenres(structuredLabels);
 
   const allCategoriesText = `${grOfficialGenres.join(" ")} ${bnfData.bnf_subjects || ""} ${olSubjects} ${(gbRes.data && gbRes.data.categories) || ""} ${gbFallbackCategories}`;
-  const textBlob = `${result.title} ${origTitle} ${result.series_name} ${allCategoriesText} ${bnfData.summary || ""} ${grData.summary || ""} ${(gbRes.data && gbRes.data.description) || ""} ${gbFallbackDesc}`;
+  const structuredText = `${result.title} ${origTitle} ${result.series_name} ${allCategoriesText}`;
+  const combinedSummary = bnfData.summary || grData.summary || (gbRes.data && gbRes.data.description) || gbFallbackDesc || "";
+  const textBlob = `${structuredText} ${combinedSummary}`;
 
-  const { genres: kwGenres, tags } = inferGenresAndTags(textBlob, result.publisher);
+  const { genres: kwGenres, tags } = inferGenresAndTags(textBlob, result.publisher, structuredText);
   if (!result.tags || result.tags.length === 0) result.tags = tags;
 
   const rawSubgenres = inferFantasySubgenres(
@@ -1385,6 +1500,23 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "") {
     Boolean(bnfData.is_magazine) ||
     /\b(?:magazine|revue|mensuel|bimensuel|trimestriel|hebdomadaire|hors[- ]série|hors[- ]serie|périodique|periodique)\b/i.test(magCheckText) ||
     /\b(?:fluide glacial|bifrost|métal hurlant|metal hurlant|science\s*&\s*vie|science et vie|epsiloon|canard pc|courrier international|society|les inrockuptibles|mad movies|casus belli|philosophie magazine|sciences humaines|lire magazine|geo\s+magazine|national geographic)\b/i.test(magCheckText);
+
+  // Affinage intelligent via petit modèle open-source (Cloudflare Workers AI Llama 3.2 3B) pour les livres
+  if (!looksLikeMagazine && aiBinding && result.title) {
+    const aiCls = await classifyBookWithWorkersAI(aiBinding, {
+      title: result.title,
+      author: result.author,
+      series_name: result.series_name,
+      structuredLabels,
+      summary: combinedSummary
+    });
+    if (aiCls) {
+      if (aiCls.genre) result.genres = [aiCls.genre];
+      if (aiCls.subgenres.length > 0) result.fantasy_subgenres = aiCls.subgenres;
+      if (aiCls.tropes.length > 0) result.tags = aiCls.tropes;
+    }
+  }
+  result.taxonomy_v = 2;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2098,14 +2230,15 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 2 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
         }
       }
       const googleBooksApiKey = (env && env.GOOGLE_BOOKS_API_KEY) || process.env.GOOGLE_BOOKS_API_KEY || "";
-      const { best, results } = await enrichBookMetadata(q, googleBooksApiKey);
+      const aiBinding = (env && env.AI) || null;
+      const { best, results } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding);
       if (cacheKey && best && best.title) {
         neonQuery(
           connStr,
