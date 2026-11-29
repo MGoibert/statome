@@ -1,9 +1,6 @@
 /**
- * StaTome PWA — Local-First Engine (0.01s startup + Background Neon Sync)
- * Full Feature Edition:
- * 1. Detailed 6-criteria ratings (/5) & 3-tab Book Modal (Fiche & Saga, Évaluation, Notes & Sessions)
- * 2. Default Live Video Barcode Scanner (Html5Qrcode + BarcodeDetector) with instant metadata enrichment
- * 3. Full Statistics Suite (4 sub-tabs, Semainier/Mensuel/Annuel calendars, 10 Plotly charts with zero title/legend overlap)
+ * StaTome PWA — Moteur Front-End Local-First (0.01s au démarrage + Sync Neon en arrière-plan)
+ * S'appuie sur `public/shared/taxonomy.js` (taxonomie unique) et `public/shared/utils.js`.
  */
 
 const CACHE_KEY = "statome_data_cache_v3";
@@ -11,172 +8,27 @@ const TIMER_KEY = "statome_timer_local_v3";
 const AUTH_TOKEN_KEY = "statome_auth_token_v1";
 const AUTH_USER_KEY = "statome_auth_user_v1";
 
-const STATUS_COLORS = {
-  "En cours": "#38BDF8",
-  "Bibliothèque": "#818CF8",
-  "Wishlist": "#F472B6",
-  "À acheter": "#FB923C",
-  "Terminé": "#34D399",
-  "DNF": "#EF4444"
-};
+const {
+  STATUS_COLORS,
+  BOOK_STATUSES,
+  BOOK_FORMATS,
+  FRENCH_MONTHS,
+  GENRE_TAXONOMY,
+  MAIN_GENRES,
+  ALL_SUBGENRES,
+  VALID_BOOK_TROPES,
+  getSubgenresForGenres,
+  normalizeBookStatus
+} = window.STATOME_TAXONOMY;
 
-const FRENCH_MONTHS = [
-  "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
-  "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
-];
-
-const GENRE_TAXONOMY = {
-  "Fantasy": [
-    "High / Epic Fantasy",
-    "Dark Fantasy",
-    "Grimdark",
-    "Romantasy / Romantic Fantasy",
-    "Cozy Fantasy / Tranche de vie",
-    "Flintlock Fantasy / Militaire",
-    "Progression Fantasy / LitRPG",
-    "Urban Fantasy",
-    "Fantasy Historique",
-    "Uchronie / Histoire Alternative",
-    "Contes & Réécritures (Retellings)",
-    "Fantasy de Mœurs (Fantasy of Manners)",
-    "Sword & Sorcery",
-    "Science Fantasy",
-    "Fantasy Mythologique",
-    "Réalisme Magique",
-    "Fantasy Humoristique",
-    "Steampunk",
-    "New Weird",
-    "Weird West / Fantasy Western",
-    "Romance Paranormale",
-    "Young Adult Fantasy",
-    "Exploration & Aventure",
-    "Dystopie / Post-Apocalyptique",
-    "Fantasy Classique"
-  ],
-  "Science-Fiction": [
-    "Space Opera",
-    "Dystopie / Post-Apocalyptique",
-    "Cyberpunk / Solarpunk",
-    "Hard SF",
-    "Anticipation / Near-Future",
-    "Uchronie / Voyage temporel",
-    "Planet Opera",
-    "First Contact / Aliens",
-    "Science Fantasy",
-    "SF Humoristique"
-  ],
-  "Thriller / Polar": [
-    "Thriller Psychologique",
-    "Polar / Enquête policière",
-    "Cosy Mystery",
-    "Roman Noir / Hardboiled",
-    "Thriller Historique",
-    "Espionnage / Géopolitique",
-    "Thriller Scientifique / Médical",
-    "True Crime"
-  ],
-  "Romance": [
-    "Romance Contemporaine",
-    "Rom-Com / Feel-Good",
-    "Dark Romance",
-    "New Adult / Campus",
-    "Romance Historique",
-    "Romantasy / Romantic Fantasy",
-    "Romance Paranormale",
-    "Slow Burn / Found Family"
-  ],
-  "Littérature & Contemporain": [
-    "Roman Contemporain",
-    "Classique",
-    "Feel-Good / Tranche de vie",
-    "Saga Familiale",
-    "Drame / Émotion",
-    "Littérature Étrangère",
-    "Récit initiatique",
-    "Poésie / Théâtre",
-    "Nouvelles"
-  ],
-  "Historique": [
-    "Roman Historique",
-    "Biographie Historique",
-    "Antiquité / Moyen Âge",
-    "XVIIe - XIXe siècle",
-    "XXe siècle / Guerres mondiales",
-    "Saga Historique",
-    "Fantasy Historique"
-  ],
-  "Horreur & Fantastique": [
-    "Horreur / Épouvante",
-    "Gothique",
-    "Fantastique",
-    "Paranormal / Occulte",
-    "Folk Horror",
-    "Cosmic Horror / Lovecraftien",
-    "Survival / Thriller Horrifique"
-  ],
-  "Manga / BD & Graphique": [
-    "Manga (Shōnen)",
-    "Manga (Seinen)",
-    "Manga (Shōjo / Josei)",
-    "Bande Dessinée Franco-Belge",
-    "Roman Graphique",
-    "Webtoon",
-    "Comics"
-  ],
-  "Non-Fiction & Essais": [
-    "Histoire & Civilisations",
-    "Développement Personnel",
-    "Sciences & Nature",
-    "Philosophie & Psychologie",
-    "Société & Politique",
-    "Biographie / Mémoires",
-    "Art / Culture & Pop-Culture",
-    "Économie & Business"
-  ],
-  "Presse & Magazines": [
-    "Sciences & Tech",
-    "Actualité & Société",
-    "Histoire & Géographie",
-    "Culture / Arts & Cinéma",
-    "Littérature & Critique",
-    "BD & Humour",
-    "Pop Culture & Jeux vidéo",
-    "Lifestyle / Cuisine & Voyage",
-    "Nature / Sport & Santé"
-  ]
-};
-
-const MAIN_GENRES = Object.keys(GENRE_TAXONOMY);
-const ALL_SUBGENRES = Array.from(new Set(Object.values(GENRE_TAXONOMY).flat()));
-const FANTASY_SUBGENRES = ALL_SUBGENRES;
-
-function getSubgenresForGenres(genresInput, currentSubgenres = []) {
-  const rawList = Array.isArray(genresInput)
-    ? genresInput
-    : String(genresInput || "").split(",").map((s) => s.trim()).filter(Boolean);
-  const pool = new Set();
-  for (const g of rawList) {
-    const gLow = g.toLowerCase();
-    for (const [mainG, subs] of Object.entries(GENRE_TAXONOMY)) {
-      if (mainG.toLowerCase().includes(gLow) || gLow.includes(mainG.toLowerCase().split(" ")[0])) {
-        subs.forEach((s) => pool.add(s));
-      }
-    }
-  }
-  if (pool.size === 0) {
-    GENRE_TAXONOMY["Fantasy"].forEach((s) => pool.add(s));
-    GENRE_TAXONOMY["Littérature & Contemporain"].forEach((s) => pool.add(s));
-    GENRE_TAXONOMY["Thriller / Polar"].forEach((s) => pool.add(s));
-    GENRE_TAXONOMY["Romance"].forEach((s) => pool.add(s));
-    GENRE_TAXONOMY["Science-Fiction"].forEach((s) => pool.add(s));
-  }
-  (currentSubgenres || []).forEach((s) => {
-    if (s) pool.add(s);
-  });
-  return Array.from(pool);
-}
-
-let html5QrScanner = null;
+const {
+  escapeHtml,
+  escapeJsAttr,
+  localDateKey,
+  localMonthKey,
+  formatFrenchMonthYear,
+  loadScriptOnce
+} = window.STATOME_UTILS;
 
 let state = {
   books: [],
@@ -184,21 +36,25 @@ let state = {
   notes: [],
   activeTab: "reading",
   selectedBookId: null,
-  // Library state
+  // Bibliothèque & Sagas
+  libViewMode: "books", // "books" | "sagas"
   libFilter: "Tous",
   libSearch: "",
   libAdvOpen: false,
+  libSort: "recent", // "recent" | "finished" | "rating" | "pages_desc" | "pages_asc" | "title" | "author"
+  libGenre: "Tous",
   libSubgenre: "Tous",
-  libSpecialView: "all",
-  // Add Book state (Camera by default!)
+  libTrope: "Tous",
+  // Ajouter un livre
   addMode: "camera", // "camera" | "search"
+  addFormManualOpen: false,
   cameraActive: false,
   cameraZoom: 1,
   cameraTorch: false,
   cameraHasTorch: false,
   rearCameras: [],
   rearCameraIdx: 0,
-  cameraError: null, // { title, hint, tech }
+  cameraError: null,
   cameraSlowHint: false,
   lastScannedCode: "",
   addDraft: {
@@ -225,6 +81,7 @@ let state = {
     magazine_ref_date: "",
     genres: "Fantasy",
     tags: "",
+    ai_debug: "",
     fantasy_subgenres: [],
     popularity_score: "",
     cover_url: "",
@@ -237,24 +94,26 @@ let state = {
   autocompleteResults: [],
   autocompleteLoading: false,
   enrichLoadingText: "",
-  valInputMode: "default", // "default" | "pct"
+  valInputMode: "default",
   searchResults: [],
-  // Stats state
-  statsScope: "read", // "read" | "pal_month" | "pal_year" | "biblio" | "wishlist"
-  statsTimeFilter: "all", // "all" | "month" | "year"
-  statsSubTab: "calendar", // "calendar" | "rhythm" | "catalog" | "ratings"
-  calMode: "week", // "week" | "month" | "year"
+  // Statistiques
+  statsScope: "read",
+  statsTimeFilter: "all",
+  statsSubTab: "calendar", // "calendar" | "dna" | "rhythm" | "catalog" | "ratings"
+  calMode: "week",
   weekOffset: 0,
   monthOffset: 0,
   yearOffset: 0,
-  // Modal subtab
-  bookModalTab: "info", // "info" | "eval" | "notes"
-  // Goals
+  // Modale Fiche Livre
+  bookModalId: null,
+  bookModalTab: "info",
+  editModalGenres: [],
+  editModalSubgenres: [],
+  // Objectifs & Chronomètre
   goals: {
     annual_books: 24,
     daily_minutes: 30
   },
-  // Timer
   timer: {
     bookId: null,
     isRunning: false,
@@ -263,6 +122,7 @@ let state = {
     isFocused: true
   }
 };
+window.state = state;
 
 // ==========================================
 // CACHE & SYNC ENGINE
@@ -393,7 +253,7 @@ async function apiCall(action, payload = null) {
   const resp = await fetch(url, {
     method: isGet ? "GET" : "POST",
     headers,
-    body: isGet ? undefined : JSON.stringify({ action, ...payload })
+    body: isGet ? undefined : JSON.stringify({ action, tz_offset_min: new Date().getTimezoneOffset(), ...payload })
   });
   const data = await resp.json();
   if (resp.status === 401 || data.auth_required) {
@@ -448,6 +308,8 @@ window.syncFromServer = async function (manual = false) {
       localStorage.removeItem(AUTH_TOKEN_KEY);
       localStorage.removeItem(AUTH_USER_KEY);
       localStorage.removeItem(CACHE_KEY);
+      localStorage.removeItem(TIMER_KEY);
+      state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: true };
       await window.checkAuthAndBoot();
       return;
     }
@@ -458,7 +320,7 @@ window.syncFromServer = async function (manual = false) {
 
 function computeSpeeds(bookId = null) {
   const audioBookIds = new Set(
-    state.books.filter((b) => b.format === "Audio").map((b) => Number(b.id))
+    state.books.filter((b) => /audio/i.test(b.format || "")).map((b) => Number(b.id))
   );
   const visualSessions = state.sessions.filter((s) => !audioBookIds.has(Number(s.book_id)));
   const focusAll = visualSessions.filter((s) => s.is_focused !== false);
@@ -504,12 +366,6 @@ function formatHoursMinutes(hours) {
   return hInt > 0 ? `~${hInt}h ${String(mInt).padStart(2, "0")}` : `~${Math.max(1, mInt)} min`;
 }
 
-function localDateKey(dInput) {
-  const d = dInput instanceof Date ? dInput : new Date(dInput);
-  if (isNaN(d.getTime())) return "";
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 const MAGAZINE_FREQUENCIES = [
   { value: "", label: "Aucune / Arrêtée" },
   { value: "weekly", label: "Hebdomadaire (7 j)" },
@@ -525,24 +381,11 @@ function isMonthlyGranularityFreq(freq) {
   return ["monthly", "bimonthly", "quarterly", "semiannual", "annual"].includes(freq);
 }
 
-function localMonthKey(dInput) {
-  const d = dInput instanceof Date ? dInput : new Date(dInput);
-  if (isNaN(d.getTime())) return "";
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
 function addMonthsToYm(ymOrIso, monthsToAdd) {
   const m = String(ymOrIso || "").match(/^(\d{4})-(\d{2})/);
   if (!m) return "";
   const dt = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1 + monthsToAdd, 1);
   return localMonthKey(dt);
-}
-
-function formatFrenchMonthYear(ymOrIso) {
-  const m = String(ymOrIso || "").match(/^(\d{4})-(\d{2})/);
-  if (!m) return "";
-  const months = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
-  return `${months[parseInt(m[2], 10) - 1] || m[2]} ${m[1]}`;
 }
 
 function addPeriodToIsoDate(isoDate, freq) {
@@ -1414,20 +1257,7 @@ window.saveBookTargetDate = async function (bookId, clearDate = false) {
   }
 };
 
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function formatMonthYearFrench(yyyyMm) {
-  if (!yyyyMm || !yyyyMm.includes("-")) return yyyyMm || "";
-  const [y, m] = yyyyMm.split("-");
-  const mIdx = parseInt(m, 10) - 1;
-  return mIdx >= 0 && mIdx < 12 ? `${FRENCH_MONTHS[mIdx]} ${y}` : yyyyMm;
-}
+const formatMonthYearFrench = formatFrenchMonthYear;
 
 window.switchTab = async function (tab) {
   if (state.activeTab === "add" && tab !== "add" && state.cameraActive) {
@@ -2065,7 +1895,6 @@ function renderSagasResultsHtml(resultsEl) {
     "En cours": "📖",
     "Bibliothèque": "📚",
     "Wishlist": "💫",
-    "À acheter": "🛒",
     "DNF": "❌"
   };
 
@@ -2161,7 +1990,7 @@ function renderSagaDetailTimeline(seriesName, externalVolumes = [], loadingExter
         const b = r.book;
         const col = STATUS_COLORS[b.status] || "#64748B";
         return `
-          <div onclick="window.openBookDetailModal(${b.id}, 'info')" style="cursor:pointer;display:flex;gap:10px;align-items:center;background:rgba(30,41,59,0.75);padding:9px 10px;border-radius:10px;border:1px solid ${col}55;">
+          <div onclick="window.openBookDetailModal(${b.id}, 'info', true)" style="cursor:pointer;display:flex;gap:10px;align-items:center;background:rgba(30,41,59,0.75);padding:9px 10px;border-radius:10px;border:1px solid ${col}55;">
             ${b.cover_url
               ? `<img src="${escapeHtml(b.cover_url)}" style="width:42px;height:62px;object-fit:cover;border-radius:5px;flex-shrink:0;" />`
               : `<div style="width:42px;height:62px;background:#334155;border-radius:5px;display:flex;align-items:center;justify-content:center;">📖</div>`
@@ -2197,7 +2026,7 @@ function renderSagaDetailTimeline(seriesName, externalVolumes = [], loadingExter
               </div>
               <div style="display:flex;gap:6px;margin-top:6px;">
                 <button class="btn" style="padding:3px 8px;font-size:0.72rem;color:#E879F9;border-color:rgba(232,121,249,0.4);" onclick="window.quickAddSagaVolume(${r.extIdx}, 'Wishlist')">💫 + Wishlist</button>
-                <button class="btn" style="padding:3px 8px;font-size:0.72rem;color:#38BDF8;border-color:rgba(56,189,248,0.4);" onclick="window.quickAddSagaVolume(${r.extIdx}, 'À acheter')">🛒 + À acheter</button>
+                <button class="btn" style="padding:3px 8px;font-size:0.72rem;color:#38BDF8;border-color:rgba(56,189,248,0.4);" onclick="window.quickAddSagaVolume(${r.extIdx}, 'Bibliothèque')">📚 + À lire</button>
               </div>
             </div>
           </div>
@@ -2457,28 +2286,40 @@ window.startPickedBook = async function (bookId) {
 function renderLibraryResultsOnly() {
   const resultsEl = document.getElementById("lib-results-box");
   if (!resultsEl) return;
-  if (state.libFilter === "🐉 Mes Sagas") {
+  if (state.libViewMode === "sagas") {
     renderSagasResultsHtml(resultsEl);
     return;
   }
-  const curMonth = new Date().toISOString().slice(0, 7);
+  const curMonth = localMonthKey(new Date());
 
   let filtered = state.books.filter((b) => {
-    if (state.libFilter === "En cours") return b.status === "En cours";
-    if (state.libFilter === "À lire") return b.status === "Bibliothèque";
+    const st = normalizeBookStatus(b.status);
+    if (state.libFilter === "En cours") return st === "En cours";
+    if (state.libFilter === "À lire") return st === "Bibliothèque";
     if (state.libFilter === "PAL du mois") return b.pal_month === curMonth;
-    if (state.libFilter === "Terminé") return b.status === "Terminé";
-    if (state.libFilter === "Wishlist") return b.status === "Wishlist";
-    if (state.libFilter === "À acheter") return b.status === "À acheter";
-    if (state.libFilter === "DNF") return b.status === "DNF";
+    if (state.libFilter === "Terminé") return st === "Terminé";
+    if (state.libFilter === "Wishlist") return st === "Wishlist";
+    if (state.libFilter === "DNF") return st === "DNF";
     if (state.libFilter === "🤝 Prêtés") return Boolean((b.loaned_to || "").trim());
     return true;
   });
+
+  if (state.libGenre && state.libGenre !== "Tous") {
+    const gTarget = state.libGenre.toLowerCase();
+    filtered = filtered.filter((b) => (b.genres || []).some((g) => g.toLowerCase() === gTarget));
+  }
 
   if (state.libSubgenre && state.libSubgenre !== "Tous") {
     const target = state.libSubgenre.toLowerCase();
     filtered = filtered.filter((b) =>
       (b.fantasy_subgenres || []).some((s) => s.toLowerCase() === target)
+    );
+  }
+
+  if (state.libTrope && state.libTrope !== "Tous") {
+    const tTarget = state.libTrope.toLowerCase();
+    filtered = filtered.filter((b) =>
+      (b.tags || []).some((t) => t.toLowerCase() === tTarget)
     );
   }
 
@@ -2495,16 +2336,40 @@ function renderLibraryResultsOnly() {
     );
   }
 
+  // Tri de la bibliothèque
+  filtered = [...filtered].sort((a, b) => {
+    if (state.libSort === "finished") {
+      return String(b.finished_at || "").localeCompare(String(a.finished_at || "")) || (Number(b.id) - Number(a.id));
+    }
+    if (state.libSort === "rating") {
+      return (Number(b.rating_global || 0) - Number(a.rating_global || 0)) || (Number(b.id) - Number(a.id));
+    }
+    if (state.libSort === "pages_desc") {
+      return (Number(b.page_count || 0) - Number(a.page_count || 0));
+    }
+    if (state.libSort === "pages_asc") {
+      return (Number(a.page_count || 0) - Number(b.page_count || 0));
+    }
+    if (state.libSort === "title") {
+      return String(a.title || "").localeCompare(String(b.title || ""), "fr");
+    }
+    if (state.libSort === "author") {
+      return String(a.author || "").localeCompare(String(b.author || ""), "fr");
+    }
+    return Number(b.id) - Number(a.id);
+  });
+
   const cardsHtml = filtered
     .map((b) => {
-      const col = STATUS_COLORS[b.status] || "#64748B";
+      const st = normalizeBookStatus(b.status);
+      const col = STATUS_COLORS[st] || "#64748B";
       const curP = Number(b.current_page || 0);
       const totP = Math.max(Number(b.page_count || 1), 1);
       const pct = Math.min(100, Math.round((curP / totP) * 100));
       const cover = b.cover_url
         ? `<img src="${escapeHtml(b.cover_url)}" style="width:64px;height:96px;object-fit:cover;border-radius:8px;flex-shrink:0;" />`
         : `<div style="width:64px;height:96px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.4rem;flex-shrink:0;">📖</div>`;
-      const rating = b.rating_global ? `<span style="color:#FBBF24;font-size:0.78rem;font-weight:700;">⭐ ${Number(b.rating_global).toFixed(2).replace(/\.?0+$/, "")}/5</span>` : "";
+      const rating = b.rating_global ? `<span style="color:#FBBF24;font-size:0.78rem;font-weight:700;flex-shrink:0;">⭐ ${Number(b.rating_global).toFixed(2).replace(/\.?0+$/, "")}/5</span>` : "";
       const series = b.series_name
         ? `<div style="font-size:0.75rem;color:var(--primary-light);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.series_name)}${b.series_volume ? ` • T.${b.series_volume}` : ""}</div>`
         : "";
@@ -2512,7 +2377,7 @@ function renderLibraryResultsOnly() {
         ? `<div style="font-size:0.71rem;color:#E879F9;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">✨ ${escapeHtml(b.fantasy_subgenres.join(" • "))}</div>`
         : "";
       const rereadTag = Array.isArray(b.read_history) && b.read_history.length > 0
-        ? `<span style="margin-left:5px;font-size:0.68rem;font-weight:700;color:#38BDF8;">🔁 ×${b.read_history.length + (b.status === "Terminé" ? 1 : 0)}</span>`
+        ? `<span style="margin-left:5px;font-size:0.68rem;font-weight:700;color:#38BDF8;">🔁 ×${b.read_history.length + (st === "Terminé" ? 1 : 0)}</span>`
         : "";
       const loanLine = (b.loaned_to || "").trim()
         ? `<div style="font-size:0.71rem;color:#FBBF24;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🤝 Prêté à ${escapeHtml(b.loaned_to)}${b.loaned_at ? ` (${b.loaned_at.split("-").reverse().slice(0, 2).join("/")})` : ""}</div>`
@@ -2532,7 +2397,7 @@ function renderLibraryResultsOnly() {
             : ""));
       const footer = isMag
         ? `<div style="font-size:0.72rem;color:#FBBF24;margin-top:4px;">📰 ${magIssues.length} numéro(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${magInProg ? ` • ${magInProg} en cours` : ""}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer"}</div>`
-        : (b.status === "En cours"
+        : (st === "En cours"
           ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
              <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${curP} / ${totP} p. (${pct}%)</div>`
           : `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">${totP} p.${b.pal_month ? ` • 🎯 PAL ${formatMonthYearFrench(b.pal_month)}` : ""}</div>`);
@@ -2543,13 +2408,10 @@ function renderLibraryResultsOnly() {
           <div style="flex:1;min-width:0;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;gap:4px;">
               <div style="display:flex;flex-wrap:wrap;gap:3px;align-items:center;min-width:0;">
-                <span class="status-badge" style="background:${col}22;color:${col};border:1px solid ${col}55;">${escapeHtml(b.status)}</span>
+                <span class="status-badge" style="background:${col}22;color:${col};border:1px solid ${col}55;">${escapeHtml(st)}</span>
                 ${rereadTag}${magRelBadge}
               </div>
-              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-                ${rating}
-                <button type="button" title="Supprimer de la bibliothèque" onclick="event.stopPropagation(); window.removeBook(${b.id});" style="background:transparent;border:none;color:var(--muted);cursor:pointer;padding:2px 4px;font-size:0.82rem;line-height:1;opacity:0.7;">🗑️</button>
-              </div>
+              ${rating}
             </div>
             <div style="font-weight:700;font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.title)}</div>
             <div style="font-size:0.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.author)}</div>
@@ -2563,8 +2425,12 @@ function renderLibraryResultsOnly() {
     })
     .join("");
 
+  const showPickerHint = ["Tous", "À lire", "PAL du mois"].includes(state.libFilter);
   resultsEl.innerHTML = `
-    <div style="font-size:0.78rem;color:var(--muted);margin-bottom:10px;"><b>${filtered.length}</b> livre(s)</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+      <span style="font-size:0.78rem;color:var(--muted);"><b>${filtered.length}</b> livre(s)</span>
+      ${showPickerHint ? `<button class="btn" style="padding:5px 10px;font-size:0.75rem;color:var(--primary-light);border-color:rgba(129,140,248,0.4);" onclick="window.openPalPickerModal(true)">🎲 Que lire maintenant ?</button>` : ""}
+    </div>
     <div class="lib-grid">
       ${cardsHtml || `<div style="text-align:center;color:var(--muted);padding:30px;">Aucun livre ne correspond à vos filtres.</div>`}
     </div>
@@ -2574,16 +2440,30 @@ function renderLibraryResultsOnly() {
 
 function renderLibraryView() {
   const el = document.getElementById("view-library");
+  const isSagas = state.libViewMode === "sagas";
   const hasLoaned = state.books.some((b) => Boolean((b.loaned_to || "").trim()));
-  const pills = ["Tous", "En cours", "À lire", "PAL du mois", "🐉 Mes Sagas", ...(hasLoaned ? ["🤝 Prêtés"] : []), "Terminé", "Wishlist", "À acheter", "DNF"];
+  const pills = ["Tous", "En cours", "À lire", "PAL du mois", ...(hasLoaned ? ["🤝 Prêtés"] : []), "Terminé", "Wishlist", "DNF"];
+  const sagaCount = new Set(state.books.map((b) => (b.series_name || "").trim().toLowerCase()).filter(Boolean)).size;
+  const activeAdvCount =
+    (state.libSort !== "recent" ? 1 : 0) +
+    (state.libGenre !== "Tous" ? 1 : 0) +
+    (state.libSubgenre !== "Tous" ? 1 : 0) +
+    (state.libTrope !== "Tous" ? 1 : 0);
 
-  // Monte le squelette de recherche une seule fois pour ne JAMAIS détruire l'<input> ni fermer le clavier mobile !
+  // Tropes réellement présents dans la bibliothèque (+ liste officielle)
+  const usedTropes = Array.from(
+    new Set(
+      state.books.flatMap((b) => Array.isArray(b.tags) ? b.tags.map((t) => t.trim()).filter(Boolean) : [])
+    )
+  ).sort((a, b) => a.localeCompare(b, "fr"));
+  const tropeOptions = usedTropes.length > 0 ? usedTropes : VALID_BOOK_TROPES;
+
   if (!document.getElementById("lib-search-input")) {
     el.innerHTML = `
-      <div style="display:flex;gap:6px;margin-bottom:10px;">
-        <input type="search" id="lib-search-input" placeholder="🔍 Titre, auteur, saga, sous-genre..." value="${escapeHtml(state.libSearch)}" oninput="window.setLibSearch(this.value)" />
-        <button class="btn" style="padding:10px 11px;flex-shrink:0;" title="Piocheur de PAL" onclick="window.openPalPickerModal(true)">🎲</button>
-        <button class="btn" style="padding:10px 11px;flex-shrink:0;" onclick="window.toggleLibAdv()">⚙️</button>
+      <div id="lib-mode-switch"></div>
+      <div id="lib-toolbar-row" style="display:flex;gap:6px;margin-bottom:10px;">
+        <input type="search" id="lib-search-input" placeholder="🔍 Titre, auteur, saga, trope..." value="${escapeHtml(state.libSearch)}" oninput="window.setLibSearch(this.value)" />
+        <button id="lib-adv-btn" class="btn" style="padding:10px 12px;flex-shrink:0;font-size:0.8rem;" onclick="window.toggleLibAdv()">⚙️ Filtres</button>
       </div>
       <div id="lib-adv-box"></div>
       <div id="lib-pills-box" class="pills-row"></div>
@@ -2596,31 +2476,98 @@ function renderLibraryView() {
     }
   }
 
+  const modeSwitchEl = document.getElementById("lib-mode-switch");
+  if (modeSwitchEl) {
+    modeSwitchEl.innerHTML = `
+      <div class="mode-toggle" style="margin-bottom:10px;">
+        <button class="mode-btn ${!isSagas ? "active-focus" : ""}" onclick="window.setLibViewMode('books')">
+          📚 Mes Livres (${state.books.length})
+        </button>
+        <button class="mode-btn ${isSagas ? "active-focus" : ""}" onclick="window.setLibViewMode('sagas')">
+          🐉 Mes Sagas (${sagaCount})
+        </button>
+      </div>
+    `;
+  }
+
+  const toolbarRow = document.getElementById("lib-toolbar-row");
+  if (toolbarRow) toolbarRow.style.display = isSagas ? "none" : "flex";
+
+  const advBtn = document.getElementById("lib-adv-btn");
+  if (advBtn) {
+    advBtn.innerHTML = activeAdvCount > 0 ? `⚙️ Filtres (${activeAdvCount})` : `⚙️ Tri & Filtres`;
+    advBtn.style.borderColor = activeAdvCount > 0 ? "var(--primary-light)" : "";
+    advBtn.style.color = activeAdvCount > 0 ? "var(--primary-light)" : "";
+  }
+
   const advEl = document.getElementById("lib-adv-box");
   if (advEl) {
-    advEl.innerHTML = state.libAdvOpen ? `
+    advEl.innerHTML = (!isSagas && state.libAdvOpen) ? `
       <div class="card" style="padding:12px;margin-bottom:10px;">
-        <label style="margin-top:0;">✨ Filtrer par Sous-genre</label>
-        <select onchange="window.setLibSubgenre(this.value)">
-          <option value="Tous" ${state.libSubgenre === "Tous" ? "selected" : ""}>Tous les sous-genres</option>
-          ${ALL_SUBGENRES.map((s) => `<option value="${escapeHtml(s)}" ${state.libSubgenre === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
-        </select>
+        <div class="grid-2">
+          <div>
+            <label style="margin-top:0;">↕️ Trier par</label>
+            <select onchange="window.setLibSort(this.value)">
+              <option value="recent" ${state.libSort === "recent" ? "selected" : ""}>Ajout récent</option>
+              <option value="finished" ${state.libSort === "finished" ? "selected" : ""}>Date de fin de lecture</option>
+              <option value="rating" ${state.libSort === "rating" ? "selected" : ""}>Meilleure note (★)</option>
+              <option value="pages_desc" ${state.libSort === "pages_desc" ? "selected" : ""}>Pages (décroissant)</option>
+              <option value="pages_asc" ${state.libSort === "pages_asc" ? "selected" : ""}>Pages (croissant)</option>
+              <option value="title" ${state.libSort === "title" ? "selected" : ""}>Titre (A → Z)</option>
+              <option value="author" ${state.libSort === "author" ? "selected" : ""}>Auteur (A → Z)</option>
+            </select>
+          </div>
+          <div>
+            <label style="margin-top:0;">📚 Genre principal</label>
+            <select onchange="window.setLibGenre(this.value)">
+              <option value="Tous" ${state.libGenre === "Tous" ? "selected" : ""}>Tous les genres</option>
+              ${MAIN_GENRES.map((g) => `<option value="${escapeHtml(g)}" ${state.libGenre === g ? "selected" : ""}>${escapeHtml(g)}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:8px;">
+          <div>
+            <label style="margin-top:0;">✨ Sous-genre</label>
+            <select onchange="window.setLibSubgenre(this.value)">
+              <option value="Tous" ${state.libSubgenre === "Tous" ? "selected" : ""}>Tous les sous-genres</option>
+              ${(state.libGenre !== "Tous" ? getSubgenresForGenres(state.libGenre) : ALL_SUBGENRES).map((s) => `<option value="${escapeHtml(s)}" ${state.libSubgenre === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label style="margin-top:0;">🏷️ Trope / Tag</label>
+            <select onchange="window.setLibTrope(this.value)">
+              <option value="Tous" ${state.libTrope === "Tous" ? "selected" : ""}>Tous les tropes</option>
+              ${tropeOptions.map((t) => `<option value="${escapeHtml(t)}" ${state.libTrope === t ? "selected" : ""}>${escapeHtml(t)}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        ${activeAdvCount > 0 ? `
+          <button class="btn" style="width:100%;margin-top:10px;padding:7px;font-size:0.76rem;" onclick="window.resetLibFilters()">
+            ↺ Réinitialiser le tri et les filtres
+          </button>
+        ` : ""}
       </div>
     ` : "";
   }
 
   const pillsEl = document.getElementById("lib-pills-box");
   if (pillsEl) {
+    pillsEl.style.display = isSagas ? "none" : "flex";
     pillsEl.innerHTML = pills
       .map(
         (p) =>
-          `<button class="pill ${state.libFilter === p ? "active" : ""}" onclick="window.setLibFilter('${p}')">${p}</button>`
+          `<button class="pill ${state.libFilter === p ? "active" : ""}" onclick="window.setLibFilter('${escapeJsAttr(p)}')">${escapeHtml(p)}</button>`
       )
       .join("");
   }
 
   renderLibraryResultsOnly();
 }
+
+window.setLibViewMode = function (mode) {
+  state.libViewMode = mode === "sagas" ? "sagas" : "books";
+  renderLibraryView();
+};
 
 window.setLibFilter = function (f) {
   state.libFilter = f;
@@ -2637,8 +2584,32 @@ window.toggleLibAdv = function () {
   renderLibraryView();
 };
 
+window.setLibSort = function (s) {
+  state.libSort = s;
+  renderLibraryView();
+};
+
+window.setLibGenre = function (g) {
+  state.libGenre = g;
+  state.libSubgenre = "Tous";
+  renderLibraryView();
+};
+
 window.setLibSubgenre = function (s) {
   state.libSubgenre = s;
+  renderLibraryView();
+};
+
+window.setLibTrope = function (t) {
+  state.libTrope = t;
+  renderLibraryView();
+};
+
+window.resetLibFilters = function () {
+  state.libSort = "recent";
+  state.libGenre = "Tous";
+  state.libSubgenre = "Tous";
+  state.libTrope = "Tous";
   renderLibraryView();
 };
 
@@ -2668,10 +2639,209 @@ function renderAddView() {
     )
     .join("");
 
+  const hasDraftBook = Boolean((d.title || "").trim() || state.addFormManualOpen);
+  const currentGenreList = String(d.genres || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const isAudioDraft = /audio/i.test(d.format || "");
+
+  const formCardHtml = !hasDraftBook ? `
+    <div style="display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap;margin-top:6px;padding:8px 4px;font-size:0.8rem;color:var(--muted);">
+      <a href="#" onclick="event.preventDefault();window.openManualBookDraft();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">✍️ Saisir un livre manuellement</a>
+      <span>•</span>
+      <a href="#" onclick="event.preventDefault();window.openCsvImportModal();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">📥 Importer un CSV</a>
+    </div>
+  ` : `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px;">
+        <div style="display:flex;gap:12px;align-items:center;min-width:0;">
+          ${d.cover_url
+            ? `<img src="${escapeHtml(d.cover_url)}" style="width:56px;height:84px;object-fit:cover;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,0.4);flex-shrink:0;" />`
+            : `<div style="width:56px;height:84px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.4rem;flex-shrink:0;">📖</div>`
+          }
+          <div style="min-width:0;">
+            <div style="font-weight:800;font-size:1rem;">📝 Fiche du livre</div>
+            <div style="font-size:0.78rem;color:var(--muted);">Vérifiez l'essentiel avant d'ajouter.</div>
+          </div>
+        </div>
+        <button type="button" class="btn" style="padding:5px 10px;font-size:0.75rem;flex-shrink:0;" onclick="window.resetAddDraft()">↺ Vider</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Titre *</label>
+          <input id="add-title" value="${escapeHtml(d.title)}" oninput="window.syncAddDraft()" placeholder="Titre de l'ouvrage" />
+        </div>
+        <div>
+          <label>Auteur *</label>
+          <input id="add-author" value="${escapeHtml(d.author)}" oninput="window.syncAddDraft()" placeholder="Nom de l'auteur" />
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div>
+          <label>Pages *</label>
+          <input type="number" id="add-pages" value="${escapeHtml(d.page_count)}" oninput="window.syncAddDraft()" />
+        </div>
+        <div>
+          <label>Format</label>
+          <select id="add-format" onchange="window.onAddFormatChange()">
+            ${BOOK_FORMATS.map((f) => `<option value="${escapeHtml(f)}" ${d.format === f ? "selected" : ""}>${escapeHtml(f)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Statut initial</label>
+          <select id="add-status" onchange="window.syncAddDraft()">
+            ${BOOK_STATUSES.map((s) => `<option value="${escapeHtml(s)}" ${normalizeBookStatus(d.status) === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Série / Saga (opt.)</label>
+          <input id="add-series" value="${escapeHtml(d.series_name)}" oninput="window.syncAddDraft()" placeholder="Nom de la saga" />
+        </div>
+        <div>
+          <label>Tome (opt.)</label>
+          <input type="number" step="0.5" id="add-vol" value="${escapeHtml(d.series_volume)}" oninput="window.syncAddDraft()" placeholder="Ex: 1" />
+        </div>
+      </div>
+
+      <div id="add-audio-dur-row" style="display:${isAudioDraft ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
+        <div style="font-size:0.8rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">🎧 Durée totale du livre audio (optionnel)</div>
+        <div class="grid-2">
+          <div>
+            <label style="font-size:0.74rem;">Heures</label>
+            <input type="number" min="0" id="add-audio-h" value="${escapeHtml(d.audio_duration_hours)}" oninput="window.syncAddDraft()" placeholder="Ex: 14" />
+          </div>
+          <div>
+            <label style="font-size:0.74rem;">Minutes</label>
+            <input type="number" min="0" max="59" id="add-audio-m" value="${escapeHtml(d.audio_duration_mins)}" oninput="window.syncAddDraft()" placeholder="Ex: 30" />
+          </div>
+        </div>
+      </div>
+
+      <div id="add-mag-issues-row" style="display:${d.format === "Magazine / Revue" ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);">
+        <div style="font-size:0.8rem;font-weight:700;color:#FBBF24;margin-bottom:4px;">📰 Numéros & Hors-Séries à suivre (optionnel)</div>
+        <div class="grid-2">
+          <div>
+            <label style="font-size:0.74rem;margin-top:2px;">Numéros / plages / HS</label>
+            <input id="add-mag-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="Ex: 570-584, HS 12" />
+          </div>
+          <div>
+            <label style="font-size:0.74rem;margin-top:2px;">Statut de ces numéros</label>
+            <select id="add-mag-issues-status" onchange="window.syncAddDraft()">
+              ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div style="margin-top:6px;">
+          <label style="font-size:0.74rem;margin-top:2px;">📅 Périodicité (alerte nouveau numéro)</label>
+          <select id="add-mag-frequency" onchange="window.syncAddDraft()">
+            ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(d.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
+          </select>
+        </div>
+        ${d.magazine_est_current_num ? `
+          <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(245,158,11,0.35);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:0.75rem;color:var(--text);">
+              💡 Dernier n° actuel estimé : <b style="color:#FBBF24;">n° ${d.magazine_est_current_num}</b>${d.magazine_est_current_label ? ` <span style="color:var(--muted);">(${escapeHtml(d.magazine_est_current_label)})</span>` : ""}
+            </div>
+            <button type="button" class="btn" style="padding:4px 9px;font-size:0.73rem;flex-shrink:0;" onclick="window.useEstimatedLatestMagIssue(${d.magazine_est_current_num})">
+              Utiliser n° ${d.magazine_est_current_num}
+            </button>
+          </div>
+        ` : ""}
+      </div>
+
+      <label>📚 Genre principal</label>
+      <div class="chips-wrap" style="margin-bottom:6px;">
+        ${MAIN_GENRES.map((mg) => {
+          const sel = currentGenreList.some((x) => x.toLowerCase() === mg.toLowerCase());
+          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleDraftMainGenre('${escapeJsAttr(mg)}')">${escapeHtml(mg)}</span>`;
+        }).join("")}
+      </div>
+
+      <label>✨ Sous-genres</label>
+      <div class="chips-wrap" style="margin-bottom:6px;">
+        ${getSubgenresForGenres(d.genres, d.fantasy_subgenres).map((sg) => {
+          const sel = (d.fantasy_subgenres || []).includes(sg);
+          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleDraftSubgenre('${escapeJsAttr(sg)}')">${escapeHtml(sg)}</span>`;
+        }).join("")}
+      </div>
+
+      <div>
+        <label>🏷️ Tropes & Tags (séparés par virgules)</label>
+        <input id="add-tags" value="${escapeHtml(d.tags)}" oninput="window.syncAddDraft()" placeholder="Ex: Enemies to Lovers, Huis clos, Magie" />
+        ${(typeof location !== "undefined" && /staging/i.test(location.hostname) && d.ai_debug) ? `<div style="font-size:0.7rem;margin-top:3px;color:${d.ai_debug.startsWith("🤖") ? "#34D399" : "var(--muted)"};">${escapeHtml(d.ai_debug)}</div>` : ""}
+      </div>
+
+      <details style="margin-top:12px;background:rgba(15,23,42,0.5);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
+        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">⚙️ Détails & PAL (Prix, Éditeur, ISBN, Mois PAL...)</summary>
+        <div style="margin-top:8px;">
+          <div class="grid-2">
+            <div>
+              <label style="margin-top:2px;">Mois de la PAL</label>
+              <select id="add-pal-m" onchange="window.syncAddDraft()">
+                ${["Aucun", ...FRENCH_MONTHS].map((m) => `<option value="${m}" ${d.pal_month_name === m ? "selected" : ""}>${m}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label style="margin-top:2px;">Année de la PAL</label>
+              <select id="add-pal-y" onchange="window.syncAddDraft()">
+                ${years.map((y) => `<option value="${y}" ${String(d.pal_year_val) === y ? "selected" : ""}>${y}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="grid-3">
+            <div>
+              <label>Prix (€)</label>
+              <input type="number" step="0.1" id="add-price" value="${escapeHtml(d.price)}" oninput="window.syncAddDraft()" placeholder="Ex: 22.90" />
+            </div>
+            <div>
+              <label>Chapitres</label>
+              <input type="number" id="add-chaps" value="${escapeHtml(d.chapter_count)}" oninput="window.syncAddDraft()" placeholder="0" />
+            </div>
+            <div>
+              <label>Note comm. (/5)</label>
+              <input type="number" step="0.05" id="add-pop" value="${escapeHtml(d.popularity_score)}" oninput="window.syncAddDraft()" placeholder="Ex: 4.15" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div>
+              <label>Éditeur</label>
+              <input id="add-publisher" value="${escapeHtml(d.publisher)}" oninput="window.syncAddDraft()" />
+            </div>
+            <div>
+              <label>Pays auteur</label>
+              <input id="add-country" value="${escapeHtml(d.author_country)}" oninput="window.syncAddDraft()" />
+            </div>
+            <div>
+              <label>Année</label>
+              <input type="number" id="add-year" value="${escapeHtml(d.publication_year)}" oninput="window.syncAddDraft()" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label>ISBN-13</label>
+              <input id="add-isbn" value="${escapeHtml(d.isbn)}" oninput="window.syncAddDraft()" />
+            </div>
+            <div>
+              <label>URL Couverture</label>
+              <input id="add-cover" value="${escapeHtml(d.cover_url)}" oninput="window.syncAddDraft()" placeholder="https://..." />
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:14px;" onclick="window.submitNewBook()">
+        💾 Enregistrer dans ma bibliothèque
+      </button>
+    </div>
+  `;
+
   el.innerHTML = `
     <div class="mode-toggle" style="margin-bottom:12px;">
       <button class="mode-btn ${isCam ? "active-focus" : ""}" onclick="window.setAddMode('camera')">
-        📷 Scanner le code-barres (Vidéo)
+        📷 Scanner le code-barres
       </button>
       <button class="mode-btn ${!isCam ? "active-focus" : ""}" onclick="window.setAddMode('search')">
         🔍 Recherche ISBN / Titre
@@ -2754,11 +2924,14 @@ function renderAddView() {
         <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
           ${[
             { fmt: "Broché", label: "📖 Papier" },
-            { fmt: "Numérique", label: "📱 Liseuse" },
-            { fmt: "Audio", label: "🎧 Audio" },
+            { fmt: "Numérique (E-book)", label: "📱 Liseuse" },
+            { fmt: "Livre Audio", label: "🎧 Audio" },
             { fmt: "Magazine / Revue", label: "📰 Revue" }
           ].map((opt) => {
-            const isSel = (opt.fmt === "Broché" && ["Broché", "Poche", "Relié"].includes(d.format)) || d.format === opt.fmt;
+            const isSel = (opt.fmt === "Broché" && ["Broché", "Poche", "Relié / Collector", "Relié"].includes(d.format)) ||
+              (opt.fmt === "Numérique (E-book)" && /num[ée]rique/i.test(d.format || "")) ||
+              (opt.fmt === "Livre Audio" && /audio/i.test(d.format || "")) ||
+              d.format === opt.fmt;
             return `<button type="button" class="pill quick-fmt-pill ${isSel ? "active" : ""}" data-fmt="${opt.fmt}" style="padding:5px 10px;font-size:0.76rem;" onclick="window.setQuickAddFormat('${opt.fmt}')">${opt.label}</button>`;
           }).join("")}
         </div>
@@ -2775,202 +2948,40 @@ function renderAddView() {
       </div>
     `}
 
-    <div class="card">
-      <div style="display:flex;gap:14px;align-items:center;margin-bottom:10px;">
-        ${d.cover_url
-          ? `<img src="${escapeHtml(d.cover_url)}" style="width:66px;height:98px;object-fit:cover;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,0.4);" />`
-          : `<div style="width:66px;height:98px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.5rem;">📝</div>`
-        }
-        <div>
-          <div style="font-weight:800;font-size:1.05rem;">📝 Fiche complète du livre</div>
-          <div style="font-size:0.8rem;color:var(--muted);">Vérifiez ou ajustez les informations avant d'enregistrer.</div>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Titre du livre *</label>
-          <input id="add-title" value="${escapeHtml(d.title)}" oninput="window.syncAddDraft()" placeholder="Titre de l'ouvrage" />
-        </div>
-        <div>
-          <label>Auteur *</label>
-          <input id="add-author" value="${escapeHtml(d.author)}" oninput="window.syncAddDraft()" placeholder="Nom de l'auteur" />
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Série / Saga</label>
-          <input id="add-series" value="${escapeHtml(d.series_name)}" oninput="window.syncAddDraft()" placeholder="Nom de la saga" />
-        </div>
-        <div>
-          <label>Numéro de tome / parution</label>
-          <input type="number" step="0.5" id="add-vol" value="${escapeHtml(d.series_volume)}" oninput="window.syncAddDraft()" placeholder="Ex: 1 ou n° 45" />
-        </div>
-      </div>
-
-      <div class="grid-3">
-        <div>
-          <label>Nombre de pages *</label>
-          <input type="number" id="add-pages" value="${escapeHtml(d.page_count)}" oninput="window.syncAddDraft()" />
-        </div>
-        <div>
-          <label>Chapitres</label>
-          <input type="number" id="add-chaps" value="${escapeHtml(d.chapter_count)}" oninput="window.syncAddDraft()" placeholder="0" />
-        </div>
-        <div>
-          <label>Prix (€)</label>
-          <input type="number" step="0.1" id="add-price" value="${escapeHtml(d.price)}" oninput="window.syncAddDraft()" placeholder="Ex: 22.90" />
-        </div>
-      </div>
-
-      <div class="grid-3">
-        <div>
-          <label>Format</label>
-          <select id="add-format" onchange="window.onAddFormatChange()">
-            ${["Broché", "Poche", "Relié", "Numérique", "Audio", "Magazine / Revue"].map((f) => `<option value="${f}" ${d.format === f ? "selected" : ""}>${f}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Éditeur</label>
-          <input id="add-publisher" value="${escapeHtml(d.publisher)}" oninput="window.syncAddDraft()" />
-        </div>
-        <div>
-          <label>Pays de l'auteur</label>
-          <input id="add-country" value="${escapeHtml(d.author_country)}" oninput="window.syncAddDraft()" />
-        </div>
-      </div>
-
-      <div id="add-audio-dur-row" style="display:${d.format === "Audio" ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
-        <div style="font-size:0.8rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">🎧 Durée totale du livre audio (optionnel)</div>
-        <div class="grid-2">
-          <div>
-            <label style="font-size:0.74rem;">Heures</label>
-            <input type="number" min="0" id="add-audio-h" value="${escapeHtml(d.audio_duration_hours)}" oninput="window.syncAddDraft()" placeholder="Ex: 14" />
-          </div>
-          <div>
-            <label style="font-size:0.74rem;">Minutes</label>
-            <input type="number" min="0" max="59" id="add-audio-m" value="${escapeHtml(d.audio_duration_mins)}" oninput="window.syncAddDraft()" placeholder="Ex: 30" />
-          </div>
-        </div>
-      </div>
-
-      <div id="add-mag-issues-row" style="display:${d.format === "Magazine / Revue" ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);">
-        <div style="font-size:0.8rem;font-weight:700;color:#FBBF24;margin-bottom:4px;">📰 Numéros & Hors-Séries à suivre (optionnel)</div>
-        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:6px;">
-          Saisissez des numéros séparés par des virgules, des plages ou des HS (ex : <b>570-584, 590, HS 12</b>). Vous pourrez aussi les gérer à tout moment depuis la fiche de la revue.
-        </div>
-        <div class="grid-2">
-          <div>
-            <label style="font-size:0.74rem;margin-top:2px;">Numéros / plages / HS</label>
-            <input id="add-mag-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="Ex: 570-584, HS 12" />
-          </div>
-          <div>
-            <label style="font-size:0.74rem;margin-top:2px;">Statut de ces numéros</label>
-            <select id="add-mag-issues-status" onchange="window.syncAddDraft()">
-              ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
-            </select>
-          </div>
-        </div>
-        <div style="margin-top:6px;">
-          <label style="font-size:0.74rem;margin-top:2px;">📅 Périodicité (alerte nouveau numéro)</label>
-          <select id="add-mag-frequency" onchange="window.syncAddDraft()">
-            ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(d.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
-          </select>
-        </div>
-        ${d.magazine_est_current_num ? `
-          <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(245,158,11,0.35);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <div style="font-size:0.75rem;color:var(--text);">
-              💡 Dernier n° actuel estimé : <b style="color:#FBBF24;">n° ${d.magazine_est_current_num}</b>${d.magazine_est_current_label ? ` <span style="color:var(--muted);">(${escapeHtml(d.magazine_est_current_label)})</span>` : ""}
-            </div>
-            <button type="button" class="btn" style="padding:4px 9px;font-size:0.73rem;flex-shrink:0;" onclick="window.useEstimatedLatestMagIssue(${d.magazine_est_current_num})">
-              Utiliser n° ${d.magazine_est_current_num}
-            </button>
-          </div>
-        ` : ""}
-      </div>
-
-      <div class="grid-3">
-        <div>
-          <label>ISBN-13</label>
-          <input id="add-isbn" value="${escapeHtml(d.isbn)}" oninput="window.syncAddDraft()" />
-        </div>
-        <div>
-          <label>Année</label>
-          <input type="number" id="add-year" value="${escapeHtml(d.publication_year)}" oninput="window.syncAddDraft()" />
-        </div>
-        <div>
-          <label>Note communauté (/5)</label>
-          <input type="number" step="0.05" id="add-pop" value="${escapeHtml(d.popularity_score)}" oninput="window.syncAddDraft()" placeholder="Ex: 4.15" />
-        </div>
-      </div>
-
-      <label>📚 Genres principaux (cliquez pour ajouter/retirer ou éditez ci-dessous)</label>
-      <div class="chips-wrap" style="margin-bottom:8px;">
-        ${MAIN_GENRES.map((mg) => {
-          const currentList = String(d.genres || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
-          const sel = currentList.includes(mg.toLowerCase());
-          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleDraftMainGenre('${escapeHtml(mg)}')">${escapeHtml(mg)}</span>`;
-        }).join("")}
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Genres (séparés par virgules)</label>
-          <input id="add-genres" value="${escapeHtml(d.genres)}" oninput="window.syncAddDraft()" />
-        </div>
-        <div>
-          <label>Tags & Tropes (séparés par virgules)</label>
-          <input id="add-tags" value="${escapeHtml(d.tags)}" oninput="window.syncAddDraft()" placeholder="Ex: Enquête, Magie, Slow Burn" />
-          ${(typeof location !== "undefined" && /staging/i.test(location.hostname) && d.ai_debug) ? `<div style="font-size:0.7rem;margin-top:3px;color:${d.ai_debug.startsWith("🤖") ? "#34D399" : "var(--muted)"};">${escapeHtml(d.ai_debug)}</div>` : ""}
-        </div>
-      </div>
-
-      <label>✨ Sous-genres (adaptés aux genres choisis — cliquez pour sélectionner)</label>
-      <div class="chips-wrap">
-        ${getSubgenresForGenres(d.genres, d.fantasy_subgenres).map((sg) => {
-          const sel = (d.fantasy_subgenres || []).includes(sg);
-          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleDraftSubgenre('${escapeHtml(sg)}')">${escapeHtml(sg)}</span>`;
-        }).join("")}
-      </div>
-
-      <label>URL Couverture (HD)</label>
-      <input id="add-cover" value="${escapeHtml(d.cover_url)}" oninput="window.syncAddDraft()" placeholder="https://..." />
-
-      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-weight:700;font-size:0.88rem;color:var(--primary-light);">
-        🎯 Classification initiale & PAL
-      </div>
-      <div class="grid-3">
-        <div>
-          <label>Statut initial</label>
-          <select id="add-status" onchange="window.syncAddDraft()">
-            ${["Bibliothèque", "En cours", "Wishlist", "À acheter", "Terminé", "DNF"].map((s) => `<option value="${s}" ${d.status === s ? "selected" : ""}>${s}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Mois de la PAL</label>
-          <select id="add-pal-m" onchange="window.syncAddDraft()">
-            ${["Aucun", ...FRENCH_MONTHS].map((m) => `<option value="${m}" ${d.pal_month_name === m ? "selected" : ""}>${m}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Année de la PAL</label>
-          <select id="add-pal-y" onchange="window.syncAddDraft()">
-            ${years.map((y) => `<option value="${y}" ${String(d.pal_year_val) === y ? "selected" : ""}>${y}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-
-      <button class="btn btn-primary" style="width:100%;margin-top:16px;padding:14px;" onclick="window.submitNewBook()">
-        💾 Enregistrer dans ma bibliothèque
-      </button>
-      <div style="text-align:center;margin-top:12px;font-size:0.78rem;color:var(--muted);">
-        Déjà une bibliothèque sur Goodreads, StoryGraph ou Babelio ?
-        <a href="#" onclick="event.preventDefault();window.openCsvImportModal();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">📥 Importer un CSV</a>
-      </div>
-    </div>
+    ${formCardHtml}
   `;
 }
+
+window.openManualBookDraft = function () {
+  state.addFormManualOpen = true;
+  renderAddView();
+};
+
+window.resetAddDraft = function () {
+  state.addFormManualOpen = false;
+  state.lastScannedCode = "";
+  state.searchResults = [];
+  state.addDraft = {
+    ...state.addDraft,
+    isbn: "",
+    title: "",
+    author: "",
+    series_name: "",
+    series_volume: "",
+    publisher: "",
+    price: "",
+    chapter_count: "",
+    tags: "",
+    ai_debug: "",
+    fantasy_subgenres: [],
+    popularity_score: "",
+    cover_url: "",
+    magazine_issues_raw: "",
+    magazine_est_current_num: null,
+    magazine_est_current_label: ""
+  };
+  renderAddView();
+};
 
 window.setAddMode = async function (mode) {
   if (state.cameraActive && mode !== "camera") {
@@ -2981,34 +2992,34 @@ window.setAddMode = async function (mode) {
 };
 
 window.syncAddDraft = function () {
-  const g = (id) => {
+  if (!document.getElementById("add-title")) return;
+  const g = (id, fallback = "") => {
     const el = document.getElementById(id);
-    return el ? el.value : "";
+    return el ? el.value : fallback;
   };
-  state.addDraft.title = g("add-title");
-  state.addDraft.author = g("add-author");
-  state.addDraft.series_name = g("add-series");
-  state.addDraft.series_volume = g("add-vol");
-  state.addDraft.page_count = g("add-pages");
-  state.addDraft.chapter_count = g("add-chaps");
-  state.addDraft.price = g("add-price");
-  state.addDraft.format = g("add-format");
-  state.addDraft.audio_duration_hours = g("add-audio-h");
-  state.addDraft.audio_duration_mins = g("add-audio-m");
-  state.addDraft.magazine_issues_raw = g("add-mag-issues-raw");
-  state.addDraft.magazine_issues_status = g("add-mag-issues-status") || "À lire";
-  state.addDraft.magazine_frequency = g("add-mag-frequency") || "";
-  state.addDraft.publisher = g("add-publisher");
-  state.addDraft.author_country = g("add-country");
-  state.addDraft.isbn = g("add-isbn");
-  state.addDraft.publication_year = g("add-year");
-  state.addDraft.popularity_score = g("add-pop");
-  state.addDraft.genres = g("add-genres");
-  state.addDraft.tags = g("add-tags");
-  state.addDraft.cover_url = g("add-cover");
-  state.addDraft.status = g("add-status");
-  state.addDraft.pal_month_name = g("add-pal-m");
-  state.addDraft.pal_year_val = g("add-pal-y");
+  state.addDraft.title = g("add-title", state.addDraft.title);
+  state.addDraft.author = g("add-author", state.addDraft.author);
+  state.addDraft.series_name = g("add-series", state.addDraft.series_name);
+  state.addDraft.series_volume = g("add-vol", state.addDraft.series_volume);
+  state.addDraft.page_count = g("add-pages", state.addDraft.page_count);
+  state.addDraft.chapter_count = g("add-chaps", state.addDraft.chapter_count);
+  state.addDraft.price = g("add-price", state.addDraft.price);
+  state.addDraft.format = g("add-format", state.addDraft.format);
+  state.addDraft.audio_duration_hours = g("add-audio-h", state.addDraft.audio_duration_hours);
+  state.addDraft.audio_duration_mins = g("add-audio-m", state.addDraft.audio_duration_mins);
+  state.addDraft.magazine_issues_raw = g("add-mag-issues-raw", state.addDraft.magazine_issues_raw);
+  state.addDraft.magazine_issues_status = g("add-mag-issues-status", state.addDraft.magazine_issues_status || "À lire");
+  state.addDraft.magazine_frequency = g("add-mag-frequency", state.addDraft.magazine_frequency || "");
+  state.addDraft.publisher = g("add-publisher", state.addDraft.publisher);
+  state.addDraft.author_country = g("add-country", state.addDraft.author_country);
+  state.addDraft.isbn = g("add-isbn", state.addDraft.isbn);
+  state.addDraft.publication_year = g("add-year", state.addDraft.publication_year);
+  state.addDraft.popularity_score = g("add-pop", state.addDraft.popularity_score);
+  state.addDraft.tags = g("add-tags", state.addDraft.tags);
+  state.addDraft.cover_url = g("add-cover", state.addDraft.cover_url);
+  state.addDraft.status = g("add-status", state.addDraft.status);
+  state.addDraft.pal_month_name = g("add-pal-m", state.addDraft.pal_month_name);
+  state.addDraft.pal_year_val = g("add-pal-y", state.addDraft.pal_year_val);
 };
 
 window.toggleDraftMainGenre = function (mg) {
@@ -3144,6 +3155,9 @@ let liveHwZoomActive = false;
 
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
+  if (typeof zbarWasm === "undefined") {
+    await loadScriptOnce("/zbar-wasm.js?v=54");
+  }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
     const sc = await zbarWasm.ZBarScanner.create();
@@ -3638,26 +3652,6 @@ window.handleBarcodePhoto = async function (event) {
       }
     }
 
-    if (!foundIsbn && typeof Html5Qrcode !== "undefined") {
-      const fileScanner = new Html5Qrcode("barcode-scanner-box");
-      for (let i = 0; i < Math.min(3, candidates.length); i++) {
-        const subFile = await canvasToFile(candidates[i], `scan_${i}.jpg`);
-        if (!subFile) continue;
-        try {
-          const decodedText = await fileScanner.scanFile(subFile, false);
-          if (decodedText) {
-            lastRawCode = decodedText;
-            const clean = extractValidIsbn(decodedText);
-            if (clean) {
-              foundIsbn = clean;
-              break;
-            }
-          }
-        } catch {}
-      }
-      try { await fileScanner.clear(); } catch {}
-    }
-
     if (foundIsbn) {
       await window.handleDetectedIsbn(foundIsbn);
     } else if (lastRawCode) {
@@ -3700,13 +3694,6 @@ window.stopBarcodeCamera = async function () {
   const video = document.getElementById("live-barcode-video");
   if (video) {
     try { video.srcObject = null; } catch {}
-  }
-  if (html5QrScanner) {
-    try {
-      await html5QrScanner.stop();
-      await html5QrScanner.clear();
-    } catch (e) {}
-    html5QrScanner = null;
   }
   if (state.activeTab === "add") renderAddView();
 };
@@ -4359,6 +4346,7 @@ window.submitNewBook = async function () {
     state.extSearchQuery = "";
     state.quickFormatChoice = null;
     state.lastScannedCode = "";
+    state.addFormManualOpen = false;
     state.addDraft.title = "";
     state.addDraft.isbn = "";
     state.addDraft.cover_url = "";
@@ -4378,15 +4366,35 @@ window.submitNewBook = async function () {
 };
 
 // ==========================================
-// 4. VUE STATISTIQUES FULL DÉTAILS (4 SOUS-ONGLETS + 10 PLOTS PLOTLY SANS CHEVAUCHEMENT)
+// 4. VUE STATISTIQUES (5 SOUS-ONGLETS + CHARGEMENT À LA DEMANDE PLOTLY)
 // ==========================================
+const PLOTLY_CDN_URL = "https://cdn.plot.ly/plotly-2.32.0.min.js";
+
+async function ensurePlotlyAndRender(expectedTab, renderFn) {
+  if (typeof Plotly !== "undefined") return true;
+  const ok = await loadScriptOnce(PLOTLY_CDN_URL);
+  if (!ok || typeof Plotly === "undefined") {
+    document.querySelectorAll(".chart-box").forEach((el) => {
+      if (!el.innerHTML.trim()) {
+        el.innerHTML = `<div style="text-align:center;color:var(--muted);padding:32px;font-size:0.82rem;">📡 Graphiques interactifs indisponibles hors-ligne.</div>`;
+      }
+    });
+    return false;
+  }
+  if (state.activeTab === "stats" && state.statsSubTab === expectedTab) {
+    renderFn();
+  }
+  return false;
+}
+
 function getFilteredBooksForStats() {
   const now = new Date();
-  const curMonth = now.toISOString().slice(0, 7);
+  const curMonth = localMonthKey(now);
   const curYear = now.getFullYear();
+  const nonMagBooks = state.books.filter((b) => b.format !== "Magazine / Revue");
 
   if (state.statsScope === "read") {
-    const readBooks = state.books.filter((b) => b.status === "Terminé");
+    const readBooks = nonMagBooks.filter((b) => normalizeBookStatus(b.status) === "Terminé");
     if (state.statsTimeFilter === "month") {
       return readBooks.filter((b) => String(b.finished_at || "").startsWith(curMonth));
     }
@@ -4396,56 +4404,33 @@ function getFilteredBooksForStats() {
     return readBooks;
   }
   if (state.statsScope === "pal_month") {
-    return state.books.filter((b) => b.pal_month === curMonth);
+    return nonMagBooks.filter((b) => b.pal_month === curMonth);
   }
   if (state.statsScope === "pal_year") {
-    return state.books.filter((b) => Number(b.pal_year) === curYear || String(b.pal_month || "").startsWith(String(curYear)));
+    return nonMagBooks.filter((b) => Number(b.pal_year) === curYear || String(b.pal_month || "").startsWith(String(curYear)));
   }
   if (state.statsScope === "biblio") {
-    return state.books.filter((b) => b.status === "Bibliothèque");
+    return nonMagBooks.filter((b) => normalizeBookStatus(b.status) === "Bibliothèque");
   }
   if (state.statsScope === "wishlist") {
-    return state.books.filter((b) => b.status === "Wishlist" || b.status === "À acheter");
+    return nonMagBooks.filter((b) => normalizeBookStatus(b.status) === "Wishlist");
   }
-  return state.books;
+  return nonMagBooks;
 }
 
 function renderStatsView() {
   const el = document.getElementById("view-stats");
   const now = new Date();
-  const curMonthCode = now.toISOString().slice(0, 7);
+  const curMonthCode = localMonthKey(now);
   const curMonthFr = formatMonthYearFrench(curMonthCode);
   const curYear = now.getFullYear();
 
   const filteredBooks = getFilteredBooksForStats();
+  const usesScopeFilter = state.statsSubTab === "catalog" || state.statsSubTab === "ratings";
+  const showWrapUpButtons = state.statsSubTab === "calendar";
 
   el.innerHTML = `
-    <div class="card" style="padding:12px;">
-      <div class="grid-2">
-        <div>
-          <label style="margin-top:0;">🎯 Périmètre d'analyse</label>
-          <select onchange="window.setStatsScope(this.value)">
-            <option value="read" ${state.statsScope === "read" ? "selected" : ""}>📖 Livres lus (Historique)</option>
-            <option value="pal_month" ${state.statsScope === "pal_month" ? "selected" : ""}>🎯 Ma PAL du mois (${curMonthFr})</option>
-            <option value="pal_year" ${state.statsScope === "pal_year" ? "selected" : ""}>📅 Ma PAL de l'année (${curYear})</option>
-            <option value="biblio" ${state.statsScope === "biblio" ? "selected" : ""}>📚 Ma Bibliothèque (Non lus)</option>
-            <option value="wishlist" ${state.statsScope === "wishlist" ? "selected" : ""}>🛒 Wishlist / À acheter</option>
-          </select>
-        </div>
-        <div>
-          <label style="margin-top:0;">📅 Période</label>
-          ${state.statsScope === "read" ? `
-            <select onchange="window.setStatsTimeFilter(this.value)">
-              <option value="all" ${state.statsTimeFilter === "all" ? "selected" : ""}>Tout l'historique</option>
-              <option value="month" ${state.statsTimeFilter === "month" ? "selected" : ""}>Mois en cours (${curMonthFr})</option>
-              <option value="year" ${state.statsTimeFilter === "year" ? "selected" : ""}>Année en cours (${curYear})</option>
-            </select>
-          ` : `<div style="padding:10px 4px;font-size:0.83rem;color:var(--muted);"><b>${filteredBooks.length}</b> livre(s) dans ce périmètre</div>`}
-        </div>
-      </div>
-    </div>
-
-    <div class="pills-row" style="margin-bottom:8px;">
+    <div class="pills-row" style="margin-bottom:10px;">
       <button class="pill ${state.statsSubTab === "calendar" ? "active" : ""}" onclick="window.setStatsSubTab('calendar')">🗓️ Calendrier</button>
       <button class="pill ${state.statsSubTab === "dna" ? "active" : ""}" onclick="window.setStatsSubTab('dna')">🧬 Mon ADN</button>
       <button class="pill ${state.statsSubTab === "rhythm" ? "active" : ""}" onclick="window.setStatsSubTab('rhythm')">⚡ Rythme & PAL</button>
@@ -4453,10 +4438,39 @@ function renderStatsView() {
       <button class="pill ${state.statsSubTab === "ratings" ? "active" : ""}" onclick="window.setStatsSubTab('ratings')">⭐ Notes & Radar</button>
     </div>
 
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-      <button class="btn" style="padding:5px 10px;font-size:0.75rem;color:var(--primary-light);border-color:rgba(129,140,248,0.4);" onclick="window.exportWrapUpStory('month')">📸 Story Bilan du mois</button>
-      <button class="btn" style="padding:5px 10px;font-size:0.75rem;color:#38BDF8;border-color:rgba(56,189,248,0.4);" onclick="window.exportWrapUpStory('year')">📸 Story Bilan ${curYear}</button>
-    </div>
+    ${showWrapUpButtons ? `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="btn" style="padding:6px 11px;font-size:0.76rem;color:var(--primary-light);border-color:rgba(129,140,248,0.4);" onclick="window.exportWrapUpStory('month')">📸 Story Bilan du mois</button>
+        <button class="btn" style="padding:6px 11px;font-size:0.76rem;color:#38BDF8;border-color:rgba(56,189,248,0.4);" onclick="window.exportWrapUpStory('year')">📸 Story Bilan ${curYear}</button>
+      </div>
+    ` : ""}
+
+    ${usesScopeFilter ? `
+      <div class="card" style="padding:12px;margin-bottom:10px;">
+        <div class="grid-2">
+          <div>
+            <label style="margin-top:0;">🎯 Périmètre d'analyse</label>
+            <select onchange="window.setStatsScope(this.value)">
+              <option value="read" ${state.statsScope === "read" ? "selected" : ""}>📖 Livres lus (Historique)</option>
+              <option value="pal_month" ${state.statsScope === "pal_month" ? "selected" : ""}>🎯 Ma PAL du mois (${curMonthFr})</option>
+              <option value="pal_year" ${state.statsScope === "pal_year" ? "selected" : ""}>📅 Ma PAL de l'année (${curYear})</option>
+              <option value="biblio" ${state.statsScope === "biblio" ? "selected" : ""}>📚 Ma Bibliothèque (Non lus)</option>
+              <option value="wishlist" ${state.statsScope === "wishlist" ? "selected" : ""}>💫 Ma Wishlist</option>
+            </select>
+          </div>
+          <div>
+            <label style="margin-top:0;">📅 Période</label>
+            ${state.statsScope === "read" ? `
+              <select onchange="window.setStatsTimeFilter(this.value)">
+                <option value="all" ${state.statsTimeFilter === "all" ? "selected" : ""}>Tout l'historique</option>
+                <option value="month" ${state.statsTimeFilter === "month" ? "selected" : ""}>Mois en cours (${curMonthFr})</option>
+                <option value="year" ${state.statsTimeFilter === "year" ? "selected" : ""}>Année en cours (${curYear})</option>
+              </select>
+            ` : `<div style="padding:10px 4px;font-size:0.83rem;color:var(--muted);"><b>${filteredBooks.length}</b> livre(s) dans ce périmètre</div>`}
+          </div>
+        </div>
+      </div>
+    ` : ""}
 
     <div id="stats-subview-container"></div>
   `;
@@ -4486,14 +4500,7 @@ window.setStatsSubTab = function (st) {
 // ------------------------------------------
 // 4.1 SOUS-ONGLET CALENDRIER (SEMAINIER / MENSUEL / ANNUEL)
 // ------------------------------------------
-function toDateKey(dtInput) {
-  const d = new Date(dtInput);
-  if (isNaN(d.getTime())) return "";
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
+const toDateKey = localDateKey;
 
 function renderStatsCalendarTab() {
   const box = document.getElementById("stats-subview-container");
@@ -4783,9 +4790,9 @@ function renderStatsRhythmTab() {
   const mMin = s30.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
 
   const curDate = new Date();
-  const curMonthCode = curDate.toISOString().slice(0, 7);
+  const curMonthCode = localMonthKey(curDate);
   const curMonthFr = formatMonthYearFrench(curMonthCode);
-  const palBooks = state.books.filter((b) => b.pal_month === curMonthCode && b.status !== "Terminé");
+  const palBooks = state.books.filter((b) => b.pal_month === curMonthCode && normalizeBookStatus(b.status) !== "Terminé");
   const pagesRemainingPal = palBooks.reduce((a, b) => a + Math.max(0, Number(b.page_count || 0) - Number(b.current_page || 0)), 0);
   const hoursNeeded = refFocusSpeed > 0 ? pagesRemainingPal / refFocusSpeed : 0;
   const lastDayOfMonth = new Date(curDate.getFullYear(), curDate.getMonth() + 1, 0).getDate();
@@ -4844,7 +4851,7 @@ function renderStatsRhythmTab() {
   `;
 
   if (typeof Plotly === "undefined") {
-    setTimeout(renderStatsRhythmTab, 250);
+    ensurePlotlyAndRender("rhythm", renderStatsRhythmTab);
     return;
   }
 
@@ -4862,7 +4869,7 @@ function renderStatsRhythmTab() {
   const xLabels = sortedDates.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
   const yPages = sortedDates.map((d) => byDate[d].pages);
   const yMin = sortedDates.map((d) => Math.round(byDate[d].min * 10) / 10);
-  const hoverBooks = sortedDates.map((d) => Array.from(byDate[d].books).map((b) => `<br>• ${b}`).join(""));
+  const hoverBooks = sortedDates.map((d) => Array.from(byDate[d].books).map((b) => `<br>• ${escapeHtml(b)}`).join(""));
 
   Plotly.newPlot(
     "plot-daily-activity",
@@ -4966,13 +4973,6 @@ function renderStatsCatalogTab(books) {
         <div class="kpi-sub">${books.length} livre(s) dans le périmètre</div>
       </div>
     </div>
-    ${cph.avgCostPerHour !== null ? `
-      <div class="card" style="padding:10px 14px;margin-bottom:12px;border-color:rgba(245,158,11,0.35);font-size:0.81rem;color:var(--muted);">
-        💡 Sur <b>${cph.trackedCount}</b> livre(s) chiffré(s) et chronométré(s) (<b>${cph.totalHours.toFixed(1)} h</b> lues), vos lectures vous reviennent à
-        <b style="color:#FBBF24;">${cph.avgCostPerHour.toFixed(2)} € / heure</b>
-        ${cph.avgCostPerHour < 6 ? `— soit <b style="color:#34D399;">${(6 / Math.max(0.1, cph.avgCostPerHour)).toFixed(1)}× moins cher</b> qu'une place de cinéma (~6 €/h) !` : "."}
-      </div>
-    ` : ""}
 
     <div class="chart-card">
       <div class="chart-title">Top 10 des Genres</div>
@@ -5012,12 +5012,12 @@ function renderStatsCatalogTab(books) {
   `;
 
   if (typeof Plotly === "undefined") {
-    setTimeout(() => renderStatsCatalogTab(books), 250);
+    ensurePlotlyAndRender("catalog", () => renderStatsCatalogTab(getFilteredBooksForStats()));
     return;
   }
 
   const buildPreview = (titles) => {
-    const sample = titles.slice(0, 4).map((t) => `<br>• ${t}`).join("");
+    const sample = titles.slice(0, 4).map((t) => `<br>• ${escapeHtml(t)}`).join("");
     return titles.length > 4 ? `${sample}<br><i>... et ${titles.length - 4} autre(s)</i>` : sample;
   };
 
@@ -5170,15 +5170,15 @@ function renderStatsCatalogTab(books) {
   );
 
   // 6. Book Sizes
-  const sizeCats = ["< 300 p.", "300 - 500 p.", "500 - 800 p.", "> 800 p."];
-  const sizeMap = { "< 300 p.": [], "300 - 500 p.": [], "500 - 800 p.": [], "> 800 p.": [] };
+  const sizeCats = ["< 300 p.", "300–499 p.", "500–799 p.", "800+ p."];
+  const sizeMap = { "< 300 p.": [], "300–499 p.": [], "500–799 p.": [], "800+ p.": [] };
   books.forEach((b) => {
     const p = Number(b.page_count || 0);
     const label = `${b.title} (${p} p.)`;
     if (p < 300) sizeMap["< 300 p."].push(label);
-    else if (p <= 500) sizeMap["300 - 500 p."].push(label);
-    else if (p <= 800) sizeMap["500 - 800 p."].push(label);
-    else sizeMap["> 800 p."].push(label);
+    else if (p < 500) sizeMap["300–499 p."].push(label);
+    else if (p < 800) sizeMap["500–799 p."].push(label);
+    else sizeMap["800+ p."].push(label);
   });
 
   Plotly.newPlot(
@@ -5242,7 +5242,7 @@ function renderStatsRatingsTab(books) {
   `;
 
   if (typeof Plotly === "undefined") {
-    setTimeout(() => renderStatsRatingsTab(books), 250);
+    ensurePlotlyAndRender("ratings", () => renderStatsRatingsTab(getFilteredBooksForStats()));
     return;
   }
 
@@ -5468,14 +5468,49 @@ function renderStatsDnaTab() {
 // ==========================================
 window.state = state;
 window.apiCall = apiCall;
-function openModal(html) {
+
+let modalHistoryStack = [];
+
+function buildBackBarHtml() {
+  if (modalHistoryStack.length === 0) return "";
+  return `
+    <div id="modal-back-bar" style="margin-bottom:8px;">
+      <button type="button" class="btn" style="padding:4px 10px;font-size:0.76rem;color:var(--primary-light);" onclick="window.popModal()">← Retour</button>
+    </div>
+  `;
+}
+
+function openModal(html, opts = {}) {
   const dlg = document.getElementById("app-modal");
-  document.getElementById("modal-content").innerHTML = html;
+  const contentEl = document.getElementById("modal-content");
+  if (!dlg || !contentEl) return;
+
+  if (opts && opts.push && dlg.open && contentEl.innerHTML.trim()) {
+    const prevRaw = contentEl.innerHTML.replace(/^[\s\S]*?<div id="modal-back-bar"[\s\S]*?<\/div>\s*/i, "");
+    modalHistoryStack.push(prevRaw);
+  } else if (!opts || (!opts.push && !opts.replaceTop)) {
+    modalHistoryStack = [];
+  }
+
+  contentEl.innerHTML = buildBackBarHtml() + html;
   if (!dlg.open) dlg.showModal();
 }
 window.openModal = openModal;
 
+window.popModal = function () {
+  const dlg = document.getElementById("app-modal");
+  const contentEl = document.getElementById("modal-content");
+  if (modalHistoryStack.length > 0 && contentEl) {
+    const prev = modalHistoryStack.pop();
+    contentEl.innerHTML = buildBackBarHtml() + prev;
+    return;
+  }
+  if (dlg && dlg.open) dlg.close();
+};
+
 window.closeModal = function () {
+  modalHistoryStack = [];
+  state.bookModalId = null;
   const dlg = document.getElementById("app-modal");
   if (dlg && dlg.open) dlg.close();
 };
@@ -5514,31 +5549,45 @@ function readRatingSliders(prefix) {
     const v = Number(el.value);
     return v > 0 ? v : null;
   };
-  const g = getVal("rating_global");
+  const pacing = getVal("rating_pacing");
+  const chars = getVal("rating_chars");
+  const world = getVal("rating_world");
+  const writing = getVal("rating_writing");
+  const plot = getVal("rating_plot");
+  let g = getVal("rating_global");
+
+  // Si l'utilisateur a noté des sous-critères sans bouger la Note Globale restée à 0, calculer automatiquement la moyenne
   if (!g) {
-    return {
-      rating_global: null,
-      rating_pacing: null,
-      rating_chars: null,
-      rating_world: null,
-      rating_writing: null,
-      rating_plot: null
-    };
+    const subs = [pacing, chars, world, writing, plot].filter((v) => v !== null && v > 0);
+    if (subs.length > 0) {
+      const avg = subs.reduce((a, v) => a + v, 0) / subs.length;
+      g = Math.round(avg * 4) / 4;
+    } else {
+      return {
+        rating_global: null,
+        rating_pacing: null,
+        rating_chars: null,
+        rating_world: null,
+        rating_writing: null,
+        rating_plot: null
+      };
+    }
   }
+
   return {
     rating_global: g,
-    rating_pacing: getVal("rating_pacing"),
-    rating_chars: getVal("rating_chars"),
-    rating_world: getVal("rating_world"),
-    rating_writing: getVal("rating_writing"),
-    rating_plot: getVal("rating_plot")
+    rating_pacing: pacing,
+    rating_chars: chars,
+    rating_world: world,
+    rating_writing: writing,
+    rating_plot: plot
   };
 }
 
 window.openFinishBookModal = function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = localDateKey(new Date());
 
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -5546,7 +5595,7 @@ window.openFinishBookModal = function (bookId) {
       <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
     </div>
     <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
-      💡 Laissez la Note Globale à 0.0 pour clôturer sans attribuer de note.
+      💡 Laissez tous les curseurs à 0.0 pour clôturer sans attribuer de note.
     </div>
 
     <label>Date de fin de lecture</label>
@@ -5565,7 +5614,7 @@ window.openFinishBookModal = function (bookId) {
 };
 
 window.confirmFinishBook = async function (bookId, pageCount) {
-  const finished_at = document.getElementById("fin-date").value || new Date().toISOString().slice(0, 10);
+  const finished_at = document.getElementById("fin-date").value || localDateKey(new Date());
   const final_review = document.getElementById("fin-review").value.trim() || null;
   const ratings = readRatingSliders("fin");
   window.closeModal();
@@ -5638,8 +5687,8 @@ window.openManualSessionModal = function (bookId, inputMode = "default") {
   if (!book) return;
   const curP = Number(book.current_page || 0);
   const totP = Math.max(1, Number(book.page_count || 1));
-  const isAudio = book.format === "Audio";
-  const isEbook = book.format === "Numérique";
+  const isAudio = /audio/i.test(book.format || "");
+  const isEbook = /num[ée]rique|ebook/i.test(book.format || "");
   const audioTotal = Number(book.audio_duration_minutes || 0);
   const audioCur = Number(book.audio_current_minutes || 0);
   const useAudioTracking = isAudio && audioTotal > 0;
@@ -5730,7 +5779,7 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
   const book = state.books.find((b) => b.id === Number(bookId));
   const totP = Math.max(1, Number((book && book.page_count) || 1));
   const curP = Number((book && book.current_page) || 0);
-  const isAudio = Boolean(book && book.format === "Audio");
+  const isAudio = Boolean(book && /audio/i.test(book.format || ""));
   const audioTotal = Number((book && book.audio_duration_minutes) || 0);
   const useAudioTracking = isAudio && audioTotal > 0;
 
@@ -5771,11 +5820,17 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
 };
 
 // ------------------------------------------
-// FICHE LIVRE COMPLÈTE (3 SOUS-ONGLETS : FICHE & SAGA | ÉVALUATION /5 | NOTES & SESSIONS)
+// FICHE LIVRE COMPLÈTE (3 OU 4 SOUS-ONGLETS UNIFIÉS)
 // ------------------------------------------
-window.openBookDetailModal = function (bookId, subTab = "info") {
+window.openBookDetailModal = function (bookId, subTab = "info", pushModal = false) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
+  const isSameModalBook = state.bookModalId === book.id;
+  state.bookModalId = book.id;
+  if (!isSameModalBook || pushModal) {
+    state.editModalGenres = Array.isArray(book.genres) ? [...book.genres] : [];
+    state.editModalSubgenres = Array.isArray(book.fantasy_subgenres) ? [...book.fantasy_subgenres] : [];
+  }
   const isMagBook = book.format === "Magazine / Revue";
   if (subTab === "issues" && !isMagBook) subTab = "info";
   state.bookModalTab = subTab;
@@ -5783,8 +5838,8 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
 
   const bookNotes = state.notes.filter((n) => Number(n.book_id) === book.id);
   const bookSessions = state.sessions.filter((s) => Number(s.book_id) === book.id);
-  const statuses = ["En cours", "Bibliothèque", "Wishlist", "À acheter", "Terminé", "DNF"];
-  const formats = ["Broché", "Poche", "Relié", "Numérique", "Audio", "Magazine / Revue"];
+  const statuses = BOOK_STATUSES;
+  const formats = BOOK_FORMATS.includes(book.format) ? BOOK_FORMATS : [book.format, ...BOOK_FORMATS];
 
   let tabBody = "";
 
@@ -6026,6 +6081,15 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
           .sort((a, b) => Number(a.series_volume || 0) - Number(b.series_volume || 0))
       : [];
 
+    const curY = new Date().getFullYear();
+    const palYmMatch = String(book.pal_month || "").match(/^(\d{4})-(\d{2})/);
+    const initPalM = palYmMatch ? (FRENCH_MONTHS[parseInt(palYmMatch[2], 10) - 1] || "Aucun") : "Aucun";
+    const initPalY = palYmMatch ? palYmMatch[1] : (book.pal_year ? String(book.pal_year) : "Aucune");
+    const palYears = ["Aucune"];
+    for (let y = curY - 1; y <= curY + 5; y++) palYears.push(String(y));
+    if (initPalY !== "Aucune" && !palYears.includes(initPalY)) palYears.push(initPalY);
+    const isAudioBook = /audio/i.test(book.format || "");
+
     tabBody = `
       <div class="grid-2">
         <div>
@@ -6053,7 +6117,7 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
         <div>
           <label>Statut</label>
           <select id="m-ed-status">
-            ${statuses.map((s) => `<option value="${s}" ${book.status === s ? "selected" : ""}>${s}</option>`).join("")}
+            ${statuses.map((s) => `<option value="${escapeHtml(s)}" ${normalizeBookStatus(book.status) === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
           </select>
         </div>
         <div>
@@ -6066,24 +6130,46 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
         </div>
       </div>
 
-      <div class="grid-3">
+      <div class="grid-2">
         <div>
           <label>Format</label>
-          <select id="m-ed-format" onchange="const r=document.getElementById('m-ed-audio-row');if(r)r.style.display=this.value==='Audio'?'block':'none';">
-            ${formats.map((f) => `<option value="${f}" ${book.format === f ? "selected" : ""}>${f}</option>`).join("")}
+          <select id="m-ed-format" onchange="const r=document.getElementById('m-ed-audio-row');if(r)r.style.display=/audio/i.test(this.value)?'block':'none';">
+            ${formats.map((f) => `<option value="${escapeHtml(f)}" ${book.format === f ? "selected" : ""}>${escapeHtml(f)}</option>`).join("")}
           </select>
         </div>
         <div>
           <label>Prix (€)</label>
           <input type="number" step="0.1" id="m-ed-price" value="${book.price ?? ""}" />
         </div>
+      </div>
+
+      <div class="grid-2">
         <div>
-          <label>Mois PAL</label>
-          <input type="month" id="m-ed-pal" value="${escapeHtml(book.pal_month || "")}" />
+          <label>PAL — Mois</label>
+          <select id="m-ed-pal-m">
+            ${["Aucun", ...FRENCH_MONTHS].map((m) => `<option value="${m}" ${initPalM === m ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>PAL — Année</label>
+          <select id="m-ed-pal-y">
+            ${palYears.map((y) => `<option value="${y}" ${initPalY === y ? "selected" : ""}>${y}</option>`).join("")}
+          </select>
         </div>
       </div>
 
-      <div id="m-ed-audio-row" style="display:${book.format === "Audio" ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
+      <div class="grid-2">
+        <div>
+          <label>Début de lecture</label>
+          <input type="date" id="m-ed-started" value="${escapeHtml(book.started_at || "")}" />
+        </div>
+        <div>
+          <label>Fin de lecture</label>
+          <input type="date" id="m-ed-finished" value="${escapeHtml(book.finished_at || "")}" />
+        </div>
+      </div>
+
+      <div id="m-ed-audio-row" style="display:${isAudioBook ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
         <div style="font-size:0.8rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">🎧 Suivi Livre Audio (optionnel)</div>
         <div class="grid-2">
           <div>
@@ -6107,33 +6193,42 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
         </div>
       </div>
 
-      <div class="grid-2">
-        <div>
-          <label>Pays de l'auteur</label>
-          <input id="m-ed-country" value="${escapeHtml(book.author_country || "France")}" />
-        </div>
-        <div>
-          <label>Note communauté (/5)</label>
-          <input type="number" step="0.05" id="m-ed-pop" value="${book.popularity_score ?? ""}" />
-        </div>
+      <label>📚 Genre principal</label>
+      <div id="m-ed-genres-chips" class="chips-wrap" style="margin-bottom:6px;">
+        ${MAIN_GENRES.map((mg) => {
+          const sel = (state.editModalGenres || []).some((x) => x.toLowerCase() === mg.toLowerCase());
+          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalMainGenre('${escapeJsAttr(mg)}')">${escapeHtml(mg)}</span>`;
+        }).join("")}
       </div>
 
-      <div class="grid-2">
-        <div>
-          <label>Genres (virgules)</label>
-          <input id="m-ed-genres" value="${escapeHtml((book.genres || []).join(", "))}" />
-        </div>
-        <div>
-          <label>Tags & Tropes (virgules)</label>
-          <input id="m-ed-tags" value="${escapeHtml((book.tags || []).join(", "))}" />
-        </div>
+      <label>✨ Sous-genres</label>
+      <div id="m-ed-subg-chips" class="chips-wrap" style="margin-bottom:6px;">
+        ${getSubgenresForGenres(state.editModalGenres, state.editModalSubgenres).map((sg) => {
+          const sel = (state.editModalSubgenres || []).includes(sg);
+          return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalSubgenre('${escapeJsAttr(sg)}')">${escapeHtml(sg)}</span>`;
+        }).join("")}
       </div>
 
-      <label>✨ Sous-genres (séparés par virgules)</label>
-      <input id="m-ed-subg" value="${escapeHtml((book.fantasy_subgenres || []).join(", "))}" placeholder="Ex: Romantasy, Thriller Psychologique, Space Opera, Cozy Mystery" />
+      <label>🏷️ Tropes & Tags (séparés par virgules)</label>
+      <input id="m-ed-tags" value="${escapeHtml((book.tags || []).join(", "))}" placeholder="Ex: Enemies to Lovers, Huis clos, Magie" />
 
-      <label>URL Couverture</label>
-      <input id="m-ed-cover" value="${escapeHtml(book.cover_url || "")}" />
+      <details style="margin-top:10px;background:rgba(15,23,42,0.5);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
+        <summary style="cursor:pointer;font-size:0.78rem;font-weight:700;color:var(--primary-light);">⚙️ Métadonnées secondaires (Pays, Note comm., Couverture)</summary>
+        <div style="margin-top:8px;">
+          <div class="grid-2">
+            <div>
+              <label style="margin-top:2px;">Pays de l'auteur</label>
+              <input id="m-ed-country" value="${escapeHtml(book.author_country || "France")}" />
+            </div>
+            <div>
+              <label style="margin-top:2px;">Note communauté (/5)</label>
+              <input type="number" step="0.05" id="m-ed-pop" value="${book.popularity_score ?? ""}" />
+            </div>
+          </div>
+          <label>URL Couverture</label>
+          <input id="m-ed-cover" value="${escapeHtml(book.cover_url || "")}" />
+        </div>
+      </details>
 
       <div style="margin-top:12px;padding:10px;background:rgba(245,158,11,0.1);border-radius:10px;border:1px solid rgba(245,158,11,0.32);">
         <div style="font-weight:700;font-size:0.82rem;color:#FBBF24;margin-bottom:6px;">🤝 Suivi de prêt</div>
@@ -6196,7 +6291,7 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
   } else if (subTab === "eval") {
     tabBody = `
       <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
-        Ajustez vos notes détaillées par pas de 0.25 (mettez la Note Globale à 0.0 pour « Non noté »).
+        Ajustez vos notes par pas de 0.25 (si la Note Globale reste à 0.0 mais que vous notez les critères, leur moyenne est calculée automatiquement).
       </div>
       ${renderRatingSlidersHtml(book, "ed")}
       <label>Votre critique / avis final</label>
@@ -6211,14 +6306,24 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
   } else {
     tabBody = `
       <div style="font-weight:700;font-size:0.88rem;margin-bottom:6px;">➕ Ajouter une note ou citation</div>
-      <div class="grid-2">
-        <select id="md-note-type">
-          <option>Citation</option>
-          <option>Commentaire</option>
-          <option>Théorie</option>
-          <option>Personnage</option>
-        </select>
-        <input type="number" id="md-note-page" value="${book.current_page || 0}" placeholder="Page" />
+      <div class="grid-3">
+        <div>
+          <label style="margin-top:0;font-size:0.72rem;">Type</label>
+          <select id="md-note-type">
+            <option>Citation</option>
+            <option>Commentaire</option>
+            <option>Théorie</option>
+            <option>Personnage</option>
+          </select>
+        </div>
+        <div>
+          <label style="margin-top:0;font-size:0.72rem;">Page</label>
+          <input type="number" id="md-note-page" value="${book.current_page || 0}" placeholder="Page" />
+        </div>
+        <div>
+          <label style="margin-top:0;font-size:0.72rem;">Chapitre</label>
+          <input type="number" id="md-note-chap" value="" placeholder="Opt." />
+        </div>
       </div>
       <textarea id="md-note-content" rows="2" style="margin-top:8px;" placeholder="Votre citation ou réflexion..."></textarea>
       <button class="btn btn-primary" style="width:100%;margin-top:8px;padding:9px;" onclick="window.addNoteFromDetail(${book.id})">
@@ -6230,7 +6335,7 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
         ? bookNotes.map((n) => `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.82rem;">
               <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
-                <b style="color:var(--primary-light);">${escapeHtml(n.note_type)}</b> ${n.page_number ? `(p. ${n.page_number})` : ""}<br/>
+                <b style="color:var(--primary-light);">${escapeHtml(n.note_type)}</b> ${n.page_number ? `(p. ${n.page_number}${n.chapter_number ? ` • ch. ${n.chapter_number}` : ""})` : (n.chapter_number ? `(ch. ${n.chapter_number})` : "")}<br/>
                 <span>${escapeHtml(n.content)}</span>
               </div>
               <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" title="Exporter en Carte Citation" onclick="window.exportQuoteStory(${n.id})">📸</button>
@@ -6276,7 +6381,42 @@ window.openBookDetailModal = function (bookId, subTab = "info") {
     </div>
 
     ${tabBody}
-  `);
+  `, pushModal ? { push: true } : { replaceTop: modalHistoryStack.length > 0 });
+};
+
+function rerenderModalGenreChips() {
+  const gBox = document.getElementById("m-ed-genres-chips");
+  const sBox = document.getElementById("m-ed-subg-chips");
+  if (gBox) {
+    gBox.innerHTML = MAIN_GENRES.map((mg) => {
+      const sel = (state.editModalGenres || []).some((x) => x.toLowerCase() === mg.toLowerCase());
+      return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalMainGenre('${escapeJsAttr(mg)}')">${escapeHtml(mg)}</span>`;
+    }).join("");
+  }
+  if (sBox) {
+    sBox.innerHTML = getSubgenresForGenres(state.editModalGenres, state.editModalSubgenres).map((sg) => {
+      const sel = (state.editModalSubgenres || []).includes(sg);
+      return `<span class="chip-check ${sel ? "selected" : ""}" onclick="window.toggleModalSubgenre('${escapeJsAttr(sg)}')">${escapeHtml(sg)}</span>`;
+    }).join("");
+  }
+}
+
+window.toggleModalMainGenre = function (mg) {
+  const arr = state.editModalGenres || [];
+  const idx = arr.findIndex((x) => x.toLowerCase() === mg.toLowerCase());
+  if (idx >= 0) arr.splice(idx, 1);
+  else arr.push(mg);
+  state.editModalGenres = arr;
+  rerenderModalGenreChips();
+};
+
+window.toggleModalSubgenre = function (sg) {
+  const arr = state.editModalSubgenres || [];
+  const idx = arr.indexOf(sg);
+  if (idx >= 0) arr.splice(idx, 1);
+  else arr.push(sg);
+  state.editModalSubgenres = arr;
+  rerenderModalGenreChips();
 };
 
 window.setMagIssueFilter = function (bookId, f) {
@@ -6519,20 +6659,43 @@ window.deleteMagIssue = async function (bookId, issueId) {
 };
 
 window.saveBookEdits = async function (bookId) {
-  const g = (id) => document.getElementById(id).value;
-  const pal_month = g("m-ed-pal") || null;
-  const pal_year = pal_month ? Number(pal_month.slice(0, 4)) : null;
+  const g = (id) => document.getElementById(id)?.value || "";
+  const palMName = g("m-ed-pal-m");
+  const palYVal = g("m-ed-pal-y");
+  let pal_month = null;
+  let pal_year = null;
+  if (palYVal && palYVal !== "Aucune") {
+    pal_year = Number(palYVal);
+    if (palMName && palMName !== "Aucun") {
+      const mIdx = FRENCH_MONTHS.indexOf(palMName) + 1;
+      if (mIdx > 0) pal_month = `${pal_year}-${String(mIdx).padStart(2, "0")}`;
+    }
+  } else if (palMName && palMName !== "Aucun") {
+    const mIdx = FRENCH_MONTHS.indexOf(palMName) + 1;
+    const yNow = new Date().getFullYear();
+    if (mIdx > 0) {
+      pal_year = yNow;
+      pal_month = `${yNow}-${String(mIdx).padStart(2, "0")}`;
+    }
+  }
 
-  const fmt = g("m-ed-format");
+  const fmt = g("m-ed-format") || "Broché";
+  const isAudioFmt = /audio/i.test(fmt);
   const aTH = Math.max(0, Number(g("m-ed-audio-th") || 0));
   const aTM = Math.max(0, Number(g("m-ed-audio-tm") || 0));
   const aCH = Math.max(0, Number(g("m-ed-audio-ch") || 0));
   const aCM = Math.max(0, Number(g("m-ed-audio-cm") || 0));
-  const audioTotalMin = (fmt === "Audio" && (aTH > 0 || aTM > 0)) ? Math.round(aTH * 60 + aTM) : null;
-  const audioCurMin = fmt === "Audio" ? Math.round(aCH * 60 + aCM) : 0;
+  const audioTotalMin = (isAudioFmt && (aTH > 0 || aTM > 0)) ? Math.round(aTH * 60 + aTM) : null;
+  const audioCurMin = isAudioFmt ? Math.round(aCH * 60 + aCM) : 0;
 
   const existingBook = state.books.find((b) => b.id === Number(bookId));
-  const newStatus = g("m-ed-status");
+  const newStatus = normalizeBookStatus(g("m-ed-status"));
+  const startedVal = g("m-ed-started").trim() || null;
+  let finishedVal = g("m-ed-finished").trim() || null;
+  if (newStatus === "Terminé" && !finishedVal && (!existingBook || !existingBook.finished_at)) {
+    finishedVal = localDateKey(new Date());
+  }
+
   const data = {
     title: g("m-ed-title").trim(),
     author: g("m-ed-author").trim(),
@@ -6547,25 +6710,24 @@ window.saveBookEdits = async function (bookId) {
     price: g("m-ed-price") !== "" ? Number(g("m-ed-price")) : null,
     pal_month,
     pal_year,
+    started_at: startedVal,
+    finished_at: finishedVal,
     author_country: g("m-ed-country").trim() || "France",
     popularity_score: g("m-ed-pop") !== "" ? Number(g("m-ed-pop")) : null,
-    genres: g("m-ed-genres").split(",").map((s) => s.trim()).filter(Boolean),
+    genres: Array.isArray(state.editModalGenres) ? state.editModalGenres : [],
     tags: g("m-ed-tags").split(",").map((s) => s.trim()).filter(Boolean),
-    fantasy_subgenre: g("m-ed-subg").split(",").map((s) => s.trim()).filter(Boolean),
+    fantasy_subgenre: Array.isArray(state.editModalSubgenres) ? state.editModalSubgenres : [],
     cover_url: g("m-ed-cover").trim() || null,
     loaned_to: (document.getElementById("m-ed-loaned-to")?.value || "").trim() || null,
     loaned_at: (() => {
       const who = (document.getElementById("m-ed-loaned-to")?.value || "").trim();
       const dt = (document.getElementById("m-ed-loaned-at")?.value || "").trim();
       if (!who) return null;
-      return dt || new Date().toISOString().slice(0, 10);
+      return dt || localDateKey(new Date());
     })()
   };
-  if (newStatus === "Terminé" && (!existingBook || !existingBook.finished_at)) {
-    data.finished_at = new Date().toISOString().slice(0, 10);
-  }
 
-  window.closeModal();
+  window.popModal();
   await apiCall("update_book", { book_id: bookId, data });
   await window.syncFromServer();
 };
@@ -6627,10 +6789,12 @@ window.addNoteFromDetail = async function (bookId) {
   if (!content) return;
   const note_type = document.getElementById("md-note-type").value;
   const page_number = Number(document.getElementById("md-note-page").value || 0);
+  const chapter_number = Number(document.getElementById("md-note-chap")?.value || 0);
   await apiCall("add_note", {
     book_id: bookId,
     note_type,
     page_number: page_number > 0 ? page_number : null,
+    chapter_number: chapter_number > 0 ? chapter_number : null,
     content
   });
   await window.syncFromServer();
@@ -6772,7 +6936,7 @@ function renderAuthView(statusObj = null) {
           <label>Code à 6 chiffres</label>
           <input type="text" inputmode="numeric" maxlength="6" id="forgot-code" placeholder="Ex: 482910" style="letter-spacing:4px;font-weight:700;" />
           <label>Nouveau mot de passe</label>
-          <input type="password" id="forgot-new-pass" placeholder="4 caractères minimum" onkeydown="if(event.key==='Enter')window.submitForgotConfirm()" />
+          <input type="password" id="forgot-new-pass" placeholder="6 caractères minimum" onkeydown="if(event.key==='Enter')window.submitForgotConfirm()" />
           <button class="btn btn-success" style="width:100%;margin-top:12px;padding:12px;" onclick="window.submitForgotConfirm()">
             ✅ Valider et me connecter
           </button>
@@ -6790,7 +6954,7 @@ function renderAuthView(statusObj = null) {
         <label>Votre email *</label>
         <input type="email" id="reg-email" placeholder="votre@email.com" />
         <label>Choisissez un mot de passe *</label>
-        <input type="password" id="reg-pass" placeholder="4 caractères minimum" onkeydown="if(event.key==='Enter')window.submitBetaRegister()" />
+        <input type="password" id="reg-pass" placeholder="6 caractères minimum" onkeydown="if(event.key==='Enter')window.submitBetaRegister()" />
         <button class="btn btn-success" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitBetaRegister()">
           ✨ Créer mon espace Bêta-Testeur
         </button>
@@ -6808,8 +6972,8 @@ window.submitOwnerSetup = async function () {
   const display_name = document.getElementById("auth-name").value.trim() || "Propriétaire";
   const email = document.getElementById("auth-email").value.trim();
   const password = document.getElementById("auth-pass").value;
-  if (!email || password.length < 4) {
-    return alert("Veuillez renseigner votre email et un mot de passe d'au moins 4 caractères.");
+  if (!email || password.length < 6) {
+    return alert("Veuillez renseigner votre email et un mot de passe d'au moins 6 caractères.");
   }
   setSyncStatus(true, "Création...");
   try {
@@ -6862,8 +7026,8 @@ window.submitForgotConfirm = async function () {
   const email = (document.getElementById("forgot-email")?.value || window._forgotEmail || "").trim();
   const code = (document.getElementById("forgot-code")?.value || "").trim();
   const new_password = document.getElementById("forgot-new-pass")?.value || "";
-  if (!email || !code || new_password.length < 4) {
-    return alert("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (4 caractères min).");
+  if (!email || !code || new_password.length < 6) {
+    return alert("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (6 caractères min).");
   }
   setSyncStatus(true, "Réinitialisation...");
   try {
@@ -6883,8 +7047,8 @@ window.submitChangeMyPassword = async function () {
   const new_password = document.getElementById("chg-new-pass")?.value || "";
   const confirm_password = document.getElementById("chg-conf-pass")?.value || "";
   const msgEl = document.getElementById("chg-pass-msg");
-  if (!current_password || new_password.length < 4) {
-    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisissez votre mot de passe actuel et un nouveau (4 caractères min).</span>`;
+  if (!current_password || new_password.length < 6) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisissez votre mot de passe actuel et un nouveau (6 caractères min).</span>`;
     return;
   }
   if (new_password !== confirm_password) {
@@ -6909,15 +7073,17 @@ window.submitBetaRegister = async function () {
   const email = document.getElementById("reg-email").value.trim();
   const password = document.getElementById("reg-pass").value;
   if (!invite_code) return alert("Le code d'invitation Bêta est requis.");
-  if (!email || password.length < 4) return alert("Veuillez saisir un email valide et un mot de passe (4 caractères min).");
+  if (!email || password.length < 6) return alert("Veuillez saisir un email valide et un mot de passe (6 caractères min).");
   setSyncStatus(true, "Inscription...");
   try {
     const res = await apiCall("auth_register", { invite_code, display_name, email, password });
     localStorage.setItem(AUTH_TOKEN_KEY, res.token);
     localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
+    localStorage.removeItem(TIMER_KEY);
     state.books = [];
     state.sessions = [];
     state.notes = [];
+    state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: true };
     saveLocalCache();
     showAppShell(true);
     await window.syncFromServer();
@@ -6939,7 +7105,7 @@ window.exportLibraryCsv = function () {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `statome_bibliotheque_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `statome_bibliotheque_${localDateKey(new Date())}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 };
@@ -6977,7 +7143,7 @@ window.openAccountModal = async function () {
           <label style="margin-top:4px;">Mot de passe actuel</label>
           <input type="password" id="chg-cur-pass" placeholder="••••••••" />
           <label>Nouveau mot de passe</label>
-          <input type="password" id="chg-new-pass" placeholder="4 caractères minimum" />
+          <input type="password" id="chg-new-pass" placeholder="6 caractères minimum" />
           <label>Confirmer le nouveau mot de passe</label>
           <input type="password" id="chg-conf-pass" placeholder="••••••••" />
           <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:9px;font-size:0.82rem;" onclick="window.submitChangeMyPassword()">
@@ -7013,8 +7179,8 @@ window.openAccountModal = async function () {
               <div style="color:var(--muted);font-size:0.74rem;">${escapeHtml(usr.email)} • ${usr.books_count} livres • ${usr.sessions_count} sessions</div>
             </div>
             <div style="display:flex;gap:5px;margin-left:8px;">
-              <button class="btn" style="padding:4px 8px;font-size:0.72rem;" onclick="window.adminResetUserPass(${usr.id}, '${escapeHtml(usr.display_name)}')" title="Réinitialiser son mot de passe">🔑 MDP</button>
-              ${!usr.is_admin ? `<button class="btn btn-danger" style="padding:4px 8px;font-size:0.72rem;" onclick="window.adminDeleteUser(${usr.id}, '${escapeHtml(usr.display_name)}')" title="Supprimer ce testeur">🗑️</button>` : ""}
+              <button class="btn" style="padding:4px 8px;font-size:0.72rem;" onclick="window.adminResetUserPass(${usr.id}, '${escapeJsAttr(usr.display_name)}')" title="Réinitialiser son mot de passe">🔑 MDP</button>
+              ${!usr.is_admin ? `<button class="btn btn-danger" style="padding:4px 8px;font-size:0.72rem;" onclick="window.adminDeleteUser(${usr.id}, '${escapeJsAttr(usr.display_name)}')" title="Supprimer ce testeur">🗑️</button>` : ""}
             </div>
           </div>
         `)
@@ -7072,8 +7238,8 @@ window.saveAdminBetaSettings = async function () {
 };
 
 window.adminResetUserPass = async function (targetId, name) {
-  const newPass = prompt(`Saisissez un nouveau mot de passe temporaire pour ${name} (4 caractères min) :`);
-  if (!newPass || newPass.trim().length < 4) return;
+  const newPass = prompt(`Saisissez un nouveau mot de passe temporaire pour ${name} (6 caractères min) :`);
+  if (!newPass || newPass.trim().length < 6) return;
   await apiCall("admin_reset_password", { target_user_id: targetId, new_password: newPass.trim() });
   alert(`Mot de passe de ${name} réinitialisé avec succès !`);
 };
@@ -7095,9 +7261,11 @@ window.logoutUser = async function () {
   localStorage.removeItem(AUTH_TOKEN_KEY);
   localStorage.removeItem(AUTH_USER_KEY);
   localStorage.removeItem(CACHE_KEY);
+  localStorage.removeItem(TIMER_KEY);
   state.books = [];
   state.sessions = [];
   state.notes = [];
+  state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: true };
   await window.checkAuthAndBoot();
 };
 

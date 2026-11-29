@@ -2,20 +2,18 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0F172A" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="StaTome" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/styles.css?v=53" />
-  <script src="/zbar-wasm.js?v=53"></script>
-  <script src="/html5-qrcode.min.js?v=53"></script>
-  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js" defer></script>
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="stylesheet" href="/styles.css?v=54" />
   <title>StaTome — Suivi de Lecture</title>
   <!-- Cloudflare Web Analytics -->
   <script defer type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "ab5859f59ea84c499606ba87f7d8237c"}'></script>
-  <!-- End Cloudflare Web Analytics -->
 </head>
 <body>
   <header class="topbar">
@@ -67,8 +65,10 @@
     </button>
   </nav>
 
-  <script src="/app.js?v=53"></script>
-  <script src="/export-cards.js?v=53"></script>
-  <script src="/csv-import.js?v=53"></script>
+  <script src="/shared/taxonomy.js?v=54"></script>
+  <script src="/shared/utils.js?v=54"></script>
+  <script src="/app.js?v=54"></script>
+  <script src="/export-cards.js?v=54"></script>
+  <script src="/csv-import.js?v=54"></script>
 </body>
 </html>

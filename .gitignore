@@ -1,14 +1,15 @@
-# Python
+# Dépendances & builds locaux
+node_modules/
+.wrangler/
+
+# Secrets & environnement local
+.env
+.dev.vars
+
+# Fichiers locaux hérités / OS
+.streamlit/
 venv/
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-
-# Base locale SQLite (garder le code propre pour git)
 reading_tracker.db
-
-# Secrets & OS
-.streamlit/secrets.toml
 .DS_Store
-.env

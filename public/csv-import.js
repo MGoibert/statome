@@ -7,17 +7,16 @@
 
 (function () {
   let pendingImportBooks = [];
-  let pendingSourceLabel = "";
-  let pendingSkippedDupes = 0;
   let cancelEnrichFlag = false;
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => (window.STATOME_UTILS && window.STATOME_UTILS.escapeHtml)
+    ? window.STATOME_UTILS.escapeHtml(str)
+    : String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 
   function normKey(s) {
     return String(s || "")
@@ -135,9 +134,9 @@
 
   function mapFormat(raw) {
     const s = String(raw || "").toLowerCase();
-    if (/\b(audio|audible|audiobook|mp3|cd)\b/.test(s)) return "Audio";
-    if (/\b(ebook|e-book|kindle|kobo|digital|numérique|numerique|epub)\b/.test(s)) return "Numérique";
-    if (/\b(hardcover|relié|relie|collector)\b/.test(s)) return "Relié";
+    if (/\b(audio|audible|audiobook|mp3|cd)\b/.test(s)) return "Livre Audio";
+    if (/\b(ebook|e-book|kindle|kobo|digital|numérique|numerique|epub)\b/.test(s)) return "Numérique (E-book)";
+    if (/\b(hardcover|relié|relie|collector)\b/.test(s)) return "Relié / Collector";
     if (/\b(mass market|poche|pocket)\b/.test(s)) return "Poche";
     return "Broché";
   }
@@ -152,7 +151,7 @@
     if (["to-read", "à lire", "a lire", "pal", "bibliothèque", "bibliotheque"].includes(s)) {
       return owned || s === "à lire" || s === "a lire" || s === "bibliothèque" ? "Bibliothèque" : "Wishlist";
     }
-    return owned ? "Bibliothèque" : "Bibliothèque";
+    return "Bibliothèque";
   }
 
   function mapRecordsToStaTome(headers, records) {
@@ -249,8 +248,6 @@
 
   window.openCsvImportModal = function () {
     pendingImportBooks = [];
-    pendingSourceLabel = "";
-    pendingSkippedDupes = 0;
     cancelEnrichFlag = false;
 
     window.openModal(`
@@ -277,7 +274,7 @@
       </details>
 
       <div id="csv-import-preview" style="margin-top:12px;"></div>
-    `);
+    `, { push: true });
   };
 
   window.handleCsvImportFile = async function (event) {
@@ -307,8 +304,6 @@
 
       const { source, books, skippedDupes } = mapRecordsToStaTome(headers, records);
       pendingImportBooks = books;
-      pendingSourceLabel = source;
-      pendingSkippedDupes = skippedDupes;
 
       const byStatus = {};
       books.forEach((b) => { byStatus[b.status] = (byStatus[b.status] || 0) + 1; });

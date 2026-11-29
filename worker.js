@@ -1,22 +1,21 @@
 /**
- * StaTome — Cloudflare Worker Unified Entrypoint (Static Assets + /api)
- * Works out-of-the-box with `npx wrangler deploy` on Cloudflare Workers & Pages.
+ * StaTome — Cloudflare Worker Unified Entrypoint (Static Assets + /api + /api/cover-proxy)
  */
-import apiModule from "./api/index.js";
+import { handleApiRequest } from "./api/index.js";
 import { BUILD_DATABASE_URL, BUILD_GOOGLE_BOOKS_API_KEY, BUILD_RESEND_API_KEY, BUILD_RESEND_FROM } from "./build-env.js";
 
 const CORS_HEADERS = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-auth-token, x-database-url"
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-auth-token"
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // 0. Safe Cover Image Proxy for CORS-free Story Canvas Exports
+    // 0. Proxy d'images sécurisé (liste blanche stricte) pour l'export Canvas Story HD sans erreur CORS
     if (url.pathname === "/api/cover-proxy") {
       const target = url.searchParams.get("url") || "";
       try {
@@ -32,7 +31,7 @@ export default {
           return new Response("Forbidden host", { status: 403 });
         }
         const imgResp = await fetch(target, {
-          headers: { "User-Agent": "Mozilla/5.0 (compatible; StaTome/1.0)" }
+          headers: { "User-Agent": "Mozilla/5.0 (compatible; StaTome/2.0)" }
         });
         if (!imgResp.ok) {
           return new Response("Upstream error", { status: imgResp.status });
@@ -54,7 +53,7 @@ export default {
       }
     }
 
-    // 1. Route API requests (/api or /api/*)
+    // 1. Routes API (/api et /api/*)
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -82,16 +81,14 @@ export default {
         RESEND_FROM: (env && env.RESEND_FROM) || BUILD_RESEND_FROM || ""
       };
 
-      const handler = apiModule.handleApiRequest || apiModule;
-      const result = await handler({ query, headers, body, env: mergedEnv });
-
+      const result = await handleApiRequest({ query, headers, body, env: mergedEnv, ctx });
       return new Response(JSON.stringify(result.data), {
         status: result.status || 200,
         headers: CORS_HEADERS
       });
     }
 
-    // 2. Serve static PWA assets from ./public via Cloudflare ASSETS binding
+    // 2. Assets statiques PWA depuis ./public
     if (env && env.ASSETS) {
       return env.ASSETS.fetch(request);
     }

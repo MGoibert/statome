@@ -25,28 +25,20 @@
   // 1. ANALYSEUR DE PROFIL LECTEUR (« ADN STATOME »)
   // ==========================================
   window.computeReaderDna = function () {
-    const books = (window.state && window.state.books) || [];
+    const rawBooks = (window.state && window.state.books) || [];
+    const books = rawBooks.filter((b) => b.format !== "Magazine / Revue");
     const sessions = (window.state && window.state.sessions) || [];
     const notes = (window.state && window.state.notes) || [];
 
     const booksById = {};
-    for (const b of books) booksById[Number(b.id)] = b;
+    for (const b of rawBooks) booksById[Number(b.id)] = b;
 
     const finishedBooks = books.filter((b) => b.status === "Terminé");
     const dnfBooks = books.filter((b) => b.status === "DNF");
     const totalMinutes = sessions.reduce((acc, s) => acc + Number(s.duration_minutes || 0), 0);
     const totalPages = sessions.reduce((acc, s) => acc + Number(s.pages_read || 0), 0);
 
-    // 1. Moteurs des coups de cœur (corrélation des 6 critères vs rating_global)
-    const criteriaDefs = [
-      { key: "rating_plot", label: "Intrigue", emoji: "🧩" },
-      { key: "rating_chars", label: "Personnages", emoji: "🎭" },
-      { key: "rating_world", label: "Worldbuilding", emoji: "🌍" },
-      { key: "rating_writing", label: "Plume", emoji: "✍️" },
-      { key: "rating_pacing", label: "Rythme", emoji: "⚡" },
-      { key: "rating_global", label: "Émotion", emoji: "❤️", isFallback: true }
-    ];
-    // On a 5 sous-critères stockés en base : pacing, chars, world, writing, plot
+    // 5 sous-critères détaillés stockés en base : pacing, chars, world, writing, plot
     const subCriteriaDefs = [
       { key: "rating_plot", label: "Intrigue", emoji: "🧩" },
       { key: "rating_chars", label: "Personnages", emoji: "🎭" },
@@ -536,6 +528,13 @@
     }, 60);
   };
 
+  const esc = (s) => (window.STATOME_UTILS && window.STATOME_UTILS.escapeHtml)
+    ? window.STATOME_UTILS.escapeHtml(s)
+    : String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const localDayStr = (dt) => (window.STATOME_UTILS && window.STATOME_UTILS.localDateKey)
+    ? window.STATOME_UTILS.localDateKey(dt)
+    : "";
+
   function renderCarouselModalBody() {
     const slide = carouselSlides[carouselIdx];
     if (!slide) return;
@@ -546,7 +545,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
         <button class="btn" style="padding:5px 12px;font-size:0.8rem;" onclick="window.shiftStorySlide(-1)">◀️ Préc.</button>
         <div style="text-align:center;">
-          <div id="story-carousel-label" style="font-size:0.78rem;font-weight:700;color:var(--primary-light);">${slide.label} (${carouselIdx + 1}/${total})</div>
+          <div id="story-carousel-label" style="font-size:0.78rem;font-weight:700;color:var(--primary-light);">${esc(slide.label)} (${carouselIdx + 1}/${total})</div>
           <div style="display:flex;justify-content:center;gap:6px;margin-top:4px;">
             ${carouselSlides.map((_, i) => `
               <span class="story-carousel-dot" onclick="window.setStorySlide(${i})" style="cursor:pointer;width:${i === carouselIdx ? "18px" : "7px"};height:7px;border-radius:999px;background:${i === carouselIdx ? "#818CF8" : "rgba(148,163,184,0.35)"};transition:all 0.2s;"></span>
@@ -566,14 +565,14 @@
 
     window.openModal(`
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-        <h3 style="margin:0;font-size:0.98rem;">📸 ${carouselModalTitle}</h3>
+        <h3 style="margin:0;font-size:0.98rem;">📸 ${esc(carouselModalTitle)}</h3>
         <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
       </div>
       ${navHtml}
       <div id="story-carousel-track" onscroll="window.onStoryCarouselScroll(this)" style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;background:#070B14;border-radius:12px;border:1px solid var(--border);">
         ${carouselSlides.map((s) => `
           <div style="flex:0 0 100%;width:100%;scroll-snap-align:center;display:flex;justify-content:center;align-items:center;padding:8px;box-sizing:border-box;">
-            <img src="${s.dataUrl}" alt="${s.label}" style="max-height:54vh;max-width:100%;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.6);pointer-events:none;user-select:none;" />
+            <img src="${s.dataUrl}" alt="${esc(s.label)}" style="max-height:54vh;max-width:100%;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.6);pointer-events:none;user-select:none;" />
           </div>
         `).join("")}
       </div>
@@ -585,7 +584,7 @@
       <div style="font-size:0.72rem;color:var(--muted);text-align:center;margin-top:7px;">
         ${total > 1 ? "👈 Glissez horizontalement pour parcourir les slides • " : ""}Format HD 1080×1920 prêt pour Instagram / TikTok.
       </div>
-    `);
+    `, { replaceTop: true });
   }
 
   async function openStoryCarouselModal(rawSlides, title) {
@@ -681,9 +680,9 @@
       <div style="text-align:center;padding:28px 14px;">
         <div style="font-size:2.4rem;margin-bottom:10px;">🎨</div>
         <div style="font-weight:700;font-size:1rem;">Génération de votre Story HD...</div>
-        <div style="font-size:0.82rem;color:var(--muted);margin-top:6px;">${label}</div>
+        <div style="font-size:0.82rem;color:var(--muted);margin-top:6px;">${esc(label)}</div>
       </div>
-    `);
+    `, { push: true });
   }
 
   // ==========================================
@@ -811,16 +810,16 @@
 
     showExportLoading(`Carrousel 4 slides — ${periodLabel}`);
 
-    const books = (window.state && window.state.books) || [];
+    const books = ((window.state && window.state.books) || []).filter((b) => b.format !== "Magazine / Revue");
     const sessions = (window.state && window.state.sessions) || [];
     const booksById = {};
     books.forEach((b) => { booksById[Number(b.id)] = b; });
 
-    // Associer chaque livre à sa dernière session (pour rattraper les livres marqués "Terminé" sans finished_at)
+    // Associer chaque livre à sa dernière session en date locale (pour rattraper les livres marqués "Terminé" sans finished_at)
     const lastSessionDateByBook = {};
     sessions.forEach((s) => {
       const bid = Number(s.book_id);
-      const dtStr = String(s.start_time || "");
+      const dtStr = localDayStr(s.start_time) || String(s.start_time || "").slice(0, 10);
       if (!lastSessionDateByBook[bid] || dtStr > lastSessionDateByBook[bid]) {
         lastSessionDateByBook[bid] = dtStr;
       }
@@ -835,7 +834,10 @@
       })
       .sort((a, b) => Number(b.rating_global || 0) - Number(a.rating_global || 0));
 
-    const periodSessions = sessions.filter((s) => String(s.start_time || "").startsWith(periodPrefix));
+    const periodSessions = sessions.filter((s) => {
+      const ds = localDayStr(s.start_time) || String(s.start_time || "").slice(0, 10);
+      return ds.startsWith(periodPrefix);
+    });
     const totPages = periodSessions.reduce((a, s) => a + Number(s.pages_read || 0), 0) ||
       periodBooks.reduce((a, b) => a + Number(b.page_count || 0), 0);
     const totMins = periodSessions.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
@@ -1064,7 +1066,9 @@
         const monthCounts = Array.from({ length: 12 }, (_, m) => {
           const pref = `${curY}-${String(m + 1).padStart(2, "0")}`;
           const bCnt = periodBooks.filter((b) => String(b.finished_at || "").startsWith(pref)).length;
-          const pCnt = periodSessions.filter((s) => String(s.start_time || "").startsWith(pref)).reduce((a, s) => a + Number(s.pages_read || 0), 0);
+          const pCnt = periodSessions
+            .filter((s) => (localDayStr(s.start_time) || String(s.start_time || "").slice(0, 10)).startsWith(pref))
+            .reduce((a, s) => a + Number(s.pages_read || 0), 0);
           return { m, bCnt, pCnt };
         });
         const maxVal = Math.max(1, ...monthCounts.map((x) => x.bCnt > 0 ? x.bCnt : 0));
@@ -1178,8 +1182,8 @@
         (b.fantasy_subgenres || []).forEach((sg) => {
           sgMap[sg] = (sgMap[sg] || 0) + 1;
         });
-        if (b.format === "Audio") fmtMap.Audio++;
-        else if (b.format === "Numérique") fmtMap.Liseuse++;
+        if (/audio/i.test(b.format || "")) fmtMap.Audio++;
+        else if (/num[ée]rique|ebook/i.test(b.format || "")) fmtMap.Liseuse++;
         else fmtMap.Papier++;
 
         const p = Number(b.page_count || 0);
@@ -1187,7 +1191,7 @@
           sumBookPages += p;
           if (p < 300) sizeMap.court++;
           else if (p < 500) sizeMap.moyen++;
-          else if (p < 700) sizeMap.long++;
+          else if (p < 800) sizeMap.long++;
           else sizeMap.pave++;
         }
       });
@@ -1306,8 +1310,8 @@
       const sizeCards = [
         { e: "⚡", lbl: "Court", sub: "< 300 p.", cnt: sizeMap.court, col: "#38BDF8" },
         { e: "📖", lbl: "Moyen", sub: "300–499 p.", cnt: sizeMap.moyen, col: "#818CF8" },
-        { e: "📚", lbl: "Long", sub: "500–699 p.", cnt: sizeMap.long, col: "#E879F9" },
-        { e: "🧱", lbl: "Pavé", sub: "700+ p.", cnt: sizeMap.pave, col: "#FBBF24" }
+        { e: "📚", lbl: "Long", sub: "500–799 p.", cnt: sizeMap.long, col: "#E879F9" },
+        { e: "🧱", lbl: "Pavé", sub: "800+ p.", cnt: sizeMap.pave, col: "#FBBF24" }
       ];
       const scW = 198, scGap = 16, scStartX = 120;
       sizeCards.forEach((sc, i) => {

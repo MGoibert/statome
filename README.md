@@ -1,127 +1,58 @@
-# 📚 Statome - Application Mobile-First de Suivi de Lecture & d'Analyse Statistique
+# 📖 StaTome — Application Mobile-First de Suivi & Analyse de Lecture
 
-Application Web Progressive (PWA) conçue avec **Python 3.11+** et **Streamlit**, optimisée pour une expérience tactile sur smartphone (iOS & Android).
-
-Elle combine l'acquisition automatique de métadonnées (APIs BnF, Google Books, Babelio, scan caméra de code-barres), le chronométrage actif de séances de lecture avec prise de notes instantanée, la gestion de PAL (Pile À Lire) mensuelle / annuelle, et des tableaux de bord statistiques avancés (Semainier visuel, comparatif semaine vs week-end, radar multi-critères, treemap de genres).
+**StaTome** (*by TomeFab*) est une Progressive Web App (PWA) rapide, privée et sans publicité conçue comme un véritable « Strava de la lecture ».
 
 ---
 
-## 🏗️ Architecture & Arborescence
+## 🏗️ Architecture Technique
+
+Stack 100 % serverless, légère et sans framework lourd :
+
+- **Hébergement & API** : **Cloudflare Workers** (`worker.js` sert à la fois les assets statiques PWA et l'API `/api`).
+- **Base de données** : **Neon PostgreSQL** interrogée directement en HTTP SQL sans dépendance externe (`api/db.js`).
+- **Classification littéraire IA** : **Cloudflare Workers AI** (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) avec taxonomie unifiée (10 genres, 93 sous-genres, 71 tropes) et cache partagé inter-utilisateurs (`catalog_cache`).
+- **Scanner code-barres vidéo** : **ZBar C++ WebAssembly** (`zbar.wasm`, chargé à la demande) + `BarcodeDetector` natif (EAN-13 livres, ISSN `977...` et codes kiosque FR `378...`).
+- **Front-end Local-First** : Vanilla JS + CSS moderne + Service Worker Cache-First (`public/sw.js`).
 
 ```plaintext
 app_suivi_lecture/
-├── app.py                      # Point d'entrée Streamlit (Navigation & Layout)
-├── seed_data.py                # Script d'injection de 10 livres de test & sessions
-├── requirements.txt            # Dépendances Python
-├── packages.txt                # Dépendances système Linux (Streamlit Cloud : libzbar0)
-├── .streamlit/
-│   ├── config.toml             # Thème sombre moderne & configuration serveur
-│   └── secrets.toml            # Clés d'authentification (PIN) & Supabase
-├── core/
-│   ├── database.py             # Modèles SQLAlchemy (SQLite / Supabase) & CRUD
-│   ├── metadata_fetcher.py     # Pipeline cascade (Google Books, BnF, Babelio)
-│   ├── barcode_scanner.py      # Décodage d'image EAN-13 (zxing-cpp & pyzbar)
-│   └── stats_engine.py         # Calculs Pandas et visualisations interactives Plotly
-└── views/
-    ├── tab_reading.py          # Onglet 1 : Lecture en cours, Chrono & Prise de notes
-    ├── tab_add_book.py         # Onglet 2 : Scan caméra, Recherche & Fiche d'ajout
-    ├── tab_library.py          # Onglet 3 : Bibliothèque, PAL, Filtres & Fiches livres
-    └── tab_stats.py            # Onglet 4 : Semainier visuel & Analyses graphiques
+├── worker.js                   # Point d'entrée Cloudflare Worker (/api, /api/cover-proxy & static assets)
+├── wrangler.toml               # Configuration Cloudflare Workers + binding Workers AI (prod & previews)
+├── inject-env.js               # Injection des variables d'environnement au build CI (prod vs staging)
+├── build-env.js                # Constantes d'environnement générées au build (vides par défaut dans Git)
+├── api/
+│   ├── index.js                # Routeur principal API (CRUD livres, sessions, notes, sagas & cache)
+│   ├── db.js                   # Client Neon HTTP SQL, migrations douces & normalisation des lignes
+│   ├── auth.js                 # Auth Scrypt + HMAC timing-safe, reset email Resend & admin Bêta
+│   ├── enrichment.js           # Cascade métadonnées : BnF SRU UNIMARC, Goodreads, OpenLibrary, Google Books
+│   └── ai-classifier.js        # Classification Llama 3.3 70B + Plan B local aligné sur shared/taxonomy.js
+└── public/
+    ├── index.html              # Shell HTML PWA mobile-first
+    ├── styles.css              # Design system sombre (Midnight Slate & Indigo)
+    ├── sw.js                   # Service Worker (Cache-First sur assets versionnés, Network-First sur HTML)
+    ├── shared/
+    │   ├── taxonomy.js         # Source unique de vérité (Genres, Sous-genres, Tropes, Statuts, Formats)
+    │   └── utils.js            # Échappement XSS, dates locales, normalisation & chargement dynamique
+    ├── app.js                  # Vues Lecture, Bibliothèque/Sagas, Ajouter, Stats (Plotly lazy) & Modales
+    ├── export-cards.js         # Analyseur ADN Lecteur & générateur de Stories HD 1080×1920
+    ├── csv-import.js           # Import CSV 1-clic (Goodreads, StoryGraph, Babelio & générique)
+    ├── zbar-wasm.js / zbar.wasm # Décodeur code-barres C++ compilé en WebAssembly (chargé à la demande)
+    └── manifest.json / logo.png # Manifeste et icône d'installation PWA (iOS & Android)
 ```
 
 ---
 
-## 🚀 Démarrage Rapide en Local
+## 🔄 Workflow de Déploiement (`staging` → `main`)
 
-### 1. Cloner ou ouvrir le projet
-```bash
-cd app_suivi_lecture
-```
-
-### 2. Créer et activer l'environnement virtuel Python
-```bash
-python3 -m venv venv
-source venv/bin/activate  # Sur macOS / Linux
-# ou: venv\Scripts\activate sous Windows
-```
-
-### 3. Installer les dépendances
-```bash
-pip install -r requirements.txt
-```
-
-### 4. (Optionnel) Injecter les données de démonstration
-Pour tester immédiatement avec 10 romans de fantasy francophone, des sessions réalistes sur la semaine et le week-end, et des citations :
-```bash
-python3 seed_data.py
-```
-
-### 5. Lancer l'application
-```bash
-streamlit run app.py
-```
-L'application s'ouvre sur `http://localhost:8501`.
+1. **Développement & recette** sur la branche **`staging`** → déployée automatiquement par Cloudflare Workers Builds sur l'environnement de prévisualisation (`staging-statome`, isolé sur sa base `PREVIEW_DATABASE_URL`).
+2. **Mise en production** uniquement après validation sur `staging` : fusion fast-forward de `staging` vers **`main`** puis retour immédiat sur `staging`.
+3. **Cache PWA** : à chaque modification d'un fichier dans `public/`, incrémenter le numéro `?v=XX` dans `public/index.html` et `CACHE_NAME` / `STATIC_ASSETS` dans `public/sw.js` (et l'appel lazy `zbar-wasm.js?v=XX` dans `public/app.js`).
 
 ---
 
-## 🔒 Sécurisation & Persistance Supabase (Cloud)
+## ✨ Fonctionnalités Principales
 
-Dans le fichier `.streamlit/secrets.toml` :
-
-```toml
-# 1. Code PIN personnel (laisser vide pour désactiver le verrouillage en local)
-APP_PIN = "1234"
-
-# 2. Base de données Supabase / PostgreSQL (Optionnel : SQLite en local par défaut)
-# Si renseigné, l'application bascule automatiquement sur votre base cloud PostgreSQL !
-DATABASE_URL = "postgresql://postgres.xxxx:your_password@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
-
-# 3. Clé Google Books API (Optionnel pour augmenter le quota d'API)
-# GOOGLE_BOOKS_API_KEY = "AIzaSy..."
-```
-
----
-
-## ☁️ Déploiement sur Streamlit Community Cloud
-
-1. Déposez votre dépôt sur votre compte **GitHub**.
-2. Rendez-vous sur [share.streamlit.io](https://share.streamlit.io/).
-3. Cliquez sur **"New app"** et sélectionnez votre dépôt.
-4. Paramètres :
-   - **Main file path** : `app.py`
-   - **Python version** : `3.11`
-5. Dans les **Advanced Settings** -> **Secrets**, copiez-collez vos variables (`APP_PIN`, `DATABASE_URL`, etc.).
-6. Cliquez sur **Deploy** !
-> 💡 Grâce au fichier `packages.txt` contenant `libzbar0`, le décodage de code-barres par caméra fonctionne immédiatement sur le cloud Linux.
-
----
-
-## 📱 Installation sur Smartphone (Mode Plein Écran PWA)
-
-Pour une expérience identique à une application native mobile :
-
-### Sur iPhone / iPad (Safari) :
-1. Ouvrez l'URL de votre application Streamlit dans **Safari**.
-2. Appuyez sur le bouton **Partager** (icône rectangle avec flèche vers le haut au centre en bas).
-3. Faites défiler vers le bas et sélectionnez **« Sur l'écran d'accueil »**.
-4. Nommez l'icône « Statome » et validez. L'application s'ouvrira en plein écran sans les barres du navigateur !
-
-### Sur Android (Google Chrome) :
-1. Ouvrez l'URL dans **Chrome**.
-2. Appuyez sur les trois points verticaux en haut à droite.
-3. Sélectionnez **« Ajouter à l'écran d'accueil »** (ou « Installer l'application »).
-4. Confirmez. L'icône est créée sur votre écran d'accueil avec affichage plein écran tactile.
-
----
-
-## ✨ Fonctionnalités Clés
-
-- **Scan Caméra instantané** : Détection automatique des codes EAN-13 des livres.
-- **Pipeline de métadonnées** : Titre, tome de saga, auteur, pays, pagination exacte (BnF), prix (€), tags et notes Babelio.
-- **Chronomètre de session** : Minuteur persistant, validation de la page atteinte, calcul de la vitesse (pages/heure) et temps restant estimé.
-- **Citations & Notes en cours de lecture** : Saisie rapide sans quitter la page active.
-- **Notation multi-critères** : Note globale sur 5 + sous-notes (Rythme, Personnages, Worldbuilding, Plume, Intrigue) et critique rédigée.
-- **Gestion des PAL** : Filtrage par mois (ex: `2026-10`) et par année, projection du temps requis pour finir la PAL.
-- **Suites de séries à acheter** : Détecte automatiquement les tomes suivants de vos sagas dont le tome précédent est terminé.
-- **Semainier visuel** : Grille calendrier des 7 jours affichant les couvertures des livres lus et les minutes consacrées.
-- **Tableaux de bord Plotly** : Radar d'évaluation, comparatif semaine vs week-end, treemap des genres et tropes.
+- **Mode Lecture Zen** : chronomètre persistant *Focus* vs *Détente*, suivi pages / `%` liseuse / `h:min` livre audio, vitesse réelle (`p/h`), temps restant estimé et planificateur de date cible.
+- **Ajout ultra-rapide** : scan vidéo ISBN/ISSN, recherche par titre ou lien (Amazon, Audible, Kobo, Fnac, Goodreads), classification automatique genre/sous-genres/tropes par Llama 3.3 70B, détection des doublons.
+- **Bibliothèque & Sagas** : switch `Mes Livres` / `Mes Sagas` (tomes manquants + rappel des notes des tomes précédents), tri multi-critères, filtres Genre / Sous-genre / Trope, suivi des prêts, mode relecture, Piocheur de PAL et gestionnaire dédié de **Magazines & Revues** (numéros, Hors-Séries, alertes de parution).
+- **Statistiques & Exports Story** : calendriers en couvertures (Semainier, Mensuel, Annuel), **ADN Lecteur**, graphiques Plotly chargés à la demande, évaluation sur 6 critères (Radar) et exports PNG 1080×1920 prêts à partager.

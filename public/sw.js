@@ -1,5 +1,16 @@
-const CACHE_NAME = "statome-pwa-v53";
-const STATIC_ASSETS = ["/", "/index.html", "/styles.css?v=53", "/app.js?v=53", "/export-cards.js?v=53", "/csv-import.js?v=53", "/zbar-wasm.js?v=53", "/zbar.wasm", "/html5-qrcode.min.js?v=53", "/manifest.json"];
+const CACHE_NAME = "statome-pwa-v54";
+const STATIC_ASSETS = [
+  "/",
+  "/index.html",
+  "/styles.css?v=54",
+  "/shared/taxonomy.js?v=54",
+  "/shared/utils.js?v=54",
+  "/app.js?v=54",
+  "/export-cards.js?v=54",
+  "/csv-import.js?v=54",
+  "/manifest.json",
+  "/logo.png"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -18,19 +29,42 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api")) {
     return;
   }
+
+  const isHtmlNav = event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html";
+  const isImmutableAsset = url.searchParams.has("v") || url.pathname.endsWith(".wasm") || url.pathname === "/logo.png";
+
+  // 1. Cache-First pour les assets versionnés (?v=54) et binaires WASM -> démarrage instantané même hors-ligne
+  if (isImmutableAsset && !isHtmlNav) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((resp) => {
+          if (resp && resp.status === 200) {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return resp;
+        });
+      })
+    );
+    return;
+  }
+
+  // 2. Network-First pour la page HTML principale afin de récupérer immédiatement les mises à jour
   event.respondWith(
     fetch(event.request)
       .then((resp) => {
-        if (resp && resp.status === 200 && event.request.method === "GET") {
+        if (resp && resp.status === 200) {
           const clone = resp.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
         return resp;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(event.request).then((r) => r || caches.match("/index.html")))
   );
 });
