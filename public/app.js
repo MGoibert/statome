@@ -2922,6 +2922,7 @@ function renderAddView() {
         <div>
           <label>Tags & Tropes (séparés par virgules)</label>
           <input id="add-tags" value="${escapeHtml(d.tags)}" oninput="window.syncAddDraft()" placeholder="Ex: Enquête, Magie, Slow Burn" />
+          ${(typeof location !== "undefined" && /staging/i.test(location.hostname) && d.ai_debug) ? `<div style="font-size:0.7rem;margin-top:3px;color:${d.ai_debug.startsWith("🤖") ? "#34D399" : "var(--muted)"};">${escapeHtml(d.ai_debug)}</div>` : ""}
         </div>
       </div>
 
@@ -3055,6 +3056,7 @@ function populateDraftFromMeta(meta) {
     magazine_frequency: meta.magazine_frequency || state.addDraft.magazine_frequency || "",
     genres: Array.isArray(meta.genres) ? meta.genres.join(", ") : (meta.genres || "Fantasy"),
     tags: Array.isArray(meta.tags) ? meta.tags.join(", ") : (meta.tags || ""),
+    ai_debug: meta.ai_debug || "",
     fantasy_subgenres: Array.isArray(meta.fantasy_subgenres) ? meta.fantasy_subgenres : [],
     popularity_score: meta.popularity_score !== null && meta.popularity_score !== undefined ? meta.popularity_score : "",
     cover_url: meta.cover_url || ""

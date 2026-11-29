@@ -603,7 +603,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     if (!matchedGenre && validatedSubs.length === 0 && cleanedTropes.length === 0) {
       return { ok: false, reason: "empty_fields" };
     }
-    return { ok: true, genre: matchedGenre, subgenres: validatedSubs, tropes: cleanedTropes, intentionalEmptyTropes: rawTropes.length === 0 };
+    return { ok: true, genre: matchedGenre, subgenres: validatedSubs, tropes: cleanedTropes, intentionalEmptyTropes: rawTropes.length === 0, rawTropes };
   } catch (e) {
     return { ok: false, reason: `err:${String((e && e.message) || e).slice(0, 60)}` };
   }
@@ -1572,12 +1572,13 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       if (aiCls.genre) result.genres = [aiCls.genre];
       if (aiCls.subgenres.length > 0) result.fantasy_subgenres = aiCls.subgenres;
       if (aiCls.tropes.length > 0 || aiCls.intentionalEmptyTropes) result.tags = aiCls.tropes;
-      result.ai_debug = "🤖 Classé par Llama 3.3 70B";
+      const rawNote = aiCls.tropes.length === 0 ? ` [raw: ${JSON.stringify(aiCls.rawTropes || []).slice(0, 90)}]` : "";
+      result.ai_debug = `🤖 Classé par Llama 3.3 70B${rawNote}`;
     } else {
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 12;
+  result.taxonomy_v = 13;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2291,7 +2292,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 12 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 13 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
