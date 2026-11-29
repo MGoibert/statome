@@ -1,13 +1,13 @@
-const CACHE_NAME = "statome-pwa-v54";
+const CACHE_NAME = "statome-pwa-v55";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=54",
-  "/shared/taxonomy.js?v=54",
-  "/shared/utils.js?v=54",
-  "/app.js?v=54",
-  "/export-cards.js?v=54",
-  "/csv-import.js?v=54",
+  "/styles.css?v=55",
+  "/shared/taxonomy.js?v=55",
+  "/shared/utils.js?v=55",
+  "/app.js?v=55",
+  "/export-cards.js?v=55",
+  "/csv-import.js?v=55",
   "/manifest.json",
   "/logo.png"
 ];

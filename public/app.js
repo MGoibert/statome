@@ -2151,13 +2151,23 @@ function runPalPickerDraw() {
       .map((b) => b.series_name.toLowerCase())
   );
 
-  let pool = state.books.filter((b) => b.status === "Bibliothèque");
+  let pool = state.books.filter((b) => normalizeBookStatus(b.status) === "Bibliothèque" && b.format !== "Magazine / Revue");
   if (palPickerState.duration !== "all") {
     pool = pool.filter((b) => {
-      const hrs = Number(b.page_count || 300) / speed;
-      if (palPickerState.duration === "short") return hrs < 5;
-      if (palPickerState.duration === "medium") return hrs >= 5 && hrs <= 10;
-      if (palPickerState.duration === "long") return hrs > 10;
+      const isAudio = /audio/i.test(b.format || "") && Number(b.audio_duration_minutes || 0) > 0;
+      if (isAudio) {
+        const hrs = Number(b.audio_duration_minutes) / 60;
+        if (palPickerState.duration === "short") return hrs < 7;
+        if (palPickerState.duration === "medium") return hrs >= 7 && hrs < 12;
+        if (palPickerState.duration === "long") return hrs >= 12 && hrs < 18;
+        if (palPickerState.duration === "pave") return hrs >= 18;
+        return true;
+      }
+      const p = Number(b.page_count || 300);
+      if (palPickerState.duration === "short") return p < 300;
+      if (palPickerState.duration === "medium") return p >= 300 && p < 500;
+      if (palPickerState.duration === "long") return p >= 500 && p < 800;
+      if (palPickerState.duration === "pave") return p >= 800;
       return true;
     });
   }
@@ -2198,12 +2208,13 @@ window.openPalPickerModal = function (redraw = true) {
 
     <div class="grid-2" style="gap:8px;margin-bottom:8px;">
       <div>
-        <label style="margin-top:0;">⏱️ Durée estimée</label>
+        <label style="margin-top:0;">📏 Taille du livre</label>
         <select onchange="window.updatePalPickerFilter('duration', this.value)">
           <option value="all" ${palPickerState.duration === "all" ? "selected" : ""}>Peu importe</option>
-          <option value="short" ${palPickerState.duration === "short" ? "selected" : ""}>⚡ Court (&lt; 5h)</option>
-          <option value="medium" ${palPickerState.duration === "medium" ? "selected" : ""}>📖 Moyen (5–10h)</option>
-          <option value="long" ${palPickerState.duration === "long" ? "selected" : ""}>🧱 Pavé (&gt; 10h)</option>
+          <option value="short" ${palPickerState.duration === "short" ? "selected" : ""}>⚡ Court (&lt; 300 p.)</option>
+          <option value="medium" ${palPickerState.duration === "medium" ? "selected" : ""}>📖 Moyen (300–499 p.)</option>
+          <option value="long" ${palPickerState.duration === "long" ? "selected" : ""}>📚 Long (500–799 p.)</option>
+          <option value="pave" ${palPickerState.duration === "pave" ? "selected" : ""}>🧱 Pavé (800+ p.)</option>
         </select>
       </div>
       <div>
@@ -3156,7 +3167,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=54");
+    await loadScriptOnce("/zbar-wasm.js?v=55");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
