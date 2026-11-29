@@ -508,17 +508,18 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
     ? info.structuredLabels.slice(0, 8).join(", ")
     : "";
   const summary = String((info && info.summary) || "").replace(/\s+/g, " ").trim().slice(0, 280);
-  const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join("|");
+  const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
   const categorizedTropes = Object.entries(VALID_BOOK_TROPES_BY_CATEGORY)
-    .map(([cat, items]) => `${cat}: ${items.join("|")}`)
+    .map(([cat, items]) => `- ${cat}: ${items.join(" | ")}`)
     .join("\n");
 
   const systemPrompt =
-    "Libraire expert. Réponds en JSON STRICT uniquement: {\"genre\":\"\",\"subgenres\":[],\"tropes\":[]}.\n" +
-    `Genres (1 exact): ${VALID_BOOK_MAIN_GENRES.join("|")}\n` +
+    "Libraire expert. Réponds en JSON STRICT uniquement.\n" +
+    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<1 à 5 tropes exacts, ou [] si essai/non-fiction>"]}\n` +
+    `Genres (1 exact): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
     `Sous-genres (1-2 cohérents): ${subgenreList}\n` +
-    `Tropes (0-5 centraux uniquement, [] si essai/non-fiction):\n${categorizedTropes}\n` +
-    "Règles: 1) Cœur du livre d'abord (ex: Dystopie/Survie, Whodunit/Huis clos, Maison hantée/Folie). " +
+    `Tropes (choisis les 1 à 5 tropes centraux du roman, ou [] pour un essai/non-fiction):\n${categorizedTropes}\n` +
+    "Règles: 1) Cœur du livre d'abord (ex: Dystopie / Rébellion + Survie, Whodunit + Huis clos, Maison hantée / Fantômes + Folie & Paranoïa). " +
     "2) En Romantasy/Romance, inclure 1-2 tropes Romance & Relations + univers. " +
     "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux. Jamais de remplissage.";
 
@@ -1567,7 +1568,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 10;
+  result.taxonomy_v = 11;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2281,7 +2282,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 10 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 11 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
