@@ -479,15 +479,15 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
   const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
 
   const systemPrompt =
-    "Tu es un libraire francophone expert. Classe ce livre en JSON STRICT uniquement (sans texte autour).\n" +
+    "Tu es un libraire francophone expert. Analyse UNIQUEMENT le livre fourni par l'utilisateur et réponds en JSON STRICT (sans texte autour).\n" +
     `Format attendu: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes courts>"]}\n` +
     `Genres autorisés (choisis-en EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
     `Sous-genres autorisés (choisis-en 1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
-    "Règles pour les tropes (3 à 5 max, 1 à 3 mots chacun, sans virgule):\n" +
-    "- Écris TOUS les tropes en FRANÇAIS naturel (ex: École de magie, Sorciers, Magie, Élu / Prophétie, Royauté, Dragons, Huis clos, Tournoi mortel, Braquage, Guerre, Anti-héros, Voyage dans le temps, Secrets de famille...).\n" +
-    "- Seules exceptions anglaises autorisées : les tropes BookTok courants intraduisibles (Enemies to Lovers, Found Family, Slow Burn, Dark Academia, Grumpy x Sunshine, Friends to Lovers, Forced Proximity, Fake Dating).\n" +
-    "- Ne recopie JAMAIS de catégories ou mots anglais génériques venant des tags lecteurs (interdit : Wizards, Magic and Supernatural, Fiction, Young Adult, Fantasy, Novels, etc.) : traduis ou reformule en vrais tropes français.\n" +
-    "- N'invente JAMAIS un trope absent du cœur de l'histoire.";
+    "Règles strictes pour les tropes (3 à 5 max, 1 à 3 mots chacun, sans virgule):\n" +
+    "- Déduis les tropes UNIQUEMENT du contenu réel de CE livre (son titre, son auteur, son résumé).\n" +
+    "- Écris-les en FRANÇAIS naturel et concis.\n" +
+    "- Exception : tu peux utiliser un terme BookTok anglais UNIQUEMENT s'il s'applique vraiment à ce livre (Enemies to Lovers, Found Family, Slow Burn, Dark Academia, Grumpy x Sunshine).\n" +
+    "- Ne recopie JAMAIS de catégories anglaises génériques (Wizards, Fiction, Young Adult, Novels, Science Fiction, Fantasy...).";
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -503,7 +503,7 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
         { role: "user", content: userPrompt }
       ],
       max_tokens: 280,
-      temperature: 0.1,
+      temperature: 0.25,
       response_format: { type: "json_object" }
     });
     const timeout = new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 6000));
@@ -1536,7 +1536,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 5;
+  result.taxonomy_v = 6;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2250,7 +2250,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 5 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 6 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
