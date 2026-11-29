@@ -479,15 +479,14 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
   const subgenreList = Object.keys(SUBGENRE_TO_GENRE).join(" | ");
 
   const systemPrompt =
-    "Tu es un libraire francophone expert. Analyse UNIQUEMENT le livre fourni par l'utilisateur et réponds en JSON STRICT (sans texte autour).\n" +
-    `Format attendu: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes courts>"]}\n` +
-    `Genres autorisés (choisis-en EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
-    `Sous-genres autorisés (choisis-en 1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
+    "Tu es un libraire francophone expert en Bookstagram/Goodreads. Analyse UNIQUEMENT le livre fourni et réponds en JSON STRICT (sans texte autour).\n" +
+    `Format: {"genre":"<1 genre exact>","subgenres":["<1 à 2 sous-genres exacts>"],"tropes":["<3 à 5 tropes>"]}\n` +
+    `Genres autorisés (EXACTEMENT 1): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
+    `Sous-genres autorisés (1 ou 2 cohérents avec le genre): ${subgenreList}\n` +
     "Règles strictes pour les tropes (3 à 5 max, 1 à 3 mots chacun, sans virgule):\n" +
-    "- Déduis les tropes UNIQUEMENT du contenu réel de CE livre (son titre, son auteur, son résumé).\n" +
-    "- Écris-les en FRANÇAIS naturel et concis.\n" +
-    "- Exception : tu peux utiliser un terme BookTok anglais UNIQUEMENT s'il s'applique vraiment à ce livre (Enemies to Lovers, Found Family, Slow Burn, Dark Academia, Grumpy x Sunshine).\n" +
-    "- Ne recopie JAMAIS de catégories anglaises génériques (Wizards, Fiction, Young Adult, Novels, Science Fiction, Fantasy...).";
+    "- Un trope = un motif narratif concret recherché par les lecteurs (cadre, dynamique relationnelle, ressort d'intrigue ou thème fort : ex. de style uniquement -> Planète désertique / Politique / Huis clos / Vengeance / Found Family / Enemies to Lovers).\n" +
+    "- Écris en FRANÇAIS naturel (exceptions anglaises autorisées UNIQUEMENT pour les vrais termes BookTok intraduisibles si pertinents : Enemies to Lovers, Found Family, Slow Burn, Dark Academia, Grumpy x Sunshine).\n" +
+    "- INTERDIT : le titre du livre, le nom de la saga, les noms propres, les jugements critiques (ex: Œuvre prophétique, Chef-d'œuvre), les phrases abstraites du résumé, ou les catégories anglaises génériques (Wizards, Fiction, Young Adult, Science Fiction, Fantasy).";
 
   const userPrompt =
     `Titre: ${title}\n` +
@@ -545,14 +544,19 @@ async function classifyBookWithWorkersAI(aiBinding, info) {
       if (validatedSubs.length >= 3) break;
     }
 
-    // 3. Nettoyer les tropes libres guidés (3 à 5 max, courts, sans virgule)
+    // 3. Nettoyer les tropes libres guidés (3 à 5 max, courts, sans virgule, ni titre/saga/jugements critiques)
     const rawTropes = Array.isArray(parsed.tropes) ? parsed.tropes : [];
     const seenT = new Set();
     const cleanedTropes = [];
+    const titleLow = title.toLowerCase();
+    const seriesLow = series.toLowerCase();
     for (const t of rawTropes) {
       const clean = String(t || "").replace(/,/g, " ").replace(/\s+/g, " ").trim();
-      if (clean.length < 2 || clean.length > 34) continue;
+      if (clean.length < 2 || clean.length > 32) continue;
+      if (clean.split(/\s+/).length > 4) continue;
       const key = clean.toLowerCase();
+      if (key === titleLow || (seriesLow && key === seriesLow)) continue;
+      if (/^(?:œuvre|oeuvre|roman|livre|chef[- ]d['’]œuvre|histoire de)\b/i.test(clean)) continue;
       if (seenT.has(key)) continue;
       seenT.add(key);
       cleanedTropes.push(clean);
@@ -1536,7 +1540,7 @@ async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", aiBinding
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
   }
-  result.taxonomy_v = 6;
+  result.taxonomy_v = 7;
 
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
@@ -2250,7 +2254,7 @@ async function handleApiRequest({ query = {}, headers = {}, body = {}, env = {} 
         if (cached && cached.length > 0 && cached[0].payload) {
           try {
             const parsed = JSON.parse(cached[0].payload);
-            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 6 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
+            if (parsed && parsed.best && parsed.best.title && parsed.best.taxonomy_v === 7 && Array.isArray(parsed.best.genres) && parsed.best.genres.length > 0) {
               return { status: 200, data: { ok: true, best: parsed.best, results: parsed.results || [parsed.best], cached: true } };
             }
           } catch {}
