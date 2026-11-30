@@ -1474,8 +1474,8 @@ function renderStreakGoalsBannerHtml(expanded = false) {
 
   const isWeekly = sg.streakMode === "weekly";
   const tierNow = window.STATOME_GAMING.streakTier(isWeekly ? "weekly" : "daily", isWeekly ? sg.weeklyStreak : sg.currentStreak);
-  const streakTitle = `<span class="${!isWeekly && sg.currentStreak > 0 ? "flame-flicker" : ""}">${tierNow.emoji}</span> ${isWeekly ? `${sg.weeklyStreak} sem.` : `${sg.currentStreak} j.`} <span style="font-size:0.78rem;font-weight:700;opacity:0.85;">${tierNow.name}</span>`;
-  const streakColor = (isWeekly ? sg.weeklyStreak : sg.currentStreak) > 0 ? (isWeekly ? "#34D399" : "#F59E0B") : "var(--muted)";
+  const streakTitle = `<span class="${(isWeekly ? sg.weeklyStreak : sg.currentStreak) > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : ""}">${tierNow.emoji}</span> ${isWeekly ? `${sg.weeklyStreak} sem.` : `${sg.currentStreak} j.`} <span style="font-size:0.78rem;font-weight:700;opacity:0.85;">${tierNow.name}</span>`;
+  const streakColor = (isWeekly ? sg.weeklyStreak : sg.currentStreak) > 0 ? (isWeekly ? "#A5B4FC" : "#F59E0B") : "var(--muted)";
   const streakSub = isWeekly
     ? `Record : <b>${sg.bestWeeklyStreak} sem.</b> • Cette sem. : <b style="color:${sg.thisWeekDays >= sg.weeklyTarget ? "#34D399" : "#FBBF24"};">${sg.thisWeekDays}/${sg.weeklyTarget} j.</b>`
     : `Record : <b>${sg.bestStreak} j.</b> • ${sg.readToday ? '<span style="color:#34D399;">Lu aujourd\'hui</span>' : '<span style="color:#FBBF24;">Pas encore lu aujourd\'hui</span>'}`;
@@ -1661,7 +1661,7 @@ window.openGoalsModal = function (tab = "goals") {
         }).join("")}
       </div>
       <div class="streak-card ${isWeekly ? "cosy" : "flame"}">
-        <div class="streak-emoji ${!isWeekly && g.tier.value > 0 ? "flame-flicker" : ""}" aria-hidden="true">${g.tier.emoji}</div>
+        <div class="streak-emoji ${g.tier.value > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : ""}" aria-hidden="true">${g.tier.emoji}</div>
         <div class="streak-body">
           <div class="streak-value">${g.tier.value} <span>${isWeekly ? (g.tier.value > 1 ? "semaines" : "semaine") : (g.tier.value > 1 ? "jours" : "jour")} de suite</span></div>
           <div class="streak-tier">${escapeHtml(g.tier.name)}</div>

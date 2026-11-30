@@ -31,8 +31,10 @@ test("série Flamme (jours) et série Cosy (semaines) : paliers, prochain palier
   assert.equal(flame.pct, 50);
   assert.equal(G.streakTier("daily", 400).name, "Supernova");
   assert.equal(G.streakTier("daily", 400).next, null);
-  assert.equal(G.streakTier("weekly", 3).name, "Plaid & thé");
-  assert.equal(G.streakTier("weekly", 3).next.name, "Coin du feu");
+  assert.equal(G.streakTier("weekly", 0).name, "Ciel couvert");
+  assert.equal(G.streakTier("weekly", 3).name, "Premier quartier");
+  assert.equal(G.streakTier("weekly", 3).next.name, "Lune montante");
+  assert.equal(G.streakTier("weekly", 8).emoji, "🌕");
   assert.deepEqual([G.MODE_LABELS.daily.name, G.MODE_LABELS.weekly.name], ["Flamme", "Cosy"]);
 });
 

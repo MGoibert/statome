@@ -74,5 +74,5 @@ test("écran Lecture : le bandeau affiche le palier de série", async () => {
   await page.evaluate(() => { window.switchTab("reading"); });
   await wait(400);
   const banner = await page.$eval("#view-reading", (el) => el.innerText.slice(0, 200));
-  assert.match(banner, /Étincelle|Flamme|Brasier|Éteinte|Fournaise|Volcan|Supernova|Première tasse|Plaid|Coin du feu|Thé refroidi/);
+  assert.match(banner, /Étincelle|Flamme|Brasier|Éteinte|Fournaise|Volcan|Supernova|Ciel couvert|Croissant|Premier quartier|Lune montante|Pleine lune/);
 });

@@ -42,12 +42,13 @@
     { at: 100, name: "Supernova", emoji: "☄️" }
   ];
   const COSY_TIERS = [
-    { at: 0, name: "Thé refroidi", emoji: "🫖" },
-    { at: 1, name: "Première tasse", emoji: "☕" },
-    { at: 2, name: "Plaid & thé", emoji: "🍵" },
-    { at: 4, name: "Coin du feu", emoji: "🕯️" },
-    { at: 8, name: "Bibliothèque cosy", emoji: "🛋️" },
-    { at: 26, name: "Maison de hobbit", emoji: "🏡" }
+    { at: 0, name: "Ciel couvert", emoji: "☁️" },
+    { at: 1, name: "Croissant", emoji: "🌙" },
+    { at: 2, name: "Premier quartier", emoji: "🌓" },
+    { at: 4, name: "Lune montante", emoji: "🌔" },
+    { at: 8, name: "Pleine lune", emoji: "🌕" },
+    { at: 16, name: "Voie lactée", emoji: "🌌" },
+    { at: 26, name: "Constellation", emoji: "✨" }
   ];
 
   /**
@@ -70,7 +71,7 @@
 
   const MODE_LABELS = {
     daily: { name: "Flamme", emoji: "🔥", tagline: "Un peu chaque jour, sans lâcher la flamme." },
-    weekly: { name: "Cosy", emoji: "🍵", tagline: "À ton rythme : quelques jours par semaine, zéro pression." }
+    weekly: { name: "Cosy", emoji: "🌙", tagline: "Au clair de lune : quelques jours par semaine, zéro pression." }
   };
 
   // ---------------------------------------------------------------- succès
@@ -109,7 +110,7 @@
       ["streak_3", "🔥", "Ça chauffe", "3 jours de lecture d'affilée", ctx.bestStreak || 0, 3],
       ["streak_7", "🔥", "Brasier", "7 jours de lecture d'affilée", ctx.bestStreak || 0, 7],
       ["streak_30", "🌋", "Volcan", "30 jours de lecture d'affilée", ctx.bestStreak || 0, 30],
-      ["cosy_4", "🍵", "Semaines cosy", "4 semaines cosy de suite", ctx.bestWeeklyStreak || 0, 4],
+      ["cosy_4", "🌔", "Lune montante", "4 semaines cosy de suite", ctx.bestWeeklyStreak || 0, 4],
       ["marathon", "⏱️", "Marathon", "Une session de 2 h ou plus", longest, 120],
       ["night_owl", "🦉", "Chouette de nuit", "Lire après 23 h", valid.filter((s) => hourOf(s) >= 23 || hourOf(s) < 4).length, 1],
       ["early_bird", "🌅", "Lève-tôt", "Lire avant 7 h", valid.filter((s) => hourOf(s) >= 5 && hourOf(s) < 7).length, 1],

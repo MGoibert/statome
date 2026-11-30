@@ -1933,8 +1933,8 @@ button.sync-badge {
 }
 
 .mode-card.mode-weekly.on {
-  border-color: #34d399;
-  background: linear-gradient(160deg, rgba(52, 211, 153, 0.22), rgba(251, 191, 36, 0.1));
+  border-color: #a5b4fc;
+  background: linear-gradient(160deg, rgba(99, 102, 241, 0.3), rgba(250, 204, 21, 0.08));
 }
 
 .mode-card.on .mode-card-tag {
@@ -1957,8 +1957,13 @@ button.sync-badge {
 }
 
 .streak-card.cosy {
-  background: radial-gradient(circle at 0% 0%, rgba(52, 211, 153, 0.24), rgba(15, 23, 42, 0.4) 60%);
-  border-color: rgba(52, 211, 153, 0.45);
+  background:
+    radial-gradient(1.5px 1.5px at 78% 22%, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1px 1px at 90% 60%, rgba(255, 255, 255, 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 62% 78%, rgba(253, 230, 138, 0.8), transparent),
+    radial-gradient(1px 1px at 48% 18%, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(circle at 0% 0%, rgba(129, 140, 248, 0.34), rgba(15, 23, 42, 0.55) 62%);
+  border-color: rgba(165, 180, 252, 0.5);
 }
 
 .streak-emoji {
@@ -2011,8 +2016,18 @@ button.sync-badge {
   transform-origin: 50% 80%;
 }
 
+@keyframes moon-glow {
+  0%, 100% { filter: drop-shadow(0 0 5px rgba(253, 230, 138, 0.45)); transform: translateY(0); }
+  50% { filter: drop-shadow(0 0 14px rgba(253, 230, 138, 0.85)); transform: translateY(-2px); }
+}
+
+.moon-glow {
+  display: inline-block;
+  animation: moon-glow 4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .flame-flicker { animation: none; }
+  .flame-flicker, .moon-glow { animation: none; }
 }
 
 .badge-grid {
