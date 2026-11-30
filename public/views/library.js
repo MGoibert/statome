@@ -546,7 +546,7 @@ window.openPalPickerModal = function (redraw = true) {
   `);
 
   for (const b of palPickerState.picks) {
-    if (!b.summary) ensureBookSummary(b.id);
+    ensureBookSummary(b.id);
   }
 };
 
@@ -848,7 +848,7 @@ window.addRadarReleaseToLibrary = async function (key, targetStatus = "Wishlist"
   if (!item) return;
   setSyncStatus(true, "Ajout...");
   try {
-    await apiCall("add_book", {
+    const added = await apiCall("add_book", {
       _keepRadar: true,
       title: item.title,
       author: item.author,
@@ -861,9 +861,9 @@ window.addRadarReleaseToLibrary = async function (key, targetStatus = "Wishlist"
       fantasy_subgenres: item.fantasy_subgenres || [],
       tags: item.tags || [],
       cover_url: item.cover_url || null,
-      summary: item.summary || null,
       status: targetStatus
     });
+    if (added && added.id && item.summary) window.setCachedSummary(added.id, item.summary, "Apple Books");
     if (state.radarData) {
       state.radarData.upcoming = (state.radarData.upcoming || []).filter((x) => x.key !== key);
       state.radarData.recent = (state.radarData.recent || []).filter((x) => x.key !== key);

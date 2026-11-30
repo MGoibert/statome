@@ -70,3 +70,20 @@ test("un livre ajouté sans genre ni pays n'en reçoit pas d'inventé", async ()
   assert.deepEqual(b.genres, []);
   assert.equal(b.author_country, "");
 });
+
+test("résumé à la demande : renvoyé avec sa source, jamais stocké", async () => {
+  const id = (await c.call("add_book", { title: "Résumé test", page_count: 100 })).id;
+  const res = await c.call("fetch_book_summary", { book_id: id });
+  assert.equal(res.ok, true);
+  assert.equal(typeof res.source, "string");
+  const row = await neon.query("SELECT summary FROM books WHERE id = $1", [id]);
+  assert.equal(row[0].summary, null);
+});
+
+test("aucun appel réseau vers Goodreads", async () => {
+  await c.call("enrich_book", { q: "Le Nom du vent Rothfuss", skip_ai: true });
+  await c.call("quick_autocomplete", { q: "Dune" });
+  await c.call("saga_volumes", { series_name: "Dune", author: "Herbert" });
+  assert.ok(neon.externalCalls.length > 0, "des sources externes sont bien interrogées");
+  assert.equal(neon.externalCalls.filter((u) => /goodreads/i.test(u)).length, 0);
+});

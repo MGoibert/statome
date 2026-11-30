@@ -909,10 +909,10 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
 
           ${!isMagBook ? `
             <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;">
-              <label style="margin:0;">📖 Résumé (en français)</label>
-              <button type="button" class="summary-toggle-btn" style="padding:0;" onclick="window.refreshBookSummary(${book.id})">🔄 Extraire auto</button>
+              <label style="margin:0;">Mon résumé (facultatif)</label>
+              <button type="button" class="summary-toggle-btn" style="padding:0;" onclick="window.refreshBookSummary(${book.id})">Recharger le résumé éditeur</button>
             </div>
-            <textarea id="m-ed-summary" rows="3" style="margin-top:4px;" placeholder="4e de couverture en français...">${escapeHtml(book.summary || "")}</textarea>
+            <textarea id="m-ed-summary" rows="3" style="margin-top:4px;" placeholder="Laissez vide pour afficher le résumé de l'éditeur.">${escapeHtml(book.summary || "")}</textarea>
           ` : ""}
 
           <div class="grid-2" style="margin-top:4px;">
@@ -1122,29 +1122,78 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     </div>
   `, pushModal ? { push: true } : { replaceTop: modalHistoryStack.length > 0 });
 
-  if (subTab === "info" && !isMagBook && !book.summary) {
+  if (subTab === "info" && !isMagBook) {
     ensureBookSummary(book.id);
   }
 };
 
+// ------------------------------------------
+// RÉSUMÉS : personnels (stockés) ou éditeur (récupérés à la demande, cache local de l'appareil)
+// ------------------------------------------
+const SUMMARY_CACHE_KEY = "statome_summary_cache_v1";
+const SUMMARY_CACHE_TTL_MS = 30 * 86400 * 1000;
 const summaryAttemptedIds = new Set();
 const summaryInFlightMap = new Map();
 
+function readSummaryCache() {
+  try {
+    return JSON.parse(localStorage.getItem(SUMMARY_CACHE_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function getCachedSummary(bookId) {
+  const entry = readSummaryCache()[String(bookId)];
+  if (!entry || Date.now() - Number(entry.at || 0) > SUMMARY_CACHE_TTL_MS) return null;
+  return entry;
+}
+
+function setCachedSummary(bookId, text, source) {
+  const cache = readSummaryCache();
+  cache[String(bookId)] = { text, source, at: Date.now() };
+  // Garde les 400 entrées les plus récentes
+  const keys = Object.keys(cache).sort((x, y) => Number(cache[y].at) - Number(cache[x].at));
+  for (const k of keys.slice(400)) delete cache[k];
+  try {
+    localStorage.setItem(SUMMARY_CACHE_KEY, JSON.stringify(cache));
+  } catch {}
+}
+window.setCachedSummary = setCachedSummary;
+
+/** Résumé à afficher : personnel en priorité, sinon résumé éditeur en cache (avec sa source). */
+function getDisplaySummary(book) {
+  if (!book) return null;
+  const personal = String(book.summary || "").trim();
+  if (personal) return { text: personal, label: "Mon résumé" };
+  const cached = getCachedSummary(book.id);
+  if (cached && cached.text) return { text: cached.text, label: cached.source ? `Source : ${cached.source}` : "" };
+  return null;
+}
+window.getDisplaySummary = getDisplaySummary;
+
 function renderSummarySlotContent(book, key, clampClass = "clamped-4", compact = false) {
-  const txt = String((book && book.summary) || "").trim();
-  if (txt) {
+  const shown = getDisplaySummary(book);
+  if (shown) {
+    const txt = shown.text;
     const threshold = compact ? 180 : 240;
+    const toggle = txt.length > threshold
+      ? `<button type="button" class="summary-toggle-btn" onclick="${compact ? "event.stopPropagation();" : ""}window.toggleSummaryClamp('${escapeJsAttr(key)}', '${escapeJsAttr(clampClass)}', this)">Lire la suite ▾</button>`
+      : "";
     if (compact) {
       return `
         <div id="sum-txt-${escapeHtml(key)}" class="summary-text ${escapeHtml(clampClass)}" style="font-size:0.78rem;color:#94A3B8;">${escapeHtml(txt)}</div>
-        ${txt.length > threshold ? `<button type="button" class="summary-toggle-btn" onclick="event.stopPropagation();window.toggleSummaryClamp('${escapeJsAttr(key)}', '${escapeJsAttr(clampClass)}', this)">Lire la suite ▾</button>` : ""}
+        ${toggle}
       `;
     }
     return `
       <div class="summary-card">
-        <div style="font-size:0.76rem;font-weight:700;color:var(--primary-light);margin-bottom:4px;">📖 Résumé</div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px;">
+          <span style="font-size:0.76rem;font-weight:700;color:var(--primary-light);">Résumé</span>
+          <span style="font-size:0.68rem;color:var(--muted);">${escapeHtml(shown.label)}</span>
+        </div>
         <div id="sum-txt-${escapeHtml(key)}" class="summary-text ${escapeHtml(clampClass)}">${escapeHtml(txt)}</div>
-        ${txt.length > threshold ? `<button type="button" class="summary-toggle-btn" onclick="window.toggleSummaryClamp('${escapeJsAttr(key)}', '${escapeJsAttr(clampClass)}', this)">Lire la suite ▾</button>` : ""}
+        ${toggle}
       </div>
     `;
   }
@@ -1152,7 +1201,7 @@ function renderSummarySlotContent(book, key, clampClass = "clamped-4", compact =
     return `
       <div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--muted);padding:${compact ? "2px 0" : "6px 2px 10px"};">
         <span class="mini-spinner"></span>
-        <span>Récupération du résumé en français…</span>
+        <span>Récupération du résumé…</span>
       </div>
     `;
   }
@@ -1166,51 +1215,49 @@ window.toggleSummaryClamp = function (key, clampClass, btnEl) {
   if (btnEl) btnEl.textContent = isClamped ? "Lire la suite ▾" : "Réduire ▴";
 };
 
+function refreshSummarySlots(book) {
+  const id = book.id;
+  const modalSlot = document.getElementById(`modal-summary-slot-${id}`);
+  if (modalSlot) modalSlot.innerHTML = renderSummarySlotContent(book, `modal-${id}`, "clamped-4", false);
+  const palSlot = document.getElementById(`pal-summary-slot-${id}`);
+  if (palSlot) {
+    const h = renderSummarySlotContent(book, `pal-${id}`, "clamped-3", true);
+    palSlot.innerHTML = h;
+    palSlot.style.marginTop = h ? "7px" : "0";
+  }
+}
+
+/**
+ * Récupère le résumé éditeur à la demande (Apple Books depuis le navigateur, sinon BnF/Google Books
+ * via le serveur) et le garde uniquement dans le cache local de l'appareil.
+ */
 async function ensureBookSummary(bookId, force = false) {
   const id = Number(bookId);
   const book = state.books.find((b) => b.id === id);
   if (!book || book.format === "Magazine / Revue") return "";
-  if (!force && (book.summary || summaryAttemptedIds.has(id))) return book.summary || "";
+  if (!force && (String(book.summary || "").trim() || getCachedSummary(id) || summaryAttemptedIds.has(id))) {
+    const shown = getDisplaySummary(book);
+    return shown ? shown.text : "";
+  }
   if (summaryInFlightMap.has(id)) return summaryInFlightMap.get(id);
 
   summaryAttemptedIds.add(id);
   const p = (async () => {
     try {
-      // 1. Priorité Apple Books FR en direct du navigateur (4e de couverture éditeur propre, 0 blocage IP Worker)
-      let sum = await fetchAppleFrenchSummaryClient(book.title, book.author);
-      if (sum) {
-        apiCall("update_book", { book_id: id, data: { summary: sum } }).catch(() => {});
-      } else {
-        // 2. Fallback serveur BnF / Google Books si absent d'Apple Books FR
-        const res = await apiCall("fetch_book_summary", { book_id: id, force: Boolean(force) });
-        sum = (res && res.summary) ? String(res.summary).trim() : "";
+      let text = await fetchAppleFrenchSummaryClient(book.title, book.author);
+      let source = text ? "Apple Books" : "";
+      if (!text) {
+        const res = await apiCall("fetch_book_summary", { book_id: id });
+        text = (res && res.summary) ? String(res.summary).trim() : "";
+        source = (res && res.source) || "";
       }
+      if (text) setCachedSummary(id, text, source);
       const target = state.books.find((b) => b.id === id);
-      if (target) {
-        target.summary = sum;
-        saveLocalCache();
-        const modalSlot = document.getElementById(`modal-summary-slot-${id}`);
-        if (modalSlot) modalSlot.innerHTML = renderSummarySlotContent(target, `modal-${id}`, "clamped-4", false);
-        const palSlot = document.getElementById(`pal-summary-slot-${id}`);
-        if (palSlot) {
-          const h = renderSummarySlotContent(target, `pal-${id}`, "clamped-3", true);
-          palSlot.innerHTML = h;
-          palSlot.style.marginTop = h ? "7px" : "0";
-        }
-        const edTa = document.getElementById("m-ed-summary");
-        if (edTa && state.bookModalId === id && (force || !edTa.value.trim())) {
-          edTa.value = sum;
-        }
-      }
-      return sum;
+      if (target) refreshSummarySlots(target);
+      return text;
     } catch {
-      const modalSlot = document.getElementById(`modal-summary-slot-${id}`);
-      if (modalSlot) modalSlot.innerHTML = "";
-      const palSlot = document.getElementById(`pal-summary-slot-${id}`);
-      if (palSlot) {
-        palSlot.innerHTML = "";
-        palSlot.style.marginTop = "0";
-      }
+      const target = state.books.find((b) => b.id === id);
+      if (target) refreshSummarySlots(target);
       return "";
     } finally {
       summaryInFlightMap.delete(id);

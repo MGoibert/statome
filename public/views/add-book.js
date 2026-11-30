@@ -191,17 +191,18 @@ function renderAddView() {
 
       ${(d.summary || "").trim() ? `
         <div class="summary-card" style="margin:10px 0 0;">
-          <div style="font-size:0.74rem;font-weight:700;color:var(--primary-light);margin-bottom:3px;">📖 Résumé extrait</div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:3px;">
+            <span style="font-size:0.74rem;font-weight:700;color:var(--primary-light);">Résumé</span>
+            <span style="font-size:0.68rem;color:var(--muted);">Source : Apple Books</span>
+          </div>
           <div id="sum-txt-add-draft" class="summary-text clamped-2">${escapeHtml(d.summary)}</div>
           ${d.summary.length > 150 ? `<button type="button" class="summary-toggle-btn" onclick="window.toggleSummaryClamp('add-draft', 'clamped-2', this)">Lire la suite ▾</button>` : ""}
         </div>
       ` : ""}
 
       <details style="margin-top:12px;background:rgba(15,23,42,0.5);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
-        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">⚙️ Détails & PAL (Résumé, Prix, Éditeur, ISBN, Mois PAL...)</summary>
+        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">⚙️ Détails & PAL (Prix, Éditeur, ISBN, Mois PAL...)</summary>
         <div style="margin-top:8px;">
-          <label style="margin-top:2px;">📖 Résumé (en français)</label>
-          <textarea id="add-summary" rows="3" oninput="window.syncAddDraft()" placeholder="4e de couverture...">${escapeHtml(d.summary || "")}</textarea>
           <div class="grid-2">
             <div>
               <label style="margin-top:2px;">Mois de la PAL</label>
@@ -536,7 +537,8 @@ function populateDraftFromMeta(meta, opts = {}) {
     fantasy_subgenres: Array.isArray(meta.fantasy_subgenres) ? meta.fantasy_subgenres : [],
     popularity_score: meta.popularity_score !== null && meta.popularity_score !== undefined ? meta.popularity_score : "",
     cover_url: meta.cover_url || "",
-    summary: meta.summary || ""
+    // Résumé éditeur affiché pendant l'ajout (Apple Books, côté navigateur) : jamais envoyé au serveur
+    summary: meta.summary || opts.summary || ""
   };
 }
 
@@ -1743,7 +1745,8 @@ window.pickAutocompleteSuggestion = async function (idx) {
         preserveGraphicSeries: isGroupedGraphic,
         lockedTitle: lockedGraphicTitle,
         lockedAuthor: lockedGraphicAuthor,
-        clearIssuesRaw: isGroupedGraphic
+        clearIssuesRaw: isGroupedGraphic,
+        summary: item.summary || ""
       });
       if (preferredCover) {
         state.addDraft.cover_url = preferredCover;
@@ -1854,7 +1857,8 @@ window.runExternalSearch = async function () {
         preserveGraphicSeries: isGraphicMode,
         lockedTitle: lockedGraphicTitle,
         lockedAuthor: lockedGraphicAuthor,
-        clearIssuesRaw: isGraphicMode
+        clearIssuesRaw: isGraphicMode,
+        summary: (appleBest && appleBest.summary) || ""
       });
       if (appleBest && appleBest.cover_url && /mzstatic\.com/i.test(appleBest.cover_url)) {
         state.addDraft.cover_url = appleBest.cover_url;
@@ -2052,7 +2056,6 @@ window.submitNewBook = async function () {
     fantasy_subgenres: d.fantasy_subgenres || [],
     popularity_score: d.popularity_score !== "" && Number(d.popularity_score) > 0 ? Number(d.popularity_score) : null,
     cover_url: d.cover_url.trim() || null,
-    summary: (d.summary || "").trim() || null,
     status: (initialMagIssues && initialMagIssues.some((i) => i.status === "En cours"))
       ? "En cours"
       : (isGraphicDraft && initialMagIssues && initialMagIssues.length > 0 && initialMagIssues.every((i) => i.status === "Terminé")
@@ -2064,7 +2067,9 @@ window.submitNewBook = async function () {
 
   setSyncStatus(true, "Ajout...");
   try {
-    await apiCall("add_book", payload);
+    const added = await apiCall("add_book", payload);
+    // Le résumé éditeur n'est pas stocké côté serveur : on le garde dans le cache local de l'appareil
+    if (added && added.id && (d.summary || "").trim()) window.setCachedSummary(added.id, d.summary.trim(), "Apple Books");
     state.searchResults = [];
     state.autocompleteResults = [];
     state.extSearchQuery = "";

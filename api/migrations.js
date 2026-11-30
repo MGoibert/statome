@@ -196,6 +196,17 @@ export const MIGRATIONS = [
       "CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_client_uuid ON reading_sessions(user_id, client_uuid) WHERE client_uuid IS NOT NULL",
       "CREATE UNIQUE INDEX IF NOT EXISTS uq_notes_client_uuid ON book_notes(user_id, client_uuid) WHERE client_uuid IS NOT NULL"
     ]
+  },
+  {
+    version: 5,
+    name: "summaries_on_demand",
+    statements: [
+      // Les résumés éditeur ne sont plus stockés : ils sont récupérés à la demande, avec leur source.
+      // La colonne `summary` ne contient désormais que le résumé personnel écrit par l'utilisateur.
+      "UPDATE books SET summary = NULL WHERE summary IS NOT NULL",
+      // Le cache contenait des résumés et des données Goodreads : on repart de zéro.
+      "DELETE FROM catalog_cache"
+    ]
   }
 ];
 

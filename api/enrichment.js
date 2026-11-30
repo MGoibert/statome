@@ -1,5 +1,5 @@
 /**
- * StaTome API — Cascade d'enrichissement multi-sources (BnF SRU UNIMARC, Goodreads, OpenLibrary, Google Books)
+ * StaTome API — Cascade d'enrichissement multi-sources (BnF SRU UNIMARC, Google Books, OpenLibrary, Apple Books FR)
  * Gère les livres papier/numériques/audio, les revues/périodiques (ISSN 977 / Kiosque 378) et les sagas.
  */
 import {
@@ -119,19 +119,29 @@ export function isFrenchSummary(text) {
   return false;
 }
 
-export function pickFrenchSummary(candidates = []) {
+/**
+ * Choisit le meilleur résumé français parmi des candidats `{ text, source }` (ou de simples chaînes).
+ * @returns {{ summary: string, source: string }}
+ */
+export function pickFrenchSummaryWithSource(candidates = []) {
   const scored = [];
   candidates.forEach((c, idx) => {
-    const s = formatCleanSummary(c);
+    const raw = c && typeof c === "object" ? c.text : c;
+    const s = formatCleanSummary(raw);
     if (s.length >= 25 && isFrenchSummary(s)) {
       // Privilégie la 4e de couverture éditeur propre (Apple Books FR en idx 0) et les textes structurés en paragraphes
       const sourceBonus = idx === 0 && s.length >= 160 ? 320 : 0;
       const paraBonus = s.includes("\n\n") && s.length >= 160 ? 180 : 0;
-      scored.push({ s, score: Math.min(s.length, 1500) + sourceBonus + paraBonus });
+      scored.push({ s, source: (c && c.source) || "", score: Math.min(s.length, 1500) + sourceBonus + paraBonus });
     }
   });
-  if (scored.length === 0) return "";
-  return scored.sort((a, b) => b.score - a.score)[0].s;
+  if (scored.length === 0) return { summary: "", source: "" };
+  const best = scored.sort((a, b) => b.score - a.score)[0];
+  return { summary: best.s, source: best.source };
+}
+
+export function pickFrenchSummary(candidates = []) {
+  return pickFrenchSummaryWithSource(candidates).summary;
 }
 
 export function normStr(s) {
@@ -480,101 +490,6 @@ async function fetchFromBnf(isbnOrQuery) {
   return data;
 }
 
-async function fetchGoodreadsBookGenres(bookUrl) {
-  if (!bookUrl) return [];
-  const fullUrl = bookUrl.startsWith("http") ? bookUrl : `https://www.goodreads.com${bookUrl}`;
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 2800) : null;
-  try {
-    const resp = await fetch(fullUrl, {
-      headers: DEFAULT_HEADERS,
-      signal: controller ? controller.signal : undefined
-    });
-    if (!resp.ok) return [];
-    const html = await resp.text();
-    const blockMatch = html.match(/"bookGenres":\[(.*?)\]/);
-    if (!blockMatch) return [];
-    const names = [...blockMatch[1].matchAll(/"name":"([^"]+)"/g)].map((m) => unescapeHtml(m[1]));
-    return Array.from(new Set(names));
-  } catch {
-    return [];
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-async function fetchFromGoodreads(query, expectedAuthor = "") {
-  const data = {};
-  if (!query) return data;
-  try {
-    const url = `https://www.goodreads.com/book/auto_complete?format=json&q=${encodeURIComponent(query.trim())}`;
-    const resp = await fetch(url, { headers: DEFAULT_HEADERS });
-    if (!resp.ok) return data;
-    const items = await resp.json();
-    if (!Array.isArray(items) || items.length === 0) return data;
-
-    const authToken = authorLastNameToken(expectedAuthor);
-    const matchingItems = authToken
-      ? items.filter((it) => normStr((it.author && it.author.name) || "").includes(authToken))
-      : items;
-    const pool = matchingItems.length > 0 ? matchingItems : (expectedAuthor ? [] : items);
-    if (pool.length === 0) return data;
-
-    let bestItem = pool[0];
-    for (const it of pool) {
-      if (Number(it.avgRating || 0) > 0 && Number(it.ratingsCount || 0) > Number(bestItem.ratingsCount || 0)) {
-        bestItem = it;
-      }
-    }
-
-    if (bestItem.bookUrl) data.book_url = bestItem.bookUrl;
-    data.ratings_count = Number(bestItem.ratingsCount || 0);
-
-    const rawTitle = unescapeHtml(bestItem.title || "");
-    const bareTitle = cleanTitleFromSeries(bestItem.bookTitleBare || rawTitle);
-    if (bareTitle) data.title = bareTitle;
-
-    const bestWid = bestItem.workId;
-    const bestNormT = normStr(bareTitle);
-
-    for (const it of [bestItem, ...items]) {
-      const candTitle = unescapeHtml(it.title || "");
-      const { seriesName, seriesVolume } = extractSeriesInfo(candTitle);
-      if (seriesName && seriesVolume !== null) {
-        const candBare = normStr(cleanTitleFromSeries(it.bookTitleBare || candTitle));
-        if ((bestWid && it.workId === bestWid) || (bestNormT && candBare === bestNormT)) {
-          data.series_name = seriesName;
-          data.series_volume = seriesVolume;
-          break;
-        }
-      }
-    }
-
-    if (Number(bestItem.avgRating || 0) > 0) {
-      data.popularity_score = Math.round(Number(bestItem.avgRating) * 100) / 100;
-    }
-    if (Number(bestItem.numPages || 0) > 0) {
-      data.page_count = Number(bestItem.numPages);
-    }
-    if (bestItem.author && bestItem.author.name) {
-      data.author = unescapeHtml(bestItem.author.name);
-    }
-    const imgUrl = String(bestItem.imageUrl || "");
-    if (imgUrl && !imgUrl.includes("nophoto")) {
-      data.cover_url = imgUrl
-        .replace(/\._S[XY]\d+_\./g, ".")
-        .replace(/\._S[XY]\d+_CR\d+,\d+,\d+,\d+_\./g, ".");
-    }
-    const descHtml = (bestItem.description && bestItem.description.html) || "";
-    if (descHtml) {
-      data.summary = unescapeHtml(descHtml);
-    }
-  } catch (e) {
-    console.warn("Goodreads error:", e);
-  }
-  return data;
-}
-
 async function fetchFromOpenLibrary(isbnOrQuery) {
   const data = {};
   const cleanQ = String(isbnOrQuery || "").replace(/-/g, "").trim();
@@ -690,7 +605,7 @@ function pickRichestSummary(candidates = []) {
   return french || cleaned.sort((a, b) => b.length - a.length)[0];
 }
 
-async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "") {
+async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "", maxResults = 6) {
   const data = {};
   const results = [];
   const cleanQ = String(isbnOrQuery || "").replace(/-/g, "").trim();
@@ -698,7 +613,7 @@ async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "") {
   const qParam = isIsbn ? `isbn:${cleanQ}` : isbnOrQuery;
   const keySuffix = apiKey ? `&key=${encodeURIComponent(apiKey)}` : "";
   try {
-    let resp = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(qParam)}&maxResults=6${keySuffix}`);
+    let resp = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(qParam)}&maxResults=${maxResults}${keySuffix}`);
     let json = resp.ok ? await resp.json() : null;
     let items = (json && json.items) || [];
     if (items.length === 0 && isIsbn) {
@@ -868,44 +783,33 @@ async function fetchBnfMagazineSuggestions(queryStr) {
   }
 }
 
-export async function fetchQuickAutocomplete(queryStr, formatHint = "") {
+export async function fetchQuickAutocomplete(queryStr, formatHint = "", googleBooksApiKey = "") {
   const q = String(queryStr || "").trim();
   if (q.length < 2 || /^https?:\/\//i.test(q)) return [];
   if (formatHint === "Magazine / Revue") {
     return await fetchBnfMagazineSuggestions(q);
   }
   try {
-    const grPromise = fetch(`https://www.goodreads.com/book/auto_complete?format=json&q=${encodeURIComponent(q)}`, { headers: DEFAULT_HEADERS })
-      .then((r) => (r.ok ? r.json() : []))
-      .catch(() => []);
+    const gbPromise = fetchFromGoogleBooks(q, googleBooksApiKey, 10).then((r) => r.results).catch(() => []);
     const applePromise = fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&entity=ebook&limit=5`, { headers: DEFAULT_HEADERS })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => (j && Array.isArray(j.results) ? j.results : []))
       .catch(() => []);
 
-    const [items, appleItems] = await Promise.all([grPromise, applePromise]);
-    const mappedGr = (Array.isArray(items) ? items : []).slice(0, 8).map((it) => {
-      const rawTitle = unescapeHtml(it.title || "");
-      const bareTitle = cleanTitleFromSeries(it.bookTitleBare || rawTitle) || rawTitle;
-      const { seriesName, seriesVolume } = extractSeriesInfo(rawTitle);
-      const imgUrl = String(it.imageUrl || "");
-      const cover = imgUrl && !imgUrl.includes("nophoto")
-        ? imgUrl.replace(/\._S[XY]\d+_\./g, ".").replace(/\._S[XY]\d+_CR\d+,\d+,\d+,\d+_\./g, ".")
-        : "";
-      return {
-        title: bareTitle,
-        author: unescapeHtml((it.author && it.author.name) || ""),
-        cover_url: cover,
-        isbn: "",
-        popularity_score: Number(it.avgRating || 0) > 0 ? Math.round(Number(it.avgRating) * 100) / 100 : null,
-        page_count: Number(it.numPages || 0) > 0 ? Number(it.numPages) : null,
-        series_name: seriesName || "",
-        series_volume: seriesVolume,
-        is_fr: looksFrenchTitle(rawTitle)
-      };
-    }).filter((x) => x.title);
+    const [gbItems, appleItems] = await Promise.all([gbPromise, applePromise]);
+    const mappedGb = gbItems.slice(0, 8).map((it) => ({
+      title: it.title,
+      author: it.author,
+      cover_url: it.cover_url,
+      isbn: it.isbn || "",
+      popularity_score: it.popularity_score,
+      page_count: it.page_count,
+      series_name: it.series_name || "",
+      series_volume: it.series_volume,
+      is_fr: looksFrenchTitle(it.title)
+    })).filter((x) => x.title);
 
-    const seenKeys = new Set(mappedGr.map((x) => `${normStr(x.title)}|${authorLastNameToken(x.author)}`));
+    const seenKeys = new Set(mappedGb.map((x) => `${normStr(x.title)}|${authorLastNameToken(x.author)}`));
     const mappedApple = [];
     for (const it of appleItems) {
       const rawT = unescapeHtml(it.trackName || "");
@@ -933,9 +837,9 @@ export async function fetchQuickAutocomplete(queryStr, formatHint = "") {
     }
 
     const combined = [
-      ...mappedGr.filter((x) => x.is_fr),
+      ...mappedGb.filter((x) => x.is_fr),
       ...mappedApple,
-      ...mappedGr.filter((x) => !x.is_fr)
+      ...mappedGb.filter((x) => !x.is_fr)
     ];
     return combined.slice(0, 6);
   } catch {
@@ -997,9 +901,8 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     return { best: result, results: [result] };
   }
 
-  const [bnfData, grInitial, olData, gbRes, appleInitial] = await Promise.all([
+  const [bnfData, olData, gbRes, appleInitial] = await Promise.all([
     fetchFromBnf(isbn || cleanInput),
-    fetchFromGoodreads(isbn || cleanInput),
     fetchFromOpenLibrary(isbn || cleanInput),
     fetchFromGoogleBooks(isbn || cleanInput, googleBooksApiKey),
     !isIsbn ? fetchFromAppleBooksFr(cleanInput) : Promise.resolve({})
@@ -1010,7 +913,6 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     if (v !== null && v !== undefined && v !== "") result[k] = v;
   }
 
-  let grData = grInitial;
   let appleData = appleInitial || {};
   if (appleHint && typeof appleHint === "object") {
     appleData = {
@@ -1029,9 +931,7 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
 
   if (knownTitle) {
     const cleanT = cleanTitleFromSeries(knownTitle);
-    const qOrigAuth = origTitle ? `${cleanTitleFromSeries(origTitle)} ${knownAuthor}`.trim() : "";
     const qTitleAuth = `${cleanT} ${knownAuthor}`.trim();
-    const needGrFallback = !grData.book_url || Number(grData.ratings_count || 0) < 25;
     const needAppleFallback = !appleData.summary || appleData.summary.length < 120;
     const currentGbCats = String((gbRes.data && gbRes.data.categories) || "").trim();
     const needGbTitleFallback = !currentGbCats || /^fiction$/i.test(currentGbCats);
@@ -1039,10 +939,7 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
       ? `intitle:${cleanTitleFromSeries(origTitle)} ${authorLastNameToken(knownAuthor)}`
       : `intitle:${cleanT} ${authorLastNameToken(knownAuthor)}`;
 
-    const [grOrig, grTitleAuth, grTitleOnly, subjectsFr, subjectsOrig, gbTitleRes, appleByTitle] = await Promise.all([
-      needGrFallback && qOrigAuth ? fetchFromGoodreads(qOrigAuth, knownAuthor) : Promise.resolve(null),
-      needGrFallback && qTitleAuth ? fetchFromGoodreads(qTitleAuth, knownAuthor) : Promise.resolve(null),
-      needGrFallback && cleanT ? fetchFromGoodreads(cleanT, knownAuthor) : Promise.resolve(null),
+    const [subjectsFr, subjectsOrig, gbTitleRes, appleByTitle] = await Promise.all([
       fetchOpenLibrarySubjects(cleanT, knownAuthor),
       origTitle ? fetchOpenLibrarySubjects(origTitle, knownAuthor) : Promise.resolve(""),
       needGbTitleFallback ? fetchFromGoogleBooks(gbQueryStr.trim(), googleBooksApiKey) : Promise.resolve(null),
@@ -1058,39 +955,17 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
       gbFallbackCategories = gbTitleRes.results.map((r) => r.categories || "").filter(Boolean).join(" ");
       gbFallbackDesc = (gbTitleRes.data && gbTitleRes.data.description) || "";
     }
-
-    const grCandidates = [grData, grOrig, grTitleAuth, grTitleOnly].filter((c) => c && (c.title || c.book_url));
-    grCandidates.sort((a, b) => Number(b.ratings_count || 0) - Number(a.ratings_count || 0));
-    if (grCandidates[0]) {
-      const bestGr = { ...grCandidates[0] };
-      for (const cand of grCandidates.slice(1)) {
-        for (const [k, v] of Object.entries(cand)) {
-          if (v !== null && v !== undefined && v !== "" && !bestGr[k]) bestGr[k] = v;
-        }
-      }
-      grData = bestGr;
-    }
   }
-
-  const grOfficialGenres = grData.book_url ? await fetchGoodreadsBookGenres(grData.book_url) : [];
-
-  if (grData.popularity_score) result.popularity_score = grData.popularity_score;
-  if (grData.genres && grData.genres.length) result.genres = grData.genres;
-  if (grData.tags && grData.tags.length) result.tags = grData.tags;
-  if (grData.series_name && !result.series_name) {
-    result.series_name = grData.series_name;
-    result.series_volume = grData.series_volume;
-  }
-  if (grData.cover_url && !result.cover_url) result.cover_url = grData.cover_url;
-  if (grData.title && !result.title) result.title = grData.title;
-  if (grData.author && !result.author) result.author = grData.author;
-  if (grData.page_count && !bnfData.page_count) result.page_count = grData.page_count;
 
   for (const src of [olData, gbRes.data || {}, appleData]) {
     for (const k of ["title", "author", "publisher", "publication_year", "page_count", "cover_url", "isbn", "popularity_score"]) {
       if (src[k] && (!result[k] || (k === "page_count" && result.page_count === 300 && !bnfData.page_count))) {
         result[k] = src[k];
       }
+    }
+    if (src.series_name && !result.series_name) {
+      result.series_name = src.series_name;
+      result.series_volume = src.series_volume;
     }
   }
 
@@ -1107,7 +982,6 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
 
   const appleGenres = Array.isArray(appleData.genres) ? appleData.genres : [];
   const structuredLabels = [
-    ...grOfficialGenres,
     ...appleGenres,
     ...(bnfData.bnf_subjects ? bnfData.bnf_subjects.split(/\s{2,}|;|,/) : []),
     ...((gbRes.data && gbRes.data.categories) ? [gbRes.data.categories] : []),
@@ -1116,18 +990,17 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
   ].filter(Boolean);
 
   const officialGenres = mapOfficialShelvesToGenres(structuredLabels);
-  const allCategoriesText = `${grOfficialGenres.join(" ")} ${appleGenres.join(" ")} ${bnfData.bnf_subjects || ""} ${olSubjects} ${(gbRes.data && gbRes.data.categories) || ""} ${gbFallbackCategories}`;
+  const allCategoriesText = `${appleGenres.join(" ")} ${bnfData.bnf_subjects || ""} ${olSubjects} ${(gbRes.data && gbRes.data.categories) || ""} ${gbFallbackCategories}`;
   const structuredText = `${result.title} ${origTitle} ${result.series_name} ${bnfData.collection || ""} ${allCategoriesText}`;
-  const strictTagsText = `${result.title} ${origTitle} ${grOfficialGenres.join(" ")} ${appleGenres.join(" ")}`;
+  const strictTagsText = `${result.title} ${origTitle} ${appleGenres.join(" ")}`;
   const summaryCandidates = [
     appleData.summary,
     bnfData.summary,
-    grData.summary,
     gbRes.data && gbRes.data.description,
     gbFallbackDesc
   ];
+  // Le résumé sert uniquement à la classification : il n'est ni renvoyé ni stocké (affiché à la demande).
   const combinedSummary = pickRichestSummary(summaryCandidates);
-  result.summary = pickFrenchSummary(summaryCandidates);
   const textBlob = `${structuredText} ${combinedSummary}`;
 
   const { genres: kwGenres, tags } = inferGenresAndTags(textBlob, result.publisher, strictTagsText);
@@ -1316,14 +1189,15 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     result.detected_format = parsedLink.detectedFormat;
   }
 
+  delete result.summary;
   const listResults = (gbRes.results && gbRes.results.length > 0)
-    ? [result, ...gbRes.results.slice(1)]
+    ? [result, ...gbRes.results.slice(1).map(({ description, ...rest }) => rest)]
     : [result];
 
   return { best: result, results: listResults };
 }
 
-export async function fetchSagaVolumes(seriesName, author = "") {
+export async function fetchSagaVolumes(seriesName, author = "", googleBooksApiKey = "") {
   const cleanSeries = String(seriesName || "").trim();
   if (!cleanSeries) return [];
   const authLast = authorLastNameToken(author);
@@ -1337,16 +1211,10 @@ export async function fetchSagaVolumes(seriesName, author = "") {
     return m ? parseFloat(m[1].replace(",", ".")) : null;
   };
 
-  const fetchGrList = async (q) => {
-    try {
-      const url = `https://www.goodreads.com/book/auto_complete?format=json&q=${encodeURIComponent(q.trim())}`;
-      const resp = await fetch(url, { headers: DEFAULT_HEADERS });
-      if (!resp.ok) return [];
-      const items = await resp.json();
-      return Array.isArray(items) ? items : [];
-    } catch {
-      return [];
-    }
+  // Google Books : liste des volumes de la série (titre + sous-titre portent souvent « Tome N »)
+  const fetchGbList = async (q) => {
+    const { results } = await fetchFromGoogleBooks(q, googleBooksApiKey, 20);
+    return results;
   };
 
   const fetchBnfList = async (q) => {
@@ -1399,76 +1267,48 @@ export async function fetchSagaVolumes(seriesName, author = "") {
     }
   };
 
-  const [gr1, gr2, bnfItems] = await Promise.all([
-    fetchGrList(authLast ? `${cleanSeries} ${authLast}` : cleanSeries),
-    fetchGrList(cleanSeries),
+  const [gb1, gb2, bnfItems] = await Promise.all([
+    fetchGbList(authLast ? `intitle:${cleanSeries} inauthor:${authLast}` : `intitle:${cleanSeries}`),
+    fetchGbList(authLast ? `${cleanSeries} ${authLast}` : cleanSeries),
     fetchBnfList(authLast ? `${cleanSeries} ${authLast}` : cleanSeries)
   ]);
 
+  // La BnF (notices officielles FR) fait foi ; Google Books complète les tomes et couvertures manquants
   const byVol = new Map();
   for (const item of bnfItems) {
     const key = String(item.series_volume);
     if (!byVol.has(key)) byVol.set(key, item);
   }
 
-  for (const it of [...gr1, ...gr2]) {
-    const rawT = unescapeHtml(it.title || "");
-    if (!rawT || isBoxSet(rawT)) continue;
-    const itAuth = unescapeHtml((it.author && it.author.name) || "");
-    if (authLast && itAuth && !normStr(itAuth).includes(authLast)) continue;
-
-    const cleanT = cleanTitleFromSeries(it.bookTitleBare || rawT) || rawT;
-    const imgUrl = String(it.imageUrl || "");
-    const hdCover = imgUrl && !imgUrl.includes("nophoto")
-      ? imgUrl.replace(/\._S[XY]\d+_\./g, ".").replace(/\._S[XY]\d+_CR\d+,\d+,\d+,\d+_\./g, ".")
-      : "";
-    const rating = Number(it.avgRating || 0) > 0 ? Math.round(Number(it.avgRating) * 100) / 100 : null;
-    const pages = Number(it.numPages || 0) > 0 ? Number(it.numPages) : null;
-    const ratingsCount = Number(it.ratingsCount || 0);
-
-    let vol = extractVolFromTitle(rawT);
-    if (vol === null) {
-      const normGr = normStr(rawT);
-      for (const ex of byVol.values()) {
-        const normEx = normStr(ex.title);
-        if (normEx.length >= 4 && normGr.includes(normEx)) {
-          vol = ex.series_volume;
-          break;
-        }
-      }
-    }
-    if (vol === null || vol <= 0 || vol > 150) continue;
-
-    const normRaw = normStr(rawT);
-    const seriesTokens = normSeries.split(" ").filter((w) => w.length >= 4);
-    const matchesSeries = seriesTokens.length === 0 || seriesTokens.some((tok) => normRaw.includes(tok)) || byVol.has(String(vol));
-    if (!matchesSeries) continue;
+  const seriesTokens = normSeries.split(" ").filter((w) => w.length >= 4);
+  for (const it of [...gb1, ...gb2]) {
+    const rawT = `${it.title || ""} ${it.series_name ? `(${it.series_name}, Tome ${it.series_volume})` : ""}`.trim();
+    if (!it.title || isBoxSet(rawT)) continue;
+    if (authLast && it.author && !normStr(it.author).includes(authLast)) continue;
+    const vol = it.series_volume !== null && it.series_volume !== undefined ? Number(it.series_volume) : extractVolFromTitle(rawT);
+    if (vol === null || isNaN(vol) || vol <= 0 || vol > 150) continue;
+    const normRaw = normStr(`${rawT} ${it.series_name || ""}`);
+    if (seriesTokens.length > 0 && !seriesTokens.some((tok) => normRaw.includes(tok)) && !byVol.has(String(vol))) continue;
 
     const key = String(vol);
     if (!byVol.has(key)) {
       byVol.set(key, {
         series_volume: vol,
-        title: cleanT,
-        author: itAuth || author,
-        isbn: "",
-        page_count: pages,
-        publication_year: null,
-        popularity_score: rating,
-        cover_url: hdCover,
-        ratings_count: ratingsCount,
-        source: "goodreads"
+        title: it.title,
+        author: it.author || author,
+        isbn: it.isbn || "",
+        page_count: it.page_count || null,
+        publication_year: it.publication_year || null,
+        popularity_score: it.popularity_score || null,
+        cover_url: it.cover_url || "",
+        source: "google_books"
       });
     } else {
       const ex = byVol.get(key);
-      if (!ex.popularity_score && rating) ex.popularity_score = rating;
-      if (!ex.cover_url && hdCover) ex.cover_url = hdCover;
-      if (!ex.page_count && pages) ex.page_count = pages;
-      if (ex.source === "goodreads" && ratingsCount > Number(ex.ratings_count || 0)) {
-        ex.title = cleanT;
-        ex.ratings_count = ratingsCount;
-        if (hdCover) ex.cover_url = hdCover;
-        if (rating) ex.popularity_score = rating;
-      }
+      if (!ex.popularity_score && it.popularity_score) ex.popularity_score = it.popularity_score;
+      if (!ex.cover_url && it.cover_url) ex.cover_url = it.cover_url;
+      if (!ex.page_count && it.page_count) ex.page_count = it.page_count;
+      if (!ex.isbn && it.isbn) ex.isbn = it.isbn;
     }
   }
 
@@ -1476,8 +1316,9 @@ export async function fetchSagaVolumes(seriesName, author = "") {
 }
 
 /**
- * Récupère rapidement (sans appel IA, 0 Neuron) la 4e de couverture en français
- * pour un livre existant en bibliothèque via Apple Books FR, la BnF et Google Books.
+ * Récupère à la demande (sans IA) la 4e de couverture en français via Apple Books FR, la BnF et Google Books.
+ * Le texte n'est jamais stocké côté serveur : il est renvoyé avec sa source pour affichage.
+ * @returns {Promise<{ summary: string, source: string }>}
  */
 export async function fetchFrenchSummaryForBook({ isbn = "", title = "", author = "" } = {}, googleBooksApiKey = "") {
   const cleanIsbn = String(isbn || "").replace(/[^0-9Xx]/g, "").toUpperCase();
@@ -1500,13 +1341,13 @@ export async function fetchFrenchSummaryForBook({ isbn = "", title = "", author 
     bnfTitleFallback = await fetchFromBnf(qTitleAuth);
   }
 
-  return pickFrenchSummary([
-    appleRes && appleRes.summary,
-    bnfByIsbn && bnfByIsbn.summary,
-    bnfByTitle && bnfByTitle.summary,
-    bnfTitleFallback && bnfTitleFallback.summary,
-    gbRes && gbRes.data && gbRes.data.description,
-    ...((gbRes && gbRes.results) || []).map((r) => r.description)
+  return pickFrenchSummaryWithSource([
+    { text: appleRes && appleRes.summary, source: "Apple Books" },
+    { text: bnfByIsbn && bnfByIsbn.summary, source: "BnF" },
+    { text: bnfByTitle && bnfByTitle.summary, source: "BnF" },
+    { text: bnfTitleFallback && bnfTitleFallback.summary, source: "BnF" },
+    { text: gbRes && gbRes.data && gbRes.data.description, source: "Google Books" },
+    ...((gbRes && gbRes.results) || []).map((r) => ({ text: r.description, source: "Google Books" }))
   ]);
 }
 

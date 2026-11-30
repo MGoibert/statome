@@ -6,6 +6,7 @@ import "../public/shared/taxonomy.js";
 import { neonQuery, neonTransaction, parseJsonArray, pgBool, ensureSchema, normalizeBook, normalizeSession, normalizeNote } from "./db.js";
 import {
   ConfigError,
+  isRateLimited,
   extractToken,
   authenticateRequest,
   maybeRefreshToken,
@@ -122,11 +123,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   if (action === "quick_autocomplete") {
     const q = String(query.q || body.q || "").trim();
     const fmtHint = String(query.format || body.format || "").trim();
-    const suggestions = await fetchQuickAutocomplete(q, fmtHint);
+    const suggestions = await fetchQuickAutocomplete(q, fmtHint, (env && env.GOOGLE_BOOKS_API_KEY) || "");
     return { status: 200, data: { ok: true, suggestions } };
   }
 
-  if (action === "search_external" || action === "enrich_book") {
+  if (action === "enrich_book") {
     const q = String(query.q || body.q || "").trim();
     const cacheKey = q.toLowerCase().replace(/\s+/g, " ").slice(0, 110);
     if (cacheKey) {
@@ -141,7 +142,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       }
     }
     const googleBooksApiKey = (env && env.GOOGLE_BOOKS_API_KEY) || "";
-    const skipAi = Boolean(body.skip_ai || query.skip_ai === "1" || query.skip_ai === "true");
+    let skipAi = Boolean(body.skip_ai || query.skip_ai === "1" || query.skip_ai === "true");
+    // Quota de classifications IA par utilisateur et par jour (coût Workers AI) : au-delà, classement local
+    if (!skipAi && await isRateLimited(connStr, `ai:u${userId}`, 150, 86400)) skipAi = true;
     const aiBinding = skipAi ? null : ((env && env.AI) || null);
     const appleHint = (body && body.apple_hint && typeof body.apple_hint === "object") ? body.apple_hint : null;
     const { best, results } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding, appleHint);
@@ -165,7 +168,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const sName = String(query.series_name || body.series_name || "").trim();
     const sAuth = String(query.author || body.author || "").trim();
     if (!sName) return { status: 200, data: { ok: true, volumes: [] } };
-    const cacheKey = `saga2:${normStr(sName)}:${authorLastNameToken(sAuth)}`.slice(0, 110);
+    const cacheKey = `saga3:${normStr(sName)}:${authorLastNameToken(sAuth)}`.slice(0, 110);
     const cached = await neonQuery(connStr, "SELECT payload FROM catalog_cache WHERE query_key = $1", [cacheKey]).catch(() => []);
     if (cached && cached.length > 0 && cached[0].payload) {
       try {
@@ -175,7 +178,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         }
       } catch {}
     }
-    const volumes = await fetchSagaVolumes(sName, sAuth);
+    const volumes = await fetchSagaVolumes(sName, sAuth, (env && env.GOOGLE_BOOKS_API_KEY) || "");
     if (volumes.length > 0) {
       await neonQuery(
         connStr,
@@ -716,30 +719,20 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     if (!bookId) return { status: 400, data: { ok: false, error: "Identifiant du livre manquant." } };
     const rows = await neonQuery(
       connStr,
-      "SELECT id, isbn, title, author, format, summary FROM books WHERE id = $1 AND user_id = $2 LIMIT 1",
+      "SELECT id, isbn, title, author, format FROM books WHERE id = $1 AND user_id = $2 LIMIT 1",
       [bookId, userId]
     );
-    if (!rows[0]) return { status: 404, data: { ok: false, error: "Livre introuvable." } };
+    if (!rows[0]) return BOOK_NOT_FOUND;
     const row = rows[0];
     if (row.format === "Magazine / Revue") {
-      return { status: 200, data: { ok: true, summary: "" } };
+      return { status: 200, data: { ok: true, summary: "", source: "" } };
     }
-    if (row.summary && String(row.summary).trim().length > 0 && !body.force) {
-      return { status: 200, data: { ok: true, summary: String(row.summary).trim() } };
-    }
-    const gbKey = (env && env.GOOGLE_BOOKS_API_KEY) || "";
-    const summary = await fetchFrenchSummaryForBook(
+    // Résumé éditeur récupéré à la demande et renvoyé avec sa source : jamais stocké côté serveur.
+    const { summary, source } = await fetchFrenchSummaryForBook(
       { isbn: row.isbn || "", title: row.title || "", author: row.author || "" },
-      gbKey
+      (env && env.GOOGLE_BOOKS_API_KEY) || ""
     );
-    if (summary) {
-      await neonQuery(
-        connStr,
-        "UPDATE books SET summary = $1 WHERE id = $2 AND user_id = $3",
-        [summary, bookId, userId]
-      );
-    }
-    return { status: 200, data: { ok: true, summary: summary || "" } };
+    return { status: 200, data: { ok: true, summary: summary || "", source: summary ? source : "" } };
   }
 
   if (action === "delete_book") {
