@@ -607,6 +607,7 @@ window.logoutUser = async function (force = false) {
   localStorage.removeItem("statome_cover_tries_v1");
   localStorage.removeItem("statome_rating_tries_v1");
   localStorage.removeItem("statome_summary_cache_v1");
+  localStorage.removeItem("statome_game_seen_v1");
   localStorage.removeItem(AUTH_TOKEN_KEY);
   localStorage.removeItem(AUTH_USER_KEY);
   localStorage.removeItem(CACHE_KEY);

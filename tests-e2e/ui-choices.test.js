@@ -135,9 +135,14 @@ test("objectifs : écran épuré (aucun emoji), interrupteur, cible modifiable, 
   const { page, errors } = ctx;
   await page.evaluate(() => window.openGoalsModal("goals"));
   await wait(400);
-  const text = await page.$eval("#modal-content", (el) => el.innerText);
+  // Les emojis de la couche « jeu » (Flamme, Cosy, paliers, succès) sont voulus ; le reste de l'écran n'en a pas
+  const text = await page.$eval("#modal-content", (el) => {
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll(".mode-card-emoji, .streak-emoji, .badge-emoji").forEach((n) => n.remove());
+    return clone.innerText;
+  });
   assert.ok(!/\p{Extended_Pictographic}/u.test(text), `emoji restants : ${[...text.matchAll(/\p{Extended_Pictographic}/gu)].map((m) => m[0]).join(" ")}`);
-  assert.match(text, /Série de lecture/);
+  assert.match(text, /Ma série de lecture/);
   assert.match(text, /Mes objectifs/);
 
   const before = await page.evaluate(() => window.getGoalsConfig().items.length);

@@ -501,6 +501,7 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     if (!book.started_at) book.started_at = localIsoDate(startMs);
   }
   saveLocalCache();
+  try { checkGameProgress(); } catch {}
 
   return apiCall("add_session", {
     client_uuid: clientUuid,
@@ -617,6 +618,7 @@ window.syncFromServer = async function (manual = false) {
     setSyncStatus(false, "Synchronisé");
     showAppShell(true);
     renderCurrentTab();
+    try { checkGameProgress(); } catch {}
     setTimeout(async () => {
       await backfillMissingCovers();
       await backfillCommunityRatings();
@@ -1471,9 +1473,8 @@ function renderStreakGoalsBannerHtml(expanded = false) {
     : (enabledItems.filter((it) => it.pinned).length > 0 ? enabledItems.filter((it) => it.pinned).slice(0, 2) : enabledItems.slice(0, 2));
 
   const isWeekly = sg.streakMode === "weekly";
-  const streakTitle = isWeekly
-    ? `🌿 ${sg.weeklyStreak} sem.`
-    : `🔥 ${sg.currentStreak} j.`;
+  const tierNow = window.STATOME_GAMING.streakTier(isWeekly ? "weekly" : "daily", isWeekly ? sg.weeklyStreak : sg.currentStreak);
+  const streakTitle = `<span class="${!isWeekly && sg.currentStreak > 0 ? "flame-flicker" : ""}">${tierNow.emoji}</span> ${isWeekly ? `${sg.weeklyStreak} sem.` : `${sg.currentStreak} j.`} <span style="font-size:0.78rem;font-weight:700;opacity:0.85;">${tierNow.name}</span>`;
   const streakColor = (isWeekly ? sg.weeklyStreak : sg.currentStreak) > 0 ? (isWeekly ? "#34D399" : "#F59E0B") : "var(--muted)";
   const streakSub = isWeekly
     ? `Record : <b>${sg.bestWeeklyStreak} sem.</b> • Cette sem. : <b style="color:${sg.thisWeekDays >= sg.weeklyTarget ? "#34D399" : "#FBBF24"};">${sg.thisWeekDays}/${sg.weeklyTarget} j.</b>`
@@ -1542,6 +1543,54 @@ function renderStreakGoalsBannerHtml(expanded = false) {
 
 let goalsModalTab = "goals";
 
+// ==========================================
+// COUCHE « JEU » : niveau, séries Flamme / Cosy, succès (calculs dans shared/gaming.js)
+// ==========================================
+function gamingSnapshot() {
+  const G = window.STATOME_GAMING;
+  const sg = computeReadingStreakAndGoals();
+  const books = expandBooksForStats(state.books);
+  const sessions = state.sessions || [];
+  const days = new Set(sessions.map((x) => localDateKey(x.start_time)).filter(Boolean));
+  const minutes = sessions.reduce((a, x) => a + Number(x.duration_minutes || 0), 0);
+  const finished = books.filter((b) => b.status === "Terminé");
+  const level = G.levelFromStats({
+    minutes,
+    activeDays: days.size,
+    finishedBooks: finished.length,
+    ratedBooks: finished.filter((b) => Number(b.rating_global) > 0).length
+  });
+  const achievements = G.achievements({
+    books, sessions, bestStreak: sg.bestStreak, bestWeeklyStreak: sg.bestWeeklyStreak,
+    speedPph: computeSpeeds().globalFocusSpeed, notesCount: (state.notes || []).length
+  });
+  const isWeekly = sg.streakMode === "weekly";
+  const tier = G.streakTier(isWeekly ? "weekly" : "daily", isWeekly ? sg.weeklyStreak : sg.currentStreak);
+  return { sg, level, achievements, tier, isWeekly };
+}
+window.gamingSnapshot = gamingSnapshot;
+
+const GAME_SEEN_KEY = "statome_game_seen_v1";
+
+/** Petites célébrations : nouveau niveau, nouveau succès. La toute première fois, on mémorise sans rien annoncer. */
+function checkGameProgress() {
+  let seen = null;
+  try { seen = JSON.parse(localStorage.getItem(GAME_SEEN_KEY) || "null"); } catch {}
+  const snap = gamingSnapshot();
+  const unlockedIds = snap.achievements.filter((a) => a.unlocked).map((a) => a.id);
+  if (seen && Array.isArray(seen.badges)) {
+    if (snap.level.level > Number(seen.level || 1)) {
+      toast(`Niveau ${snap.level.level} atteint : ${snap.level.title} !`, "success", 5500);
+    }
+    snap.achievements
+      .filter((a) => a.unlocked && !seen.badges.includes(a.id))
+      .slice(0, 2)
+      .forEach((a) => toast(`Succès débloqué : ${a.emoji} ${a.name}`, "success", 5500));
+  }
+  try { localStorage.setItem(GAME_SEEN_KEY, JSON.stringify({ badges: unlockedIds, level: snap.level.level })); } catch {}
+}
+window.checkGameProgress = checkGameProgress;
+
 /** Retire l'emoji décoratif en tête d'un libellé enregistré (« 🌍 Tour du monde » → « Tour du monde »). */
 function plainLabel(label) {
   return String(label || "").replace(/^[\p{Extended_Pictographic}️‍\s]+/u, "").trim();
@@ -1552,6 +1601,9 @@ window.openGoalsModal = function (tab = "goals") {
   const cfg = getGoalsConfig();
   const isWeekly = cfg.streak_mode === "weekly";
   const activeChallenges = (cfg.challenges || []).filter((c) => c.enabled).length;
+  const G = window.STATOME_GAMING;
+  const g = gamingSnapshot();
+  const unlockedCount = g.achievements.filter((x) => x.unlocked).length;
 
   const goalRow = (it, idx) => {
     const ev = evaluateGoalItem(it);
@@ -1584,19 +1636,49 @@ window.openGoalsModal = function (tab = "goals") {
   };
 
   const goalsTabHtml = `
+    <div class="player-card">
+      <div class="player-level"><b>${g.level.level}</b><span>NIV.</span></div>
+      <div class="player-info">
+        <div class="player-title">${escapeHtml(g.level.title)}</div>
+        <div class="progress-track" style="height:9px;"><div class="progress-fill" style="width:${g.level.pct}%;"></div></div>
+        <div class="player-xp">${g.level.into} / ${g.level.needed} XP${g.level.nextTitle !== g.level.title ? ` · prochain titre : ${escapeHtml(g.level.nextTitle)}` : ""}</div>
+      </div>
+    </div>
+
     <div class="goal-section">
-      <div class="goal-section-title">Série de lecture</div>
-      <div class="mode-toggle">
-        <button class="mode-btn ${!isWeekly ? "active-focus" : ""}" aria-pressed="${!isWeekly}" onclick="window.setGoalsStreakMode('daily')">Chaque jour</button>
-        <button class="mode-btn ${isWeekly ? "active-focus" : ""}" aria-pressed="${isWeekly}" onclick="window.setGoalsStreakMode('weekly')">Souple</button>
+      <div class="goal-section-title">Ma série de lecture</div>
+      <div class="mode-cards">
+        ${["daily", "weekly"].map((m) => {
+          const ml = G.MODE_LABELS[m];
+          const on = (m === "weekly") === isWeekly;
+          return `
+            <button type="button" class="mode-card mode-${m} ${on ? "on" : ""}" aria-pressed="${on}" onclick="window.setGoalsStreakMode('${m}')">
+              <span class="mode-card-emoji" aria-hidden="true">${ml.emoji}</span>
+              <span class="mode-card-name">${ml.name}</span>
+              <span class="mode-card-tag">${ml.tagline}</span>
+            </button>`;
+        }).join("")}
       </div>
-      <div class="goal-help">
-        ${isWeekly
-          ? `Valider une semaine dès que vous lisez
-             <input class="goal-target" type="number" id="goal-weekly-days" min="1" max="7" value="${cfg.weekly_days_target || 4}" aria-label="Jours par semaine" onchange="window.updateWeeklyDaysTarget(this.value)" />
-             jours sur 7.`
-          : "Comptez vos jours de lecture consécutifs. Vous avez jusqu'à minuit pour sauver la série."}
+      <div class="streak-card ${isWeekly ? "cosy" : "flame"}">
+        <div class="streak-emoji ${!isWeekly && g.tier.value > 0 ? "flame-flicker" : ""}" aria-hidden="true">${g.tier.emoji}</div>
+        <div class="streak-body">
+          <div class="streak-value">${g.tier.value} <span>${isWeekly ? (g.tier.value > 1 ? "semaines" : "semaine") : (g.tier.value > 1 ? "jours" : "jour")} de suite</span></div>
+          <div class="streak-tier">${escapeHtml(g.tier.name)}</div>
+          ${g.tier.next
+            ? `<div class="progress-track" style="height:8px;margin-top:8px;"><div class="progress-fill" style="width:${g.tier.pct}%;"></div></div>
+               <div class="streak-next">Encore ${g.tier.remaining} ${isWeekly ? (g.tier.remaining > 1 ? "semaines" : "semaine") : (g.tier.remaining > 1 ? "jours" : "jour")} pour « ${escapeHtml(g.tier.next.name)} »</div>`
+            : `<div class="streak-next">Palier maximal atteint, bravo !</div>`}
+          ${isWeekly
+            ? `<div class="streak-next">Cette semaine : <b>${g.sg.thisWeekDays}</b> / ${g.sg.weeklyTarget} jours lus</div>`
+            : (g.sg.readToday ? `<div class="streak-next" style="color:#6EE7B7;">Flamme entretenue aujourd'hui</div>` : `<div class="streak-next" style="color:#FCD34D;">Lisez un peu aujourd'hui pour entretenir la flamme</div>`)}
+        </div>
       </div>
+      ${isWeekly ? `
+        <div class="goal-help">
+          Une semaine est validée dès que vous lisez
+          <input class="goal-target" type="number" id="goal-weekly-days" min="1" max="7" value="${cfg.weekly_days_target || 4}" aria-label="Jours par semaine" onchange="window.updateWeeklyDaysTarget(this.value)" />
+          jours sur 7.
+        </div>` : `<div class="goal-help">Un jour de lecture de plus et la flamme grandit. Vous avez jusqu'à minuit.</div>`}
     </div>
 
     <div class="goal-section">
@@ -1651,16 +1733,32 @@ window.openGoalsModal = function (tab = "goals") {
     }).join("")}
   `;
 
+  const achievementsTabHtml = `
+    <div class="goal-help" style="margin-bottom:10px;"><b>${unlockedCount}</b> succès débloqués sur ${g.achievements.length}. Ils se débloquent tout seuls en lisant.</div>
+    <div class="badge-grid">
+      ${[...g.achievements].sort((x, y) => Number(y.unlocked) - Number(x.unlocked)).map((a) => `
+        <div class="badge ${a.unlocked ? "on" : ""}" title="${escapeHtml(a.desc)}">
+          <div class="badge-emoji" aria-hidden="true">${a.emoji}</div>
+          <div class="badge-name">${escapeHtml(a.name)}</div>
+          <div class="badge-desc">${escapeHtml(a.desc)}</div>
+          ${a.unlocked
+            ? `<div class="badge-state">Débloqué</div>`
+            : `<div class="badge-bar"><i style="width:${Math.round((a.value / a.target) * 100)}%"></i></div><div class="badge-state">${a.value} / ${a.target}</div>`}
+        </div>`).join("")}
+    </div>
+  `;
+
   openModal(`
     <div class="modal-header">
       <h3 style="margin:0;">Objectifs</h3>
       <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
     </div>
-    <div class="tabs-grid tabs-2" style="margin:12px 0;" role="tablist">
+    <div class="tabs-grid tabs-3" style="margin:12px 0;" role="tablist">
       <button type="button" role="tab" aria-selected="${goalsModalTab === "goals"}" class="pill ${goalsModalTab === "goals" ? "active" : ""}" onclick="window.openGoalsModal('goals')">Objectifs</button>
+      <button type="button" role="tab" aria-selected="${goalsModalTab === "achievements"}" class="pill ${goalsModalTab === "achievements" ? "active" : ""}" onclick="window.openGoalsModal('achievements')">Succès</button>
       <button type="button" role="tab" aria-selected="${goalsModalTab === "challenges"}" class="pill ${goalsModalTab === "challenges" ? "active" : ""}" onclick="window.openGoalsModal('challenges')">Défis${activeChallenges > 0 ? ` (${activeChallenges})` : ""}</button>
     </div>
-    ${goalsModalTab === "goals" ? goalsTabHtml : challengesTabHtml}
+    ${goalsModalTab === "goals" ? goalsTabHtml : (goalsModalTab === "achievements" ? achievementsTabHtml : challengesTabHtml)}
     <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:13px;" onclick="window.saveGoalsConfigToServer(true)">Terminé</button>
   `);
 };

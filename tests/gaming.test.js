@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "../public/shared/gaming.js";
+
+const G = globalThis.STATOME_GAMING;
+
+test("niveaux : progression régulière et titres", () => {
+  const l1 = G.levelFromStats({});
+  assert.deepEqual([l1.level, l1.xp, l1.title], [1, 0, "Lecteur novice"]);
+  let prev = 0;
+  for (const minutes of [50, 200, 600, 1500, 4000, 12000]) {
+    const l = G.levelFromStats({ minutes });
+    assert.ok(l.level >= prev, `niveau décroissant à ${minutes} min`);
+    assert.ok(l.pct >= 0 && l.pct <= 100 && l.into >= 0 && l.into < l.needed);
+    prev = l.level;
+  }
+  const big = G.levelFromStats({ minutes: 12000, finishedBooks: 60, activeDays: 300 });
+  assert.ok(big.level >= 10, `niveau ${big.level}`);
+  assert.notEqual(big.title, "Lecteur novice");
+  assert.equal(G.levelFromStats({ minutes: 30, finishedBooks: 1, ratedBooks: 1, activeDays: 2 }).xp, 115);
+});
+
+test("série Flamme (jours) et série Cosy (semaines) : paliers, prochain palier, progression", () => {
+  const f = G.streakTier("daily", 0);
+  assert.equal(f.name, "Éteinte");
+  assert.equal(G.streakTier("daily", 1).name, "Étincelle");
+  const flame = G.streakTier("daily", 5);
+  assert.equal(flame.name, "Flamme");
+  assert.equal(flame.next.name, "Brasier");
+  assert.equal(flame.remaining, 2);
+  assert.equal(flame.pct, 50);
+  assert.equal(G.streakTier("daily", 400).name, "Supernova");
+  assert.equal(G.streakTier("daily", 400).next, null);
+  assert.equal(G.streakTier("weekly", 3).name, "Plaid & thé");
+  assert.equal(G.streakTier("weekly", 3).next.name, "Coin du feu");
+  assert.deepEqual([G.MODE_LABELS.daily.name, G.MODE_LABELS.weekly.name], ["Flamme", "Cosy"]);
+});
+
+test("succès : déblocage selon les vraies données", () => {
+  const day = (d, h, min, pages) => ({ start_time: new Date(`2026-11-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:00:00`).toISOString(), duration_minutes: min, pages_read: pages });
+  const books = [
+    { status: "Terminé", genres: ["Fantasy"], author_country: "France", rating_global: 4, page_count: 850, format: "Broché" },
+    { status: "Terminé", genres: ["Romance"], author_country: "Suisse", page_count: 200, format: "Broché" },
+    { status: "Bibliothèque", genres: ["Fantasy"], page_count: 300 }
+  ];
+  const sessions = [day(1, 23, 150, 120), day(2, 6, 30, 20)];
+  const a = Object.fromEntries(G.achievements({ books, sessions, bestStreak: 2, speedPph: 70, notesCount: 3 }).map((x) => [x.id, x]));
+  assert.equal(a.first_session.unlocked, true);
+  assert.equal(a.first_book.unlocked, true);
+  assert.equal(a.books_5.unlocked, false);
+  assert.equal(a.books_5.value, 2);
+  assert.equal(a.marathon.unlocked, true);
+  assert.equal(a.night_owl.unlocked, true);
+  assert.equal(a.early_bird.unlocked, true);
+  assert.equal(a.page_day.unlocked, true);
+  assert.equal(a.pave.unlocked, true);
+  assert.equal(a.streak_3.unlocked, false);
+  assert.equal(a.streak_3.value, 2);
+  assert.equal(a.speed.unlocked, true);
+  assert.equal(a.scribe.value, 3);
+  assert.equal(a.globe.value, 2);
+  assert.ok(G.achievements({ books: [], sessions: [] }).every((x) => !x.unlocked), "rien n'est débloqué sans données");
+  assert.ok(G.achievements({}).length >= 20);
+});
