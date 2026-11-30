@@ -13,6 +13,10 @@ export async function launch() {
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // Toute violation de la CSP (public/_headers) fait échouer les tests
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && /Content Security Policy/i.test(msg.text())) errors.push(msg.text());
+  });
   page.on("dialog", (d) => d.accept());
   return { browser, page, errors };
 }

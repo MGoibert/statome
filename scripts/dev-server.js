@@ -27,6 +27,14 @@ const TYPES = {
 };
 
 let offline = process.env.OFFLINE_API === "1";
+
+// Applique les en-têtes de public/_headers (CSP…) comme Cloudflare, pour détecter les blocages en local
+const STATIC_HEADERS = Object.fromEntries(
+  fs.readFileSync(path.join(ROOT, "_headers"), "utf8")
+    .split("\n")
+    .filter((l) => /^\s{2}\S/.test(l))
+    .map((l) => l.trim().split(/:\s(.+)/).slice(0, 2))
+);
 await installFakeNeon();
 
 async function api(action, body, token) {
@@ -97,7 +105,7 @@ const server = http.createServer(async (req, res) => {
   }
   let file = path.join(ROOT, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(ROOT, "index.html");
-  res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
+  res.writeHead(200, { ...STATIC_HEADERS, "Content-Type": TYPES[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
   fs.createReadStream(file).pipe(res);
 });
 
