@@ -33,6 +33,9 @@ function openModal(html, opts = {}) {
 
   contentEl.innerHTML = buildBackBarHtml() + html;
   if (!dlg.open) dlg.showModal();
+  // Focus sur la fenêtre elle-même (et non sur le premier bouton) pour les lecteurs d'écran
+  dlg.setAttribute("tabindex", "-1");
+  dlg.focus({ preventScroll: true });
 }
 window.openModal = openModal;
 
@@ -54,31 +57,63 @@ window.closeModal = function () {
   if (dlg && dlg.open) dlg.close();
 };
 
+/** Étoiles tactiles (demi-étoile en touchant deux fois la même) + critères détaillés repliables. */
+function renderStarsHtml(prefix, val) {
+  return [1, 2, 3, 4, 5].map((n) => {
+    const cls = val >= n ? "full" : (val >= n - 0.5 ? "half" : "");
+    return `<button type="button" class="star ${cls}" aria-label="${n} étoile${n > 1 ? "s" : ""}" onclick="window.setStarRating('${prefix}', ${n})">★</button>`;
+  }).join("");
+}
+
+window.setStarRating = function (prefix, n) {
+  const input = document.getElementById(`${prefix}-rating_global`);
+  if (!input) return;
+  const cur = Number(input.value || 0);
+  const next = cur === n ? n - 0.5 : (cur === n - 0.5 ? 0 : n);
+  input.value = next;
+  const box = document.getElementById(`${prefix}-stars`);
+  if (box) box.innerHTML = renderStarsHtml(prefix, next);
+  const lbl = document.getElementById(`${prefix}-val-rating_global`);
+  if (lbl) lbl.textContent = next > 0 ? `${String(next).replace(".", ",")} / 5` : "Pas encore noté";
+};
+
 function renderRatingSlidersHtml(book, prefix) {
   const criteria = [
-    { key: "rating_global", label: "🌟 Note Globale (/5)", desc: "0.0 = Non noté" },
-    { key: "rating_pacing", label: "⚡ Rythme (/5)", desc: "" },
-    { key: "rating_chars", label: "👥 Personnages (/5)", desc: "" },
-    { key: "rating_world", label: "🌍 Worldbuilding / Univers (/5)", desc: "" },
-    { key: "rating_writing", label: "🪶 Plume / Style (/5)", desc: "" },
-    { key: "rating_plot", label: "🧩 Intrigue (/5)", desc: "" }
+    { key: "rating_plot", label: "Intrigue" },
+    { key: "rating_chars", label: "Personnages" },
+    { key: "rating_writing", label: "Plume / style" },
+    { key: "rating_world", label: "Univers" },
+    { key: "rating_pacing", label: "Rythme" }
   ];
-
-  return criteria
-    .map((c) => {
-      const val = Number(book[c.key] || 0);
-      return `
-        <div class="rating-slider-row">
-          <div class="rating-slider-header">
-            <span>${c.label}</span>
-            <span class="rating-val-badge" id="${prefix}-val-${c.key}">${val > 0 ? val.toFixed(2) + " / 5" : "0.0 (Non noté)"}</span>
+  const globalVal = Number(book.rating_global || 0);
+  const hasDetail = criteria.some((c) => Number(book[c.key] || 0) > 0);
+  return `
+    <div class="rating-global">
+      <div class="rating-slider-header">
+        <span>Note globale</span>
+        <span class="rating-val-badge" id="${prefix}-val-rating_global">${globalVal > 0 ? `${String(globalVal).replace(".", ",")} / 5` : "Pas encore noté"}</span>
+      </div>
+      <input type="hidden" id="${prefix}-rating_global" value="${globalVal}" />
+      <div class="star-rating" id="${prefix}-stars">${renderStarsHtml(prefix, globalVal)}</div>
+      <div class="rating-help">Touchez deux fois une étoile pour une demi-étoile.</div>
+    </div>
+    <details class="rating-details" ${hasDetail ? "open" : ""}>
+      <summary>Noter en détail (alimente votre ADN lecteur)</summary>
+      ${criteria.map((c) => {
+        const val = Number(book[c.key] || 0);
+        return `
+          <div class="rating-slider-row">
+            <div class="rating-slider-header">
+              <label for="${prefix}-${c.key}" style="margin:0;">${c.label}</label>
+              <span class="rating-val-badge" id="${prefix}-val-${c.key}">${val > 0 ? val.toFixed(2) + " / 5" : "—"}</span>
+            </div>
+            <input type="range" min="0" max="5" step="0.25" id="${prefix}-${c.key}" value="${val}"
+              oninput="document.getElementById('${prefix}-val-${c.key}').textContent = Number(this.value) > 0 ? Number(this.value).toFixed(2) + ' / 5' : '—'" />
           </div>
-          <input type="range" min="0" max="5" step="0.25" id="${prefix}-${c.key}" value="${val}"
-            oninput="document.getElementById('${prefix}-val-${c.key}').textContent = Number(this.value) > 0 ? Number(this.value).toFixed(2) + ' / 5' : '0.0 (Non noté)'" />
-        </div>
-      `;
-    })
-    .join("");
+        `;
+      }).join("")}
+    </details>
+  `;
 }
 
 function readRatingSliders(prefix) {
@@ -218,7 +253,7 @@ window.openQuickNoteModal = function (bookId) {
 
 window.saveQuickNote = async function (bookId) {
   const content = document.getElementById("m-note-content").value.trim();
-  if (!content) return alert("Le contenu est vide.");
+  if (!content) return toast("Le contenu est vide.", "error");
   const note_type = document.getElementById("m-note-type").value;
   const page_number = Number(document.getElementById("m-note-page").value || 0);
   const chapter_number = Number(document.getElementById("m-note-chap").value || 0);
@@ -604,9 +639,15 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     tabBody = `
       ${topSectionHtml}
 
-      <div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;">
-        <div style="font-weight:700;font-size:0.84rem;color:var(--primary-light);margin-bottom:6px;">${isGraphicBook ? "➕ Ajouter un tome" : "➕ Ajouter un numéro"}</div>
-        <div class="grid-3">
+      ${isGraphicBook ? `
+        <div class="grid-2" style="margin-bottom:10px;">
+          <button class="btn btn-primary" onclick="window.addNextGraphicTomeWithStatus(${book.id}, 'En cours')">${icon("play", { size: 15 })} Commencer le T.${window.nextGraphicTomeNumber(book)}</button>
+          <button class="btn" onclick="window.addNextGraphicTomeWithStatus(${book.id}, 'À lire')">${icon("plus", { size: 15 })} Ajouter le T.${window.nextGraphicTomeNumber(book)}</button>
+        </div>
+      ` : ""}
+      <details class="add-volume-box">
+        <summary>${isGraphicBook ? "Ajouter un autre tome, un hors-série ou une plage" : "Ajouter un numéro ou une plage"}</summary>
+        <div class="grid-3" style="margin-top:8px;">
           <div>
             <label style="margin-top:0;font-size:0.72rem;">${isGraphicBook ? "Tome N° *" : "N° *"}</label>
             <input id="mag-add-num" placeholder="${isGraphicBook ? "Ex: 12" : "Ex: 584"}" />
@@ -643,7 +684,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
         ` : ""}
         <div style="display:flex;gap:8px;margin-top:8px;">
           <input id="mag-add-title" placeholder="${isGraphicBook ? "Sous-titre du tome (optionnel)" : "Titre / Mois (optionnel, ex: Nov. 2026)"}" style="flex:1;" />
-          <button class="btn btn-primary" style="padding:8px 14px;font-size:0.82rem;flex-shrink:0;" onclick="window.addMagazineIssue(${book.id})">+ Ajouter</button>
+          <button class="btn btn-primary" style="padding:8px 14px;font-size:0.82rem;flex-shrink:0;" onclick="window.addMagazineIssue(${book.id})">Ajouter</button>
         </div>
 
         <details style="margin-top:8px;font-size:0.76rem;color:var(--muted);">
@@ -674,7 +715,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           ` : ""}
           <button class="btn" style="width:100%;margin-top:8px;padding:7px;font-size:0.78rem;" onclick="window.addMagazineIssueRange(${book.id})">➕ Ajouter la plage</button>
         </details>
-      </div>
+      </details>
 
       <div class="pills-row" style="padding:2px 0 8px;">
         ${["Tous", "En cours", "À lire", "Terminé", "Wishlist", "⭐ HS"].map((pf) => `
@@ -985,25 +1026,16 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       </details>
     `;
   } else if (subTab === "eval") {
-    const canFollowEval = !isMagBook && authorOrderAgnosticKeyClient(book.author || "").length >= 3 && !/\b(inconnu|collectif|redaction|anonyme)\b/.test(authorOrderAgnosticKeyClient(book.author || ""));
     tabBody = `
-      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
-        Ajustez vos notes par pas de 0.25 (si la Note Globale reste à 0.0 mais que vous notez les critères, leur moyenne est calculée automatiquement).
-      </div>
+      
       ${renderRatingSlidersHtml(book, "ed")}
       <label>Votre critique / avis final</label>
       <textarea id="ed-final-review" rows="4" placeholder="Votre critique complète...">${escapeHtml(book.final_review || "")}</textarea>
-      ${canFollowEval ? `
-        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(129,140,248,0.35);cursor:pointer;color:var(--text);font-size:0.81rem;">
-          <input type="checkbox" id="ed-follow-author" ${window.isAuthorFollowed(book.author) ? "checked" : ""} style="width:auto;margin:0;" />
-          <span>🔔 Suivre les prochaines sorties de <b>${escapeHtml(normalizePrimaryAuthorClient(book.author))}</b></span>
-        </label>
-      ` : ""}
       <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.saveBookRatings(${book.id})">
-        💾 Enregistrer l'évaluation détaillée
+        ${icon("check")} Enregistrer mon avis
       </button>
       <button class="btn" style="width:100%;margin-top:8px;color:var(--primary-light);border-color:rgba(129,140,248,0.45);" onclick="window.exportBookReviewStory(${book.id})">
-        📸 Exporter Fiche Avis + Radar (Story)
+        ${icon("share")} Partager mon avis en story
       </button>
     `;
   } else {
@@ -1106,20 +1138,21 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       <button class="btn" style="padding:4px 10px;flex-shrink:0;" onclick="window.closeModal()">✕</button>
     </div>
 
-    <div class="pills-row" style="margin:10px 0 8px;">
-      ${hasIssuesTab ? `<button class="pill ${subTab === "issues" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'issues')">${isGraphicBook ? `📚 Tomes (${magIssues.length})` : `📰 Numéros (${magIssues.length})`}</button>` : ""}
-      <button class="pill ${subTab === "info" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'info')">📋 Fiche</button>
-      <button class="pill ${subTab === "eval" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'eval')">⭐ Évaluation</button>
-      <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">📜 Notes (${bookNotes.length + bookSessions.length})</button>
+    <div class="tabs-grid ${hasIssuesTab ? "tabs-4" : ""}" style="margin:12px 0 10px;" role="tablist">
+      ${hasIssuesTab ? `<button class="pill ${subTab === "issues" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'issues')">${isGraphicBook ? `Tomes (${magIssues.length})` : `Numéros (${magIssues.length})`}</button>` : ""}
+      <button class="pill ${subTab === "info" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'info')">Fiche</button>
+      <button class="pill ${subTab === "eval" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'eval')">Avis</button>
+      <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">Notes (${bookNotes.length + bookSessions.length})</button>
     </div>
 
     ${tabBody}
 
-    <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);text-align:center;">
-      <button type="button" class="btn btn-danger" style="width:100%;padding:9px;font-size:0.8rem;" onclick="window.removeBook(${book.id})">
-        🗑️ ${isGraphicBook ? "Supprimer cette série de ma bibliothèque" : (isMagBook ? "Supprimer cette revue de ma bibliothèque" : "Supprimer ce livre de ma bibliothèque")}
+    <details class="more-actions">
+      <summary>${icon("more", { size: 16 })} Plus d'actions</summary>
+      <button type="button" class="btn btn-danger" style="width:100%;margin-top:8px;" onclick="window.removeBook(${book.id})">
+        ${icon("trash", { size: 16 })} ${isGraphicBook ? "Supprimer cette série" : (isMagBook ? "Supprimer cette revue" : "Supprimer ce livre")}
       </button>
-    </div>
+    </details>
   `, pushModal ? { push: true } : { replaceTop: modalHistoryStack.length > 0 });
 
   if (subTab === "info" && !isMagBook) {
@@ -1367,7 +1400,7 @@ window.setMagIssueFilter = function (bookId, f) {
   window.openBookDetailModal(bookId, "issues");
 };
 
-async function persistMagIssues(bookId, issues, extraPatch = {}) {
+async function persistMagIssues(bookId, issues, extraPatch = {}, opts = {}) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
   book.magazine_issues = issues;
@@ -1383,9 +1416,10 @@ async function persistMagIssues(bookId, issues, extraPatch = {}) {
   if ("magazine_ref_number" in extraPatch) {
     book.magazine_ref_number = extraPatch.magazine_ref_number || null;
   }
+  saveLocalCache();
   await apiCall("update_book", { book_id: bookId, data: patch });
   await window.syncFromServer();
-  window.openBookDetailModal(bookId, "issues");
+  if (opts.reopen !== false) window.openBookDetailModal(bookId, "issues");
 }
 
 window.updateMagazineSchedule = async function (bookId) {
@@ -1454,7 +1488,7 @@ window.quickAddExpectedMagazineIssue = async function (bookId, status) {
   const rel = computeMagazineReleaseStatus(book);
   let numStr = rel.nextNumber ? String(rel.nextNumber) : "";
   if (!numStr) {
-    const asked = prompt("Numéro du nouveau magazine :");
+    const asked = await promptDialog("", { title: "Nouveau numéro", label: "Numéro", placeholder: "Ex. 584" });
     if (!asked || !asked.trim()) return;
     numStr = asked.trim();
   }
@@ -1484,14 +1518,14 @@ window.addMagazineIssue = async function (bookId) {
   if (!book) return;
   const isGraphic = isGraphicSeriesFormat(book.format);
   const num = (document.getElementById("mag-add-num")?.value || "").trim();
-  if (!num) return alert(isGraphic ? "Veuillez saisir un numéro de tome (ex: 12)." : "Veuillez saisir un numéro (ex: 584).");
+  if (!num) return toast(isGraphic ? "Veuillez saisir un numéro de tome (ex: 12)." : "Veuillez saisir un numéro (ex: 584).", "error");
   const is_hs = Boolean(document.getElementById("mag-add-hs")?.checked);
   const status = document.getElementById("mag-add-status")?.value || "À lire";
   const title = (document.getElementById("mag-add-title")?.value || "").trim();
   const parsedNum = parseInt(num, 10);
   const prevRel = isGraphic ? { active: false } : computeMagazineReleaseStatus(book);
   if (!isGraphic && !is_hs && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum + 5) {
-    if (!confirm(`Le numéro ${parsedNum} semble bien supérieur au numéro actuel estimé (n° ${prevRel.currentEstNum}). Voulez-vous quand même l'ajouter ?`)) {
+    if (!(await confirmDialog(`Le numéro ${parsedNum} semble bien supérieur au numéro actuel estimé (n° ${prevRel.currentEstNum}). L'ajouter quand même ?`, { confirmLabel: "Ajouter" }))) {
       return;
     }
   }
@@ -1530,7 +1564,7 @@ window.addMagazineIssueRange = async function (bookId) {
   const status = document.getElementById("mag-range-status")?.value || "Terminé";
   const omitFinishDate = isGraphic && Boolean(document.getElementById("mag-range-past")?.checked);
   if (isNaN(from) || isNaN(to) || to < from || to - from > 200) {
-    return alert("Saisissez une plage valide (max 200 tomes/numéros à la fois).");
+    return toast("Saisissez une plage valide (max 200 tomes/numéros à la fois).", "error");
   }
   const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
   const existingNums = new Set(issues.filter((i) => !i.is_hs).map((i) => String(i.number)));
@@ -1703,6 +1737,58 @@ window.quickAddDiscoveredGraphicTome = async function (bookId, idx, status = "À
     finished_at: null
   });
   await persistMagIssues(bookId, issues);
+};
+
+/** Numéro du tome suivant d'une série (plus grand numéro régulier + 1). */
+window.nextGraphicTomeNumber = function (book) {
+  const nums = (book.magazine_issues || [])
+    .filter((i) => !i.is_hs)
+    .map((i) => parseFloat(String(i.number || "").replace(",", ".")))
+    .filter((n) => !isNaN(n));
+  return nums.length > 0 ? Math.floor(Math.max(...nums)) + 1 : 1;
+};
+
+window.addNextGraphicTomeWithStatus = async function (bookId, status) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const num = window.nextGraphicTomeNumber(book);
+  const issues = [...(book.magazine_issues || []), {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    number: String(num),
+    is_hs: false,
+    title: "",
+    status,
+    page_count: Math.max(1, Number(book.page_count || 192)),
+    current_page: 0,
+    cover_url: "",
+    rating: null,
+    finished_at: null
+  }];
+  await persistMagIssues(bookId, issues);
+  toast(`Tome ${num} ajouté.`, "success");
+};
+
+/** Ajoute le tome suivant d'une série et le passe « En cours ». */
+window.addNextGraphicTome = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const num = window.nextGraphicTomeNumber(book);
+  const pages = Math.max(1, Number(book.page_count || 192));
+  const issues = [...(book.magazine_issues || []), {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    number: String(num),
+    is_hs: false,
+    title: "",
+    status: "En cours",
+    page_count: pages,
+    current_page: 0,
+    cover_url: "",
+    rating: null,
+    finished_at: null
+  }];
+  await persistMagIssues(bookId, issues, book.status !== "En cours" ? { status: "En cours" } : {}, { reopen: false });
+  toast(`Tome ${num} ajouté.`, "success");
+  renderCurrentTab();
 };
 
 window.openMagIssueEditor = function (bookId, issueId) {
@@ -1922,7 +2008,7 @@ window.returnLoanedBook = async function (bookId) {
 window.startBookReread = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  if (!confirm(`Démarrer une relecture de « ${book.title} » ?\n\nVotre lecture précédente (date et note) sera archivée sans être écrasée.`)) {
+  if (!(await confirmDialog("Votre lecture précédente (date et note) sera archivée sans être écrasée.", { title: `Relire « ${book.title} » ?`, confirmLabel: "Démarrer la relecture" }))) {
     return;
   }
   const hist = Array.isArray(book.read_history) ? [...book.read_history] : [];
@@ -2024,7 +2110,7 @@ window.deleteSessionFromDetail = async function (sessionId, bookId) {
 window.removeBook = async function (bookId) {
   const b = state.books.find((x) => x.id === Number(bookId));
   const label = b && b.title ? `« ${b.title} »` : "cette entrée";
-  if (!confirm(`Supprimer définitivement ${label} et toutes ses sessions/notes ?`)) return;
+  if (!(await confirmDialog("Ses sessions de lecture et ses notes seront aussi supprimées. Cette action est définitive.", { title: `Supprimer ${label} ?`, confirmLabel: "Supprimer", danger: true }))) return;
   window.closeModal();
   await apiCall("delete_book", { book_id: bookId });
   await window.syncFromServer();

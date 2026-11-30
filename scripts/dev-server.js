@@ -18,7 +18,8 @@ const PORT = Number(process.env.PORT || 8787);
 const ENV = {
   DATABASE_URL: TEST_CONN,
   JWT_SECRET: "dev-only-secret-0123456789abcdef0123456789abcdef",
-  SETUP_TOKEN: "dev-setup"
+  SETUP_TOKEN: "dev-setup",
+  RATE_LIMIT_DISABLED: "1"
 };
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -86,7 +87,8 @@ const server = http.createServer(async (req, res) => {
     let body = {};
     try { body = raw ? JSON.parse(raw) : {}; } catch {}
     const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), String(v)]));
-    headers["cf-connecting-ip"] = "127.0.0.1";
+    // IP aléatoire : la limitation des tentatives de connexion ne gêne pas les tests locaux répétés
+    headers["cf-connecting-ip"] = `dev-${Math.random().toString(36).slice(2)}`;
     const query = Object.fromEntries(url.searchParams.entries());
     const result = await handleApiRequest({ query, headers, body, env: ENV, ctx: null });
     res.writeHead(result.status || 200, { "Content-Type": "application/json" });

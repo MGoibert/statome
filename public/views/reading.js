@@ -26,15 +26,34 @@ function renderReadingView() {
   const currentBooks = state.books.filter((b) => b.status === "En cours");
 
   if (currentBooks.length === 0) {
+    const isNewReader = state.books.length === 0;
+    const toRead = state.books.filter((b) => b.status === "Bibliothèque").slice(0, 3);
     el.innerHTML = `
-      ${renderStreakGoalsBannerHtml()}
-      <div class="card" style="text-align:center; padding:32px 18px;">
-        <div style="font-size:2.8rem;">📖</div>
-        <h3 style="margin:10px 0 6px;">Aucune lecture en cours</h3>
-        <p style="color:var(--muted); font-size:0.9rem; margin-bottom:18px;">
-          Choisissez un livre dans votre bibliothèque pour démarrer une session.
-        </p>
-        <button class="btn btn-primary" onclick="window.switchTab('library')">📚 Ouvrir ma bibliothèque</button>
+      ${isNewReader ? "" : renderStreakGoalsBannerHtml()}
+      <div class="card empty-state">
+        <div class="empty-state-icon">${icon("book-open", { size: 30 })}</div>
+        ${isNewReader ? `
+          <h3>Bienvenue sur StaTome</h3>
+          <p>Commencez par ajouter vos livres : scannez un code-barres, cherchez un titre, ou importez votre bibliothèque Goodreads, StoryGraph ou Babelio.</p>
+          <div class="empty-state-actions">
+            <button class="btn btn-primary" onclick="window.switchTab('add');window.setAddMode('camera')">${icon("scan")} Scanner un livre</button>
+            <button class="btn" onclick="window.switchTab('add');window.setAddMode('search')">${icon("search")} Chercher un titre</button>
+            <button class="btn" onclick="window.openCsvImportModal()">${icon("upload")} Importer un fichier CSV</button>
+          </div>
+        ` : `
+          <h3>Aucune lecture en cours</h3>
+          <p>Choisissez votre prochaine lecture pour lancer le chrono.</p>
+          ${toRead.length > 0 ? `
+            <div class="empty-state-actions">
+              ${toRead.map((b) => `<button class="btn" onclick="window.startPickedBook(${b.id})">${icon("play")} ${escapeHtml(b.title)}</button>`).join("")}
+              <button class="btn btn-primary" onclick="window.openPalPickerModal()">${icon("dice")} Laisser le hasard choisir</button>
+            </div>
+          ` : `
+            <div class="empty-state-actions">
+              <button class="btn btn-primary" onclick="window.switchTab('library')">${icon("library")} Ouvrir ma bibliothèque</button>
+            </div>
+          `}
+        `}
       </div>
     `;
     return;
@@ -69,14 +88,14 @@ function renderReadingView() {
   const { refFocusSpeed, globalChillSpeed } = computeSpeeds(book.id);
   const hoursLeftFocus = refFocusSpeed > 0 ? pagesLeft / refFocusSpeed : 0;
   const estFocusStr = formatHoursMinutes(hoursLeftFocus);
-  const chillEstPart = globalChillSpeed > 0
-    ? ` • 🛋️ <b>${formatHoursMinutes(pagesLeft / globalChillSpeed)}</b> (${Math.round(globalChillSpeed)} p/h)`
+  const chillHint = globalChillSpeed > 0
+    ? `En Détente : ${formatHoursMinutes(pagesLeft / globalChillSpeed)} (${Math.round(globalChillSpeed)} p/h)`
     : "";
 
   let targetDateHtml = `
     <div style="margin-top:7px;">
-      <button class="btn" style="padding:4px 9px;font-size:0.73rem;color:var(--primary-light);border-style:dashed;" onclick="window.openTargetDateModal(${book.id})">
-        🎯 Fixer une date cible (club de lecture / défi)
+      <button class="btn link-btn" onclick="window.openTargetDateModal(${book.id})">
+        ${icon("calendar", { size: 15 })} Fixer une date cible
       </button>
     </div>
   `;
@@ -94,21 +113,21 @@ function renderReadingView() {
       : `<b>${Math.ceil(pagesLeft / daysLeft)} p./jour</b> (~${Math.max(1, Math.round((Math.ceil(pagesLeft / daysLeft) / refFocusSpeed) * 60))} min/j)`;
     targetDateHtml = `
       <div onclick="window.openTargetDateModal(${book.id})" style="cursor:pointer;margin-top:8px;padding:6px 9px;border-radius:8px;background:${isOverdue ? "rgba(239,68,68,0.14)" : "rgba(99,102,241,0.14)"};border:1px solid ${isOverdue ? "rgba(239,68,68,0.4)" : "rgba(99,102,241,0.38)"};font-size:0.75rem;color:${isOverdue ? "#fca5a5" : "#c7d2fe"};display:flex;justify-content:space-between;align-items:center;gap:6px;">
-        <span>${isOverdue ? "⚠️ Date cible dépassée" : `🎯 Finir avant le <b>${dateFr}</b> (${daysLeft} j.) : ${paceStr}`}</span>
-        <span>✏️</span>
+        <span>${isOverdue ? "Date cible dépassée" : `Finir avant le <b>${dateFr}</b> (${daysLeft} j.) : ${paceStr}`}</span>
+        ${icon("pencil", { size: 14 })}
       </div>
     `;
   }
 
   const selectorHtml = currentBooks.length > 1
     ? `<select style="margin-bottom:12px;" onchange="window.selectActiveBook(this.value)">
-        ${currentBooks.map((b) => `<option value="${b.id}" ${b.id === book.id ? "selected" : ""}>📖 ${escapeHtml(b.title)} — ${escapeHtml(b.author)}</option>`).join("")}
+        ${currentBooks.map((b) => `<option value="${b.id}" ${b.id === book.id ? "selected" : ""}>${escapeHtml(b.title)} — ${escapeHtml(b.author)}</option>`).join("")}
        </select>`
     : "";
 
   const coverHtml = book.cover_url
     ? `<img class="book-cover" src="${escapeHtml(book.cover_url)}" alt="Couverture" />`
-    : `<div class="book-cover">📖</div>`;
+    : `<div class="book-cover" aria-hidden="true">${icon("book-open", { size: 28 })}</div>`;
 
   const seriesHtml = book.series_name
     ? `<div class="book-series">${escapeHtml(book.series_name)}${book.series_volume ? ` • Tome ${book.series_volume}` : ""}</div>`
@@ -139,6 +158,21 @@ function renderReadingView() {
         <button type="button" class="btn btn-success" style="padding:3px 9px;font-size:0.71rem;" onclick="window.finishActiveGraphicTome(${book.id})">
           ✅ ${escapeHtml(tLbl)} terminé${escapeHtml(nextLbl)}
         </button>
+      </div>
+    `;
+  }
+
+  // Série dont tous les tomes enregistrés sont lus : proposer la suite plutôt qu'un « 0 p. restantes »
+  const seriesAllRead = isGraphicSeries && !activeGraphicTome && (book.magazine_issues || []).length > 0;
+  if (seriesAllRead) {
+    const nextNum = window.nextGraphicTomeNumber(book);
+    graphicTomeBannerHtml = `
+      <div class="series-uptodate">
+        <div><b>Tous vos tomes sont lus.</b> Le tome ${nextNum} est sorti ?</div>
+        <div class="series-uptodate-actions">
+          <button type="button" class="btn btn-primary" onclick="window.addNextGraphicTome(${book.id})">${icon("plus", { size: 16 })} Commencer le tome ${nextNum}</button>
+          <button type="button" class="btn" onclick="window.quickUpdateBookStatus(${book.id}, 'Terminé')">${icon("check", { size: 16 })} Série finie</button>
+        </div>
       </div>
     `;
   }
@@ -174,8 +208,8 @@ function renderReadingView() {
   const isRunning = state.timer.isRunning;
   const timerColor = isRunning ? "#34D399" : (curSec > 0 ? "#F59E0B" : "#F8FAFC");
   const statusText = isRunning
-    ? (isFoc ? "🟢 En direct • 🎯 Mode Focus" : "🟢 En direct • 🛋️ Mode Détente")
-    : (curSec > 0 ? "🟡 En pause — Prêt à reprendre ou enregistrer" : "⚪ Prêt à démarrer");
+    ? (isAudio ? "Écoute en cours" : (isFoc ? "Lecture en cours · Focus" : "Lecture en cours · Détente"))
+    : (curSec > 0 ? "En pause : reprenez ou enregistrez" : "Prêt à démarrer");
 
   let validationHtml = "";
   if (!isRunning && curSec > 0) {
@@ -225,23 +259,23 @@ function renderReadingView() {
       : `Départ : <b>p. ${curP}</b>`;
 
     const endBtnLabel = isPctMode
-      ? "🏁 Fin du livre (100%)"
-      : (useAudioTracking ? `🏁 Fin du livre (${formatAudioHM(audioTotal)})` : `🏁 Fin du livre (p. ${totP})`);
+      ? "J'ai fini le livre (100 %)"
+      : (useAudioTracking ? `J'ai fini le livre (${formatAudioHM(audioTotal)})` : `J'ai fini le livre (p. ${totP})`);
 
     validationHtml = `
       <div class="card" style="border-color: var(--primary);">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-          <div style="font-weight:700; font-size:0.98rem;">📝 Enregistrer votre session</div>
+          <div style="font-weight:700; font-size:0.98rem;">Enregistrer la session</div>
           ${showPctToggle ? `
             <div style="display:flex;gap:4px;">
-              <button class="pill ${!isPctMode ? "active" : ""}" style="padding:3px 9px;font-size:0.74rem;" onclick="window.setValInputMode('default')">${useAudioTracking ? "🎧 h / min" : "📖 Pages"}</button>
-              <button class="pill ${isPctMode ? "active" : ""}" style="padding:3px 9px;font-size:0.74rem;" onclick="window.setValInputMode('pct')">📊 %</button>
+              <button class="pill ${!isPctMode ? "active" : ""}" style="padding:3px 9px;font-size:0.74rem;" onclick="window.setValInputMode('default')">${useAudioTracking ? "h / min" : "Pages"}</button>
+              <button class="pill ${isPctMode ? "active" : ""}" style="padding:3px 9px;font-size:0.74rem;" onclick="window.setValInputMode('pct')">%</button>
             </div>
           ` : ""}
         </div>
         <div style="font-size:0.83rem; color:var(--muted); margin-bottom:10px;">
           Durée : <b style="color:var(--text);">${formatHMS(curSec)}</b> (${Math.max(0.1, Math.round((curSec / 60) * 10) / 10)} min) •
-          ${isAudio ? "<b>🎧 Audio</b>" : `Mode : <b>${isFoc ? "🎯 Focus" : "🛋️ Détente"}</b>`} • ${startBadge}
+          ${isAudio ? "<b>Audio</b>" : `Mode : <b>${isFoc ? "Focus" : "Détente"}</b>`} • ${startBadge}
         </div>
         ${inputBlockHtml}
         <div style="margin-top:8px;">
@@ -250,8 +284,8 @@ function renderReadingView() {
           </button>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px;">
-          <button class="btn btn-success" onclick="window.confirmTimerSession(${book.id}, ${curP})">✅ Enregistrer</button>
-          <button class="btn btn-danger" onclick="window.resetTimer()">🗑️ Effacer (00:00)</button>
+          <button class="btn btn-success" onclick="window.confirmTimerSession(${book.id}, ${curP})">${icon("check")} Enregistrer</button>
+          <button class="btn btn-danger" onclick="window.resetTimer()">${icon("trash")} Annuler la session</button>
         </div>
       </div>
     `;
@@ -261,14 +295,16 @@ function renderReadingView() {
   const bookNotes = state.notes.filter((n) => Number(n.book_id) === book.id);
 
   const progressRowLeft = useAudioTracking
-    ? `<span>🎧 <b>${formatAudioHM(audioCur)}</b> / ${formatAudioHM(audioTotal)}</span>`
-    : `<span>${isEbook ? "📱 " : (isAudio ? "🎧 " : "")}<b>${curP}</b> / ${totP} p.</span>`;
+    ? `<span><b>${formatAudioHM(audioCur)}</b> / ${formatAudioHM(audioTotal)}</span>`
+    : `<span><b>${curP}</b> / ${totP} p.</span>`;
 
-  const timeEstHtml = useAudioTracking
-    ? `⏳ <b>${formatAudioHM(audioMinsLeft)}</b> d'écoute restantes`
+  const timeEstHtml = seriesAllRead
+    ? `${(book.magazine_issues || []).length} tome(s) lu(s)`
+    : useAudioTracking
+    ? `<b>${formatAudioHM(audioMinsLeft)}</b> d'écoute restantes`
     : (isAudio
-      ? `🎧 Livre audio • Ajoutez la durée totale dans <b>⚙️ Fiche</b> pour le suivi en heures`
-      : `⏳ <b>${pagesLeft} p.</b> restantes • 🎯 <b>${estFocusStr}</b> (${Math.round(refFocusSpeed)} p/h)${chillEstPart}`);
+      ? "Ajoutez la durée totale dans la fiche pour suivre l'écoute en heures."
+      : `<b>${pagesLeft} p.</b> restantes · environ <b>${estFocusStr}</b> à votre rythme <span class="muted-help" title="${escapeHtml(chillHint)}">(${Math.round(refFocusSpeed)} p/h)</span>`);
 
   el.innerHTML = `
     ${renderStreakGoalsBannerHtml()}
@@ -301,23 +337,19 @@ function renderReadingView() {
 
     ${!isAudio ? `
       <div class="mode-toggle">
-        <button class="mode-btn ${isFoc ? "active-focus" : ""}" onclick="window.setTimerMode(true)">
-          🎯 Lecture Focus
-        </button>
-        <button class="mode-btn ${!isFoc ? "active-chill" : ""}" onclick="window.setTimerMode(false)">
-          🛋️ Lecture Détente
-        </button>
+        <button class="mode-btn ${isFoc ? "active-focus" : ""}" aria-pressed="${isFoc}" onclick="window.setTimerMode(true)">Focus</button>
+        <button class="mode-btn ${!isFoc ? "active-chill" : ""}" aria-pressed="${!isFoc}" onclick="window.setTimerMode(false)">Détente</button>
       </div>
       <div class="mode-hint">
         ${isGraphicBook
-          ? "🗯️ Manga / BD / Comics : vos pages et votre temps comptent dans vos objectifs et stats sans fausser votre vitesse roman (p/h)."
+          ? "Manga / BD : compte dans vos objectifs, sans fausser votre vitesse de lecture."
           : (isFoc
-            ? "🎯 Lecture concentrée : compte dans votre vitesse de référence (pages/h)"
-            : "🛋️ Transports, TV, interruptions : compte vos pages sans fausser votre vitesse Focus")}
+            ? "Lecture concentrée : sert à calculer votre vitesse."
+            : "Lecture fragmentée (transports, interruptions) : vos pages comptent, votre vitesse n'est pas faussée.")}
       </div>
     ` : `
       <div class="mode-hint" style="margin-bottom:10px;">
-        🎧 Écoute audio : votre temps compte dans vos objectifs et votre calendrier sans fausser votre vitesse de lecture (pages/h).
+        Écoute audio : compte dans vos objectifs, sans fausser votre vitesse de lecture.
       </div>
     `}
 
@@ -326,10 +358,10 @@ function renderReadingView() {
       <div class="timer-status">${statusText}</div>
       <div class="timer-controls">
         ${!isRunning
-          ? `<button class="btn btn-primary" onclick="window.startTimer(${book.id})">▶️ ${curSec > 0 ? "Reprendre" : "Démarrer"}</button>`
-          : `<button class="btn btn-warning" onclick="window.pauseTimer(${book.id})">⏸️ Pause</button>`
+          ? `<button class="btn btn-primary" onclick="window.startTimer(${book.id})">${icon("play")} ${curSec > 0 ? "Reprendre" : "Démarrer"}</button>`
+          : `<button class="btn btn-warning" onclick="window.pauseTimer(${book.id})">${icon("pause")} Pause</button>`
         }
-        <button class="btn" onclick="window.stopTimer(${book.id})" ${(!isRunning && curSec <= 0) ? "disabled" : ""}>⏹️ Terminer</button>
+        <button class="btn" onclick="window.stopTimer(${book.id})" ${(!isRunning && curSec <= 0) ? "disabled" : ""}>${icon("stop")} Terminer</button>
       </div>
     </div>
 
@@ -337,20 +369,20 @@ function renderReadingView() {
 
     <div class="zen-actions">
       <button class="zen-btn" onclick="window.openQuickNoteModal(${book.id})">
-        <span class="icon">✍️</span>
+        ${icon("note", { size: 20 })}
         <span>Note</span>
       </button>
       <button class="zen-btn" onclick="window.openManualSessionModal(${book.id})">
-        <span class="icon">➕</span>
-        <span>Manuel</span>
+        ${icon("clock", { size: 20 })}
+        <span>Session</span>
       </button>
       <button class="zen-btn" onclick="window.openFinishBookModal(${book.id})">
-        <span class="icon">🏁</span>
+        ${icon("flag", { size: 20 })}
         <span>Terminé</span>
       </button>
       <button class="zen-btn" onclick="window.openBookDetailModal(${book.id}, '${isGraphicSeries || isMagazineFormat(book.format) ? "issues" : "info"}')">
-        <span class="icon">${isGraphicSeries ? "📚" : "⚙️"}</span>
-        <span>${isGraphicSeries ? `Tomes (${(book.magazine_issues || []).length})` : `Fiche (${bookSessions.length + bookNotes.length})`}</span>
+        ${icon(isGraphicSeries ? "layers" : "book-open", { size: 20 })}
+        <span>${isGraphicSeries ? `Tomes (${(book.magazine_issues || []).length})` : "Fiche"}</span>
       </button>
     </div>
   `;
@@ -524,7 +556,7 @@ window.finishActiveGraphicTome = async function (bookId) {
     await window.syncFromServer();
   } catch (e) {
     setSyncStatus(false, "Erreur");
-    alert("Erreur lors de la sauvegarde : " + e.message);
+    toast("Erreur lors de la sauvegarde : " + e.message, "error");
   }
 };
 

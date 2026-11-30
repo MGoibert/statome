@@ -145,7 +145,7 @@ function sessionResponse(row, connStr, env) {
 /**
  * Incrémente le compteur `key` et renvoie true si la limite `max` est dépassée sur la fenêtre `windowSec`.
  */
-export async function isRateLimited(connStr, key, max, windowSec) {
+export async function isRateLimitedDb(connStr, key, max, windowSec) {
   const rows = await neonQuery(
     connStr,
     `INSERT INTO auth_rate_limits (key, hits, window_start) VALUES ($1, 1, NOW())
@@ -161,6 +161,8 @@ export async function isRateLimited(connStr, key, max, windowSec) {
 function clientIp(headers) {
   return (headers && (headers["cf-connecting-ip"] || headers["x-real-ip"])) || "unknown";
 }
+
+export const isRateLimited = isRateLimitedDb;
 
 const TOO_MANY = httpError(429, "Trop de tentatives. Patientez quelques minutes avant de réessayer.");
 
@@ -186,6 +188,8 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
   }
   await ensureSchema(connStr);
   const ip = clientIp(headers);
+  // Désactivable uniquement pour le serveur de développement local (scripts/dev-server.js)
+  const isRateLimited = env && env.RATE_LIMIT_DISABLED === "1" ? async () => false : isRateLimitedDb;
 
   if (action === "auth_status") {
     const [countRows, settings] = await Promise.all([

@@ -21,7 +21,11 @@ const SCREENS = [
   ["Fiche notes", () => window.openBookDetailModal(window.state.books[0].id, "notes")],
   ["Session manuelle", () => window.openManualSessionModal(window.state.books[0].id)],
   ["Objectifs", () => window.openGoalsModal()],
-  ["Compte", () => window.openAccountModal()]
+  ["Compte", () => window.openAccountModal()],
+  ["Administration", () => window.openAdminModal()],
+  ["Stats résumé", () => { window.closeModal(); window.switchTab("stats"); window.setStatsSubTab("summary"); }],
+  ["Confirmation", () => { window.STATOME_UI.confirmDialog("Test ?"); document.getElementById("ui-dialog").close(); }],
+  ["Toast", () => window.STATOME_UI.toast("Bonjour", "success")]
 ];
 
 for (const [name, fn] of SCREENS) {

@@ -344,7 +344,7 @@ window.quickAddSagaVolume = async function (extIdx, targetStatus = "Wishlist") {
     await window.openSagaDetailModal(ev.series_name);
   } catch (e) {
     setSyncStatus(false, "Erreur");
-    alert("Erreur lors de l'ajout : " + e.message);
+    toast("Erreur lors de l'ajout : " + e.message, "error");
   }
 };
 
@@ -871,7 +871,7 @@ window.addRadarReleaseToLibrary = async function (key, targetStatus = "Wishlist"
     await window.syncFromServer();
   } catch (e) {
     setSyncStatus(false, "Erreur");
-    alert(e.message);
+    toast(e.message, "error");
   }
 };
 
@@ -1090,11 +1090,11 @@ function renderLibraryView() {
     el.innerHTML = `
       <div id="lib-mode-switch"></div>
       <div id="lib-toolbar-row" style="display:flex;gap:6px;margin-bottom:10px;">
-        <input type="search" id="lib-search-input" placeholder="🔍 Titre, auteur, saga, trope..." value="${escapeHtml(state.libSearch)}" oninput="window.setLibSearch(this.value)" />
-        <button id="lib-adv-btn" class="btn" style="padding:10px 12px;flex-shrink:0;font-size:0.8rem;" onclick="window.toggleLibAdv()">⚙️ Filtres</button>
+        <input type="search" id="lib-search-input" aria-label="Rechercher dans ma bibliothèque" placeholder="Titre, auteur, saga, trope…" value="${escapeHtml(state.libSearch)}" oninput="window.setLibSearch(this.value)" />
+        <button id="lib-adv-btn" class="btn" style="padding:10px 12px;flex-shrink:0;font-size:0.8rem;" onclick="window.toggleLibAdv()">Filtres</button>
       </div>
       <div id="lib-adv-box"></div>
-      <div id="lib-pills-box" class="pills-row"></div>
+      <div id="lib-pills-box" class="tabs-grid tabs-4" role="group" aria-label="Filtrer par statut"></div>
       <div id="lib-results-box"></div>
     `;
   } else {
@@ -1109,13 +1109,13 @@ function renderLibraryView() {
     modeSwitchEl.innerHTML = `
       <div class="mode-toggle mode-toggle-3" style="margin-bottom:10px;">
         <button class="mode-btn ${isBooksMode ? "active-focus" : ""}" onclick="window.setLibViewMode('books')">
-          📚 Livres (${state.books.length})
+          Livres (${state.books.length})
         </button>
         <button class="mode-btn ${isSagas ? "active-focus" : ""}" onclick="window.setLibViewMode('sagas')">
-          🐉 Sagas (${sagaCount})
+          Sagas (${sagaCount})
         </button>
         <button class="mode-btn ${isReleases ? "active-focus" : ""}" onclick="window.setLibViewMode('releases')">
-          📅 Sorties
+          Sorties
         </button>
       </div>
     `;
@@ -1127,16 +1127,16 @@ function renderLibraryView() {
   const searchInputEl = document.getElementById("lib-search-input");
   if (searchInputEl) {
     searchInputEl.placeholder = isReleases
-      ? "🔍 Filtrer les sorties par titre, auteur ou saga..."
+      ? "Filtrer les sorties par titre, auteur ou saga…"
       : (isSagas
-        ? "🔍 Rechercher une saga, série manga/BD ou auteur..."
-        : "🔍 Titre, auteur, saga, trope...");
+        ? "Rechercher une saga, une série ou un auteur…"
+        : "Titre, auteur, saga, trope…");
   }
 
   const advBtn = document.getElementById("lib-adv-btn");
   if (advBtn) {
     advBtn.style.display = isBooksMode ? "inline-flex" : "none";
-    advBtn.innerHTML = activeAdvCount > 0 ? `⚙️ Filtres (${activeAdvCount})` : `⚙️ Tri & Filtres`;
+    advBtn.innerHTML = `${icon("filter", { size: 16 })} ${activeAdvCount > 0 ? `Filtres (${activeAdvCount})` : "Trier"}`;
     advBtn.style.borderColor = activeAdvCount > 0 ? "var(--primary-light)" : "";
     advBtn.style.color = activeAdvCount > 0 ? "var(--primary-light)" : "";
   }
@@ -1193,11 +1193,13 @@ function renderLibraryView() {
 
   const pillsEl = document.getElementById("lib-pills-box");
   if (pillsEl) {
-    pillsEl.style.display = isBooksMode ? "flex" : "none";
+    // Libellés courts à l'écran ; la valeur du filtre reste inchangée
+    const PILL_LABELS = { "Terminé": "Lus", "DNF": "Abandonnés", "🤝 Prêtés": "Prêtés", "PAL du mois": "PAL du mois" };
+    pillsEl.style.display = isBooksMode ? "grid" : "none";
     pillsEl.innerHTML = pills
       .map(
         (p) =>
-          `<button class="pill ${state.libFilter === p ? "active" : ""}" onclick="window.setLibFilter('${escapeJsAttr(p)}')">${escapeHtml(p)}</button>`
+          `<button class="pill ${state.libFilter === p ? "active" : ""}" aria-pressed="${state.libFilter === p}" onclick="window.setLibFilter('${escapeJsAttr(p)}')">${escapeHtml(PILL_LABELS[p] || p)}</button>`
       )
       .join("");
   }

@@ -37,9 +37,9 @@ function renderAddView() {
 
   const formCardHtml = !hasDraftBook ? `
     <div style="display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap;margin-top:6px;padding:8px 4px;font-size:0.8rem;color:var(--muted);">
-      <a href="#" onclick="event.preventDefault();window.openManualBookDraft();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">✍️ Saisir un livre manuellement</a>
+      <a href="#" onclick="event.preventDefault();window.openManualBookDraft();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">Saisir un livre à la main</a>
       <span>•</span>
-      <a href="#" onclick="event.preventDefault();window.openCsvImportModal();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">📥 Importer un CSV</a>
+      <a href="#" onclick="event.preventDefault();window.openCsvImportModal();" style="color:var(--primary-light);font-weight:700;text-decoration:none;">Importer un fichier CSV</a>
     </div>
   ` : `
     <div class="card">
@@ -267,10 +267,10 @@ function renderAddView() {
   el.innerHTML = `
     <div class="mode-toggle" style="margin-bottom:12px;">
       <button class="mode-btn ${isCam ? "active-focus" : ""}" onclick="window.setAddMode('camera')">
-        📷 Scanner le code-barres
+        ${icon("scan")} Scanner
       </button>
       <button class="mode-btn ${!isCam ? "active-focus" : ""}" onclick="window.setAddMode('search')">
-        🔍 Recherche ISBN / Titre
+        ${icon("search")} Rechercher
       </button>
     </div>
 
@@ -346,25 +346,26 @@ function renderAddView() {
       </div>
     ` : `
       <div class="card">
-        <div style="font-weight:700;margin-bottom:8px;">🔍 Recherche rapide ou Lien (Kindle, Audible, Kobo, Fnac)</div>
-        <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+        <label for="ext-search-q" style="margin-top:0;font-size:0.85rem;color:var(--text);">Titre, auteur, ISBN ou lien (Amazon, Kobo, Fnac, Audible…)</label>
+        <div class="search-row">
+          <input type="search" id="ext-search-q" value="${escapeHtml(state.extSearchQuery || "")}" placeholder="Ex. Le Nom du vent" enterkeyhint="search" oninput="window.onExtSearchInput(this.value)" onpaste="window.onExtSearchPaste(event)" onkeydown="if(event.key==='Enter')window.runExternalSearch()" />
+          <button class="btn btn-primary btn-icon" onclick="window.runExternalSearch()" aria-label="Chercher">${icon("search", { size: 20 })}</button>
+        </div>
+        <div class="format-row" role="group" aria-label="Format">
+          <span class="format-row-label">Format</span>
           ${[
-            { fmt: "Broché", label: "📖 Papier" },
-            { fmt: "Numérique (E-book)", label: "📱 Liseuse" },
-            { fmt: "Livre Audio", label: "🎧 Audio" },
-            { fmt: "Série Manga / BD / Comics", label: "🗯️ Série BD/Manga" },
-            { fmt: "Magazine / Revue", label: "📰 Revue" }
+            { fmt: "Broché", label: "Papier" },
+            { fmt: "Numérique (E-book)", label: "Liseuse" },
+            { fmt: "Livre Audio", label: "Audio" },
+            { fmt: "Série Manga / BD / Comics", label: "Manga / BD" },
+            { fmt: "Magazine / Revue", label: "Revue" }
           ].map((opt) => {
             const isSel = (opt.fmt === "Broché" && ["Broché", "Poche", "Relié / Collector", "Relié"].includes(d.format)) ||
               (opt.fmt === "Numérique (E-book)" && /num[ée]rique/i.test(d.format || "")) ||
               (opt.fmt === "Livre Audio" && /audio/i.test(d.format || "")) ||
               d.format === opt.fmt;
-            return `<button type="button" class="pill quick-fmt-pill ${isSel ? "active" : ""}" data-fmt="${opt.fmt}" style="padding:5px 10px;font-size:0.76rem;" onclick="window.setQuickAddFormat('${opt.fmt}')">${opt.label}</button>`;
+            return `<button type="button" class="pill quick-fmt-pill ${isSel ? "active" : ""}" aria-pressed="${isSel}" data-fmt="${opt.fmt}" onclick="window.setQuickAddFormat('${opt.fmt}')">${opt.label}</button>`;
           }).join("")}
-        </div>
-        <div style="display:flex;gap:8px;">
-          <input type="search" id="ext-search-q" value="${escapeHtml(state.extSearchQuery || "")}" placeholder="Titre, auteur, ISBN ou collez un lien..." oninput="window.onExtSearchInput(this.value)" onpaste="window.onExtSearchPaste(event)" onkeydown="if(event.key==='Enter')window.runExternalSearch()" />
-          <button class="btn btn-primary" onclick="window.runExternalSearch()">Chercher</button>
         </div>
         <div id="ext-autocomplete-box" style="margin-top:8px;"></div>
         <div id="add-enrich-banner" style="display:${state.enrichLoadingText ? "flex" : "none"};align-items:center;gap:8px;margin-top:8px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.14);border:1px solid rgba(99,102,241,0.4);font-size:0.8rem;color:var(--primary-light);font-weight:600;">
@@ -622,7 +623,7 @@ window.handleDetectedIsbn = async function (clean) {
     setSyncStatus(false, "Erreur");
     state.cameraError = {
       title: `Impossible de récupérer les infos de l'ISBN ${clean}`,
-      hint: "Vérifiez votre connexion internet ou utilisez l'onglet « Recherche ISBN / Titre ».",
+      hint: "Vérifiez votre connexion internet ou utilisez l'onglet « Rechercher ».",
       tech: e && e.message ? e.message : ""
     };
     renderAddView();
@@ -1902,10 +1903,10 @@ window.applyEnrichedBook = function (idx) {
 window.submitNewBook = async function () {
   window.syncAddDraft();
   const d = state.addDraft;
-  if (!d.title.trim()) return alert("Le titre du livre est obligatoire.");
+  if (!d.title.trim()) return toast("Le titre du livre est obligatoire.", "error");
   const dupBook = findExistingLibraryDuplicate(d.title, d.isbn, d.series_name, d.series_volume);
   if (dupBook && state.confirmedDupTitle !== normalizeDupTitle(dupBook.title) && state.confirmedDupTitle !== normalizeDupTitle(d.title)) {
-    if (!confirm(`« ${dupBook.title} » existe déjà dans votre bibliothèque (${dupBook.status}). Voulez-vous quand même créer une nouvelle entrée ?`)) {
+    if (!(await confirmDialog(`« ${dupBook.title} » est déjà dans votre bibliothèque (${dupBook.status}).`, { title: "Ajouter un doublon ?", confirmLabel: "Ajouter quand même" }))) {
       return;
     }
   }
@@ -2083,7 +2084,7 @@ window.submitNewBook = async function () {
     await window.syncFromServer();
     window.switchTab(payload.status === "En cours" ? "reading" : "library");
   } catch (e) {
-    alert("Erreur : " + e.message);
+    toast("Erreur : " + e.message, "error");
   }
 };
 

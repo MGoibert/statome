@@ -692,6 +692,136 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     return { status: 200, data: { ok: true, summary: summary || "", source: summary ? source : "" } };
   }
 
+  // Restauration d'une sauvegarde JSON exportée depuis « Mon compte » (bibliothèque vide uniquement)
+  if (action === "restore_backup") {
+    const existing = await neonQuery(connStr, "SELECT COUNT(*) AS n FROM books WHERE user_id = $1", [userId]);
+    if (Number(existing[0].n) > 0) {
+      return { status: 409, data: { ok: false, error: "La restauration n'est possible que dans une bibliothèque vide." } };
+    }
+    const backup = body.backup && typeof body.backup === "object" ? body.backup : {};
+    const books = Array.isArray(backup.books) ? backup.books.slice(0, 5000) : [];
+    const sessions = Array.isArray(backup.sessions) ? backup.sessions.slice(0, 100000) : [];
+    const notes = Array.isArray(backup.notes) ? backup.notes.slice(0, 20000) : [];
+    if (backup.app !== "StaTome" || books.length === 0) {
+      return { status: 400, data: { ok: false, error: "Fichier de sauvegarde StaTome invalide ou vide." } };
+    }
+
+    const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+    const date = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v || "")) ? String(v).slice(0, 10) : null);
+    const text = (v, max = 4000) => (v === null || v === undefined || v === "" ? null : String(v).slice(0, max));
+    const cols = [
+      "user_id", "isbn", "title", "series_name", "series_volume", "author", "author_country", "publisher", "publication_year",
+      "page_count", "chapter_count", "price", "format", "genres", "tags", "fantasy_subgenre", "popularity_score", "cover_url",
+      "summary", "status", "pal_month", "pal_year", "current_page", "started_at", "finished_at", "target_finish_date",
+      "rating_global", "rating_pacing", "rating_chars", "rating_world", "rating_writing", "rating_plot", "final_review",
+      "read_history", "loaned_to", "loaned_at", "audio_duration_minutes", "audio_current_minutes",
+      "magazine_frequency", "magazine_last_release_date", "magazine_ref_number"
+    ];
+    const toRow = (b) => [
+      userId, text(b.isbn, 20), text(b.title, 500) || "Sans titre", text(b.series_name, 300), num(b.series_volume),
+      text(b.author, 300) || "Auteur inconnu", text(b.author_country, 80), text(b.publisher, 200), num(b.publication_year),
+      Math.max(1, num(b.page_count) || 1), num(b.chapter_count), num(b.price), text(b.format, 60) || "Broché",
+      JSON.stringify(Array.isArray(b.genres) ? b.genres : []), JSON.stringify(Array.isArray(b.tags) ? b.tags : []),
+      JSON.stringify(Array.isArray(b.fantasy_subgenres) ? b.fantasy_subgenres : parseJsonArray(b.fantasy_subgenre || "")),
+      num(b.popularity_score), text(b.cover_url, 1000), text(b.summary, 2200), normalizeBookStatus(b.status),
+      text(b.pal_month, 20), num(b.pal_year), Math.max(0, num(b.current_page) || 0), date(b.started_at), date(b.finished_at),
+      date(b.target_finish_date), num(b.rating_global), num(b.rating_pacing), num(b.rating_chars), num(b.rating_world),
+      num(b.rating_writing), num(b.rating_plot), text(b.final_review),
+      Array.isArray(b.read_history) && b.read_history.length ? JSON.stringify(b.read_history) : null,
+      text(b.loaned_to, 200), date(b.loaned_at), num(b.audio_duration_minutes), num(b.audio_current_minutes) || 0,
+      text(b.magazine_frequency, 30), text(b.magazine_last_release_date, 10), num(b.magazine_ref_number)
+    ];
+
+    // 1. Livres (par lots), en mémorisant la correspondance ancien id → nouvel id
+    const idMap = {};
+    for (let i = 0; i < books.length; i += 25) {
+      const chunk = books.slice(i, i + 25);
+      const params = [];
+      const values = chunk.map((b) => {
+        const row = toRow(b);
+        const ph = row.map((v) => { params.push(v); return `$${params.length}`; });
+        return `(${ph.join(",")})`;
+      });
+      const inserted = await neonQuery(connStr, `INSERT INTO books (${cols.join(",")}) VALUES ${values.join(",")} RETURNING id`, params);
+      chunk.forEach((b, k) => { if (inserted[k]) idMap[String(b.id)] = Number(inserted[k].id); });
+    }
+    // 2. Tomes / numéros
+    for (const b of books) {
+      const newId = idMap[String(b.id)];
+      if (newId && Array.isArray(b.magazine_issues) && b.magazine_issues.length > 0) {
+        await saveBookVolumes(connStr, userId, newId, b.magazine_issues);
+      }
+    }
+    // 3. Sessions et notes (identifiants « restore-… » : un nouvel essai ne crée pas de doublon)
+    let sessionCount = 0;
+    for (let i = 0; i < sessions.length; i += 200) {
+      const rows = sessions.slice(i, i + 200).filter((x) => idMap[String(x.book_id)] && !isNaN(new Date(x.start_time).getTime()));
+      if (rows.length === 0) continue;
+      const payload = rows.map((x) => {
+        const start = new Date(x.start_time);
+        const dur = Math.max(0.5, num(x.duration_minutes) || 0.5);
+        const day = computeLocalDayInfo(start.toISOString(), body.tz_offset_min);
+        return {
+          book_id: idMap[String(x.book_id)], start_time: start.toISOString(),
+          end_time: new Date(start.getTime() + dur * 60000).toISOString(), duration_minutes: dur,
+          start_page: num(x.start_page) || 0, end_page: num(x.end_page) || 0, pages_read: num(x.pages_read) || 0,
+          pages_per_hour: num(x.pages_per_hour) || 0, is_weekend: day.isWeekend, is_focused: x.is_focused !== false,
+          client_uuid: `restore-${x.client_uuid || x.id}`, volume_key: text(x.volume_key, 80)
+        };
+      });
+      const res = await neonQuery(
+        connStr,
+        `INSERT INTO reading_sessions (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page,
+                                       pages_read, pages_per_hour, is_weekend, is_focused, client_uuid, volume_key)
+         SELECT $1, x.book_id, x.start_time, x.end_time, x.duration_minutes, x.start_page, x.end_page, x.pages_read,
+                x.pages_per_hour, x.is_weekend, x.is_focused, x.client_uuid, x.volume_key
+         FROM jsonb_to_recordset($2::jsonb) AS x(book_id int, start_time timestamptz, end_time timestamptz,
+              duration_minutes real, start_page int, end_page int, pages_read int, pages_per_hour real,
+              is_weekend boolean, is_focused boolean, client_uuid text, volume_key text)
+         ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING
+         RETURNING id`,
+        [userId, JSON.stringify(payload)]
+      );
+      sessionCount += res.length;
+    }
+    let noteCount = 0;
+    for (let i = 0; i < notes.length; i += 200) {
+      const rows = notes.slice(i, i + 200).filter((n) => idMap[String(n.book_id)] && String(n.content || "").trim());
+      if (rows.length === 0) continue;
+      const payload = rows.map((n) => ({
+        book_id: idMap[String(n.book_id)],
+        created_at: isNaN(new Date(n.created_at).getTime()) ? new Date().toISOString() : new Date(n.created_at).toISOString(),
+        page_number: num(n.page_number), chapter_number: num(n.chapter_number),
+        note_type: text(n.note_type, 30) || "Citation", content: text(n.content, 5000),
+        client_uuid: `restore-${n.client_uuid || n.id}`
+      }));
+      const res = await neonQuery(
+        connStr,
+        `INSERT INTO book_notes (user_id, book_id, created_at, page_number, chapter_number, note_type, content, client_uuid)
+         SELECT $1, x.book_id, x.created_at, x.page_number, x.chapter_number, x.note_type, x.content, x.client_uuid
+         FROM jsonb_to_recordset($2::jsonb) AS x(book_id int, created_at timestamptz, page_number int, chapter_number int,
+              note_type text, content text, client_uuid text)
+         ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING
+         RETURNING id`,
+        [userId, JSON.stringify(payload)]
+      );
+      noteCount += res.length;
+    }
+    // 4. Objectifs et préférences
+    if (backup.goals && typeof backup.goals === "object") {
+      await neonQuery(
+        connStr,
+        "UPDATE users SET annual_books_goal = $1, daily_minutes_goal = $2, goals_config = $3 WHERE id = $4",
+        [Math.max(1, Math.min(500, num(backup.goals.annual_books) || 24)), Math.max(5, Math.min(600, num(backup.goals.daily_minutes) || 30)),
+          backup.goals.config ? JSON.stringify(backup.goals.config) : null, userId]
+      );
+    }
+    return {
+      status: 200,
+      data: { ok: true, books: Object.keys(idMap).length, sessions: sessionCount, notes: noteCount }
+    };
+  }
+
   if (action === "delete_book") {
     const bookId = Number(body.book_id);
     if (!bookId) return { status: 400, data: { ok: false, error: "Identifiant du livre manquant." } };

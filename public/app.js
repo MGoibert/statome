@@ -21,6 +21,8 @@ const {
   normalizeBookStatus
 } = window.STATOME_TAXONOMY;
 
+const { icon, toast, confirmDialog, promptDialog, infoDialog } = window.STATOME_UI;
+
 const {
   escapeHtml,
   escapeJsAttr,
@@ -123,7 +125,7 @@ let state = {
   // Statistiques
   statsScope: "read",
   statsTimeFilter: "all",
-  statsSubTab: "calendar", // "calendar" | "dna" | "rhythm" | "catalog" | "ratings"
+  statsSubTab: "summary", // "summary" | "calendar" | "dna" | "rhythm" | "catalog" | "ratings"
   calMode: "week",
   weekOffset: 0,
   monthOffset: 0,
@@ -625,9 +627,9 @@ window.syncFromServer = async function (manual = false) {
     const waiting = pendingCount();
     setSyncStatus(false, waiting > 0 ? `Hors ligne · ${waiting} en attente` : "Hors ligne");
     if (manual) {
-      alert(err.network
-        ? "Pas de connexion pour le moment. Vos lectures restent enregistrées sur cet appareil et seront envoyées automatiquement."
-        : err.message);
+      toast(err.network
+        ? "Pas de connexion pour le moment. Vos lectures restent sur cet appareil et seront envoyées automatiquement."
+        : err.message, err.network ? "info" : "error", 4500);
     }
   }
 };
@@ -1196,7 +1198,7 @@ function evaluateGoalItem(item) {
   let paceText = "";
   let paceColor = "var(--muted)";
   if (current >= target) {
-    paceText = "🏆 Objectif atteint !";
+    paceText = "Objectif atteint 🏆";
     paceColor = "#34D399";
   } else if (item.period !== "day") {
     let dayIndex = 1;
@@ -1218,17 +1220,20 @@ function evaluateGoalItem(item) {
     const neededPerDay = (target - current) / daysLeft;
 
     const fmtDelta = item.metric === "hours" ? Math.abs(delta).toFixed(1) : Math.round(Math.abs(delta));
+    // Formulation encourageante : projection au rythme actuel plutôt qu'un « retard »
+    const projected = (current * totalDays) / Math.max(1, dayIndex);
+    const fmtProj = item.metric === "hours" ? projected.toFixed(1) : Math.round(projected);
     if (delta >= Math.max(0.5, target * 0.03)) {
-      paceText = `🟢 En avance (+${fmtDelta} ${unit})`;
+      paceText = `En avance de ${fmtDelta} ${unit}`;
       paceColor = "#34D399";
     } else if (delta <= -Math.max(0.5, target * 0.04)) {
-      const needFmt = item.metric === "books"
-        ? `${(neededPerDay * 30).toFixed(1)}/mois`
-        : `${item.metric === "hours" ? (neededPerDay * 60).toFixed(0) + " min/j" : Math.ceil(neededPerDay) + " " + unit + "/j"}`;
-      paceText = `🟡 Retard (-${fmtDelta} ${unit}) • ${needFmt}`;
-      paceColor = "#FBBF24";
+      const remaining = item.metric === "hours" ? (target - current).toFixed(1) : Math.ceil(target - current);
+      paceText = current > 0
+        ? `À ce rythme : ~${fmtProj} ${unit} · encore ${remaining} pour l'objectif`
+        : `Encore ${remaining} ${unit} pour l'objectif`;
+      paceColor = "#CBD5E1";
     } else {
-      paceText = "🔵 Dans le rythme";
+      paceText = "Dans le rythme";
       paceColor = "#38BDF8";
     }
   }
@@ -1326,7 +1331,7 @@ function renderStreakGoalsBannerHtml(expanded = false) {
   const streakColor = (isWeekly ? sg.weeklyStreak : sg.currentStreak) > 0 ? (isWeekly ? "#34D399" : "#F59E0B") : "var(--muted)";
   const streakSub = isWeekly
     ? `Record : <b>${sg.bestWeeklyStreak} sem.</b> • Cette sem. : <b style="color:${sg.thisWeekDays >= sg.weeklyTarget ? "#34D399" : "#FBBF24"};">${sg.thisWeekDays}/${sg.weeklyTarget} j.</b>`
-    : `Record : <b>${sg.bestStreak} j.</b> • ${sg.readToday ? '<span style="color:#34D399;">✅ Lu aujourd\'hui</span>' : '<span style="color:#FBBF24;">⏳ À lire aujourd\'hui</span>'}`;
+    : `Record : <b>${sg.bestStreak} j.</b> • ${sg.readToday ? '<span style="color:#34D399;">Lu aujourd\'hui</span>' : '<span style="color:#FBBF24;">Pas encore lu aujourd\'hui</span>'}`;
 
   const goalsGridHtml = shownItems.length > 0
     ? `<div class="${shownItems.length === 1 ? "" : "grid-2"}" style="gap:10px;">
@@ -1336,16 +1341,16 @@ function renderStreakGoalsBannerHtml(expanded = false) {
           return `
             <div style="background:rgba(15,23,42,0.45);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);">
               <div style="display:flex;justify-content:space-between;font-size:0.73rem;color:var(--muted);margin-bottom:3px;gap:4px;">
-                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.label || `${ev.unit} (${ev.periodLbl})`)}</span>
-                <span style="flex-shrink:0;"><b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}</b> / ${ev.target} ${ev.unit}</span>
+                <span>${escapeHtml(it.label || `${ev.unit} (${ev.periodLbl})`)}</span>
               </div>
+              <div style="font-size:0.85rem;margin-bottom:4px;"><b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}</b> / ${ev.target} ${ev.unit}</div>
               <div class="progress-track" style="height:5px;"><div class="progress-fill" style="width:${ev.pct}%;background:${barCol};"></div></div>
-              ${ev.paceText ? `<div style="font-size:0.68rem;color:${ev.paceColor};margin-top:4px;font-weight:600;">${ev.paceText}</div>` : ""}
+              ${ev.paceText ? `<div style="font-size:0.75rem;color:${ev.paceColor};margin-top:4px;font-weight:600;">${ev.paceText}</div>` : ""}
             </div>
           `;
         }).join("")}
       </div>`
-    : `<div style="font-size:0.78rem;color:var(--muted);">Aucun objectif actif. Cliquez sur « 🎯 Objectifs & Défis » pour personnaliser.</div>`;
+    : `<div style="font-size:0.78rem;color:var(--muted);">Aucun objectif actif. Touchez « Objectifs » pour en choisir.</div>`;
 
   let challengesHtml = "";
   if (expanded) {
@@ -1381,7 +1386,7 @@ function renderStreakGoalsBannerHtml(expanded = false) {
           <span style="font-size:1.1rem;font-weight:800;color:${streakColor};">${streakTitle}</span>
           <span style="font-size:0.74rem;color:var(--muted);">${streakSub}</span>
         </div>
-        <button class="btn" style="padding:4px 9px;font-size:0.74rem;flex-shrink:0;" onclick="window.openGoalsModal('goals')">🎯 Objectifs & Défis</button>
+        <button class="btn" style="padding:6px 10px;font-size:0.8rem;flex-shrink:0;" onclick="window.openGoalsModal('goals')">${icon("target", { size: 16 })} Objectifs</button>
       </div>
       ${goalsGridHtml}
       ${challengesHtml}
@@ -1630,7 +1635,7 @@ window.saveBookTargetDate = async function (bookId, clearDate = false) {
   try {
     await apiCall("update_book", { book_id: bookId, data: { target_finish_date: val || null } });
   } catch (e) {
-    alert("Erreur lors de la sauvegarde : " + e.message);
+    toast("Erreur lors de la sauvegarde : " + e.message, "error");
   }
 };
 
@@ -1646,7 +1651,10 @@ window.switchTab = async function (tab) {
     if (el) el.style.display = t === tab ? "block" : "none";
   });
   document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.tab === tab);
+    const active = btn.dataset.tab === tab;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
   });
   renderCurrentTab();
 };

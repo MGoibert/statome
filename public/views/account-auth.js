@@ -150,7 +150,7 @@ window.submitOwnerSetup = async function () {
   const email = document.getElementById("auth-email").value.trim();
   const password = document.getElementById("auth-pass").value;
   if (!setup_token || !email || password.length < 8) {
-    return alert("Veuillez renseigner le jeton d'installation, votre email et un mot de passe d'au moins 8 caractères.");
+    return toast("Veuillez renseigner le jeton d'installation, votre email et un mot de passe d'au moins 8 caractères.", "error");
   }
   setSyncStatus(true, "Création...");
   try {
@@ -161,14 +161,14 @@ window.submitOwnerSetup = async function () {
     await window.syncFromServer();
   } catch (e) {
     setSyncStatus(false, "Erreur");
-    alert(e.message);
+    toast(e.message, "error");
   }
 };
 
 window.submitLogin = async function () {
   const email = document.getElementById("login-email").value.trim();
   const password = document.getElementById("login-pass").value;
-  if (!email || !password) return alert("Veuillez saisir votre email et votre mot de passe.");
+  if (!email || !password) return toast("Veuillez saisir votre email et votre mot de passe.", "error");
   setSyncStatus(true, "Connexion...");
   try {
     const res = await apiCall("auth_login", { email, password });
@@ -178,7 +178,7 @@ window.submitLogin = async function () {
     await window.syncFromServer();
   } catch (e) {
     setSyncStatus(false, "Verrouillé");
-    alert(e.message);
+    toast(e.message, "error");
   }
 };
 
@@ -204,7 +204,7 @@ window.submitForgotConfirm = async function () {
   const code = (document.getElementById("forgot-code")?.value || "").trim();
   const new_password = document.getElementById("forgot-new-pass")?.value || "";
   if (!email || !code || new_password.length < 8) {
-    return alert("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (8 caractères min).");
+    return toast("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (8 caractères min).", "error");
   }
   setSyncStatus(true, "Réinitialisation...");
   try {
@@ -215,7 +215,7 @@ window.submitForgotConfirm = async function () {
     await window.syncFromServer();
   } catch (e) {
     setSyncStatus(false, "Erreur");
-    alert(e.message);
+    toast(e.message, "error");
   }
 };
 
@@ -250,8 +250,8 @@ window.submitBetaRegister = async function () {
   const display_name = document.getElementById("reg-name").value.trim();
   const email = document.getElementById("reg-email").value.trim();
   const password = document.getElementById("reg-pass").value;
-  if (!invite_code) return alert("Le code d'invitation Bêta est requis.");
-  if (!email || password.length < 8) return alert("Veuillez saisir un email valide et un mot de passe (8 caractères min).");
+  if (!invite_code) return toast("Le code d'invitation Bêta est requis.", "error");
+  if (!email || password.length < 8) return toast("Veuillez saisir un email valide et un mot de passe (8 caractères min).", "error");
   setSyncStatus(true, "Inscription...");
   try {
     const res = await apiCall("auth_register", { invite_code, display_name, email, password });
@@ -267,12 +267,12 @@ window.submitBetaRegister = async function () {
     await window.syncFromServer();
   } catch (e) {
     setSyncStatus(false, "Verrouillé");
-    alert(e.message);
+    toast(e.message, "error");
   }
 };
 
 window.exportLibraryCsv = function () {
-  if (!state.books.length) return alert("Votre bibliothèque est vide.");
+  if (!state.books.length) return toast("Votre bibliothèque est vide.", "error");
   const cols = [
     "title", "author", "series_name", "series_volume", "status", "page_count", "current_page",
     "audio_duration_minutes", "audio_current_minutes", "format", "genres", "fantasy_subgenres", "tags",
@@ -339,166 +339,212 @@ window.submitBetaFeedback = async function () {
 
 window.adminDeleteFeedback = async function (feedbackId) {
   await apiCall("admin_delete_feedback", { feedback_id: feedbackId });
-  window.openAccountModal();
+  window.openAdminModal();
 };
 
-window.openAccountModal = async function () {
+window.openAccountModal = function () {
   const u = getAuthUser() || { name: "Lecteur", email: "", admin: false };
   const isAdmin = Boolean(u.admin);
+  const planLabel = isAdmin ? "Administrateur" : (u.plan === "premium" ? "Premium" : "Bêta-testeur");
 
   openModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h3 style="margin:0;">👤 Mon Compte StaTome</h3>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+    <div class="modal-header">
+      <h3 style="margin:0;">Mon compte</h3>
+      <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
     </div>
+
     <div class="card" style="margin-top:12px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="min-width:0;">
           <div style="font-weight:700;font-size:1.02rem;">${escapeHtml(u.name || "Utilisateur")}</div>
-          <div style="font-size:0.82rem;color:var(--muted);">${escapeHtml(u.email || "")}</div>
+          <div style="font-size:0.85rem;color:var(--muted);overflow-wrap:anywhere;">${escapeHtml(u.email || "")}</div>
         </div>
-        <span class="status-badge" style="background:rgba(99,102,241,0.2);color:#818CF8;border:1px solid #6366F1;">
-          ${isAdmin ? "👑 Propriétaire" : "✨ Bêta-Testeur"}
-        </span>
+        <span class="status-badge" style="background:rgba(99,102,241,0.2);color:#818CF8;border:1px solid #6366F1;">${planLabel}</span>
       </div>
-      <div style="margin-top:10px;font-size:0.78rem;color:#34D399;">
-        🛡️ Bibliothèque personnelle isolée (${state.books.length} livres • ${state.sessions.length} sessions • ${state.notes.length} notes)
+      <div style="margin-top:8px;font-size:0.85rem;color:var(--muted);">
+        ${state.books.length} livres · ${state.sessions.length} sessions · ${state.notes.length} notes
       </div>
-      <div class="grid-3" style="margin-top:12px;">
-        <button class="btn btn-primary" style="font-size:0.76rem;padding:9px 6px;" onclick="window.openCsvImportModal()">📥 Import CSV</button>
-        <button class="btn" style="font-size:0.76rem;padding:9px 6px;" onclick="window.exportLibraryCsv()">📤 Export CSV</button>
-        <button class="btn" style="font-size:0.76rem;padding:9px 6px;" onclick="window.exportFullBackupJson()" title="Livres + Sessions + Notes + Objectifs">💾 Backup JSON</button>
-      </div>
-
-      <details style="margin-top:10px;background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
-        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">💬 Envoyer un retour ou signaler un bug</summary>
-        <div style="margin-top:8px;">
-          <label style="margin-top:2px;">Type de retour</label>
-          <select id="fb-category">
-            <option value="Idée">💡 Idée / Suggestion</option>
-            <option value="Bug">🐛 Bug / Problème</option>
-            <option value="Coup de cœur">❤️ Coup de cœur</option>
-          </select>
-          <label>Votre message</label>
-          <textarea id="fb-message" rows="3" placeholder="Décrivez votre idée ou le bug rencontré..."></textarea>
-          <button class="btn btn-primary" style="width:100%;margin-top:8px;padding:9px;font-size:0.82rem;" onclick="window.submitBetaFeedback()">
-            📨 Envoyer mon retour
-          </button>
-          <div id="fb-status-msg" style="margin-top:6px;font-size:0.78rem;"></div>
-        </div>
-      </details>
-
-      <details style="margin-top:8px;background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
-        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">🔑 Changer mon mot de passe</summary>
-        <div style="margin-top:8px;">
-          <label style="margin-top:4px;">Mot de passe actuel</label>
-          <input type="password" id="chg-cur-pass" placeholder="••••••••" />
-          <label>Nouveau mot de passe</label>
-          <input type="password" id="chg-new-pass" placeholder="8 caractères minimum" />
-          <label>Confirmer le nouveau mot de passe</label>
-          <input type="password" id="chg-conf-pass" placeholder="••••••••" />
-          <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:9px;font-size:0.82rem;" onclick="window.submitChangeMyPassword()">
-            💾 Mettre à jour le mot de passe
-          </button>
-          <div id="chg-pass-msg" style="margin-top:7px;font-size:0.78rem;"></div>
-        </div>
-      </details>
-
-      <button class="btn btn-danger" style="width:100%;margin-top:8px;font-size:0.8rem;padding:9px;" onclick="window.logoutUser()">🚪 Déconnexion</button>
-      <button class="btn" style="width:100%;margin-top:8px;font-size:0.76rem;padding:8px;" onclick="window.logoutEverywhere()">Déconnecter tous mes appareils</button>
-      ${!isAdmin ? `
-        <button class="btn btn-danger" style="width:100%;margin-top:8px;font-size:0.76rem;padding:8px;" onclick="window.deleteMyBetaAccount()">
-          🗑️ Supprimer définitivement mon compte et mes données
-        </button>
-      ` : ""}
     </div>
-    ${isAdmin ? `<div id="admin-beta-box"><div style="text-align:center;color:var(--muted);font-size:0.82rem;padding:12px;">Chargement du panneau Bêta...</div></div>` : ""}
-  `);
 
-  if (isAdmin) {
-    try {
-      const adm = await apiCall("admin_get_dashboard");
-      const s = adm.settings || { beta_open: false, invite_code: "", max_users: 10 };
-      const users = adm.users || [];
-      const feedbacks = adm.feedbacks || [];
-      const box = document.getElementById("admin-beta-box");
-      if (!box) return;
+    <div class="settings-list">
+      <div class="settings-title">Mes données</div>
+      <button class="settings-row" onclick="window.openCsvImportModal()">${icon("upload")}<span>Importer depuis Goodreads, StoryGraph, Babelio (CSV)</span>${icon("chevron-right")}</button>
+      <button class="settings-row" onclick="window.exportLibraryCsv()">${icon("download")}<span>Exporter ma bibliothèque (CSV)</span>${icon("chevron-right")}</button>
+      <button class="settings-row" onclick="window.exportFullBackupJson()">${icon("download")}<span>Sauvegarde complète (JSON)</span>${icon("chevron-right")}</button>
+      <button class="settings-row" onclick="document.getElementById('restore-json-input').click()">${icon("refresh")}<span>Restaurer une sauvegarde JSON</span>${icon("chevron-right")}</button>
+      <input type="file" id="restore-json-input" accept="application/json,.json" hidden onchange="window.restoreBackupFromFile(this.files[0])" />
+    </div>
 
-      const feedbacksHtml = feedbacks.length > 0
-        ? feedbacks.map((f) => {
-            const dStr = f.created_at ? new Date(f.created_at).toLocaleDateString("fr-FR") : "";
-            const catIcon = f.category === "Bug" ? "🐛" : (f.category === "Coup de cœur" ? "❤️" : "💡");
-            return `
-              <div style="display:flex;justify-content:space-between;align-items:start;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.78rem;">
-                <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
-                  <div><b>${catIcon} ${escapeHtml(f.category)}</b> — <span style="color:var(--primary-light);">${escapeHtml(f.user_name)}</span> <span style="color:var(--muted);font-size:0.72rem;">(${dStr})</span></div>
-                  <div style="margin-top:2px;color:#E2E8F0;white-space:pre-line;">${escapeHtml(f.message)}</div>
-                </div>
-                <button class="btn btn-danger" style="padding:3px 7px;font-size:0.72rem;flex-shrink:0;" title="Archiver / Supprimer" onclick="window.adminDeleteFeedback(${f.id})">✕</button>
-              </div>
-            `;
-          }).join("")
-        : `<div style="font-size:0.78rem;color:var(--muted);padding:4px 0;">Aucun retour reçu pour l'instant.</div>`;
-
-      const usersHtml = users
-        .map((usr) => `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.8rem;">
-            <div style="min-width:0;flex:1;">
-              <div><b>${escapeHtml(usr.display_name)}</b> ${usr.is_admin ? '<span style="color:#818CF8;">(Vous)</span>' : ""}</div>
-              <div style="color:var(--muted);font-size:0.74rem;">${escapeHtml(usr.email)} • ${usr.books_count} livres • ${usr.sessions_count} sessions</div>
-            </div>
-            <div style="display:flex;gap:5px;margin-left:8px;">
-              <button class="btn" style="padding:4px 8px;font-size:0.72rem;" onclick="window.adminResetUserPass(${usr.id}, '${escapeJsAttr(usr.display_name)}')" title="Réinitialiser son mot de passe">🔑 MDP</button>
-              ${!usr.is_admin ? `<button class="btn btn-danger" style="padding:4px 8px;font-size:0.72rem;" onclick="window.adminDeleteUser(${usr.id}, '${escapeJsAttr(usr.display_name)}')" title="Supprimer ce testeur">🗑️</button>` : ""}
-            </div>
-          </div>
-        `)
-        .join("");
-
-      box.innerHTML = `
-        <div class="card" style="border-color:#6366F1;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <span style="font-weight:800;font-size:0.95rem;color:var(--primary-light);">🛠️ Gestion Bêta-Testeurs</span>
-            <span style="font-weight:700;font-size:0.82rem;color:#34D399;">${users.length} / ${s.max_users} places</span>
-          </div>
-
-          <div class="grid-3">
-            <div>
-              <label>Inscriptions Bêta</label>
-              <select id="adm-beta-open">
-                <option value="true" ${s.beta_open ? "selected" : ""}>🟢 Ouvertes</option>
-                <option value="false" ${!s.beta_open ? "selected" : ""}>🔴 Fermées</option>
-              </select>
-            </div>
-            <div>
-              <label>Code d'invitation</label>
-              <input id="adm-invite-code" value="${escapeHtml(s.invite_code)}" />
-            </div>
-            <div>
-              <label>Max utilisateurs</label>
-              <input type="number" id="adm-max-users" value="${s.max_users}" min="1" max="500" />
-            </div>
-          </div>
-
-          <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:9px;font-size:0.84rem;" onclick="window.saveAdminBetaSettings()">
-            💾 Enregistrer les réglages Bêta
-          </button>
-
-          <div style="margin-top:14px;font-weight:700;font-size:0.83rem;margin-bottom:4px;">
-            💬 Retours Bêta-Testeurs (${feedbacks.length})
-          </div>
-          ${feedbacksHtml}
-
-          <div style="margin-top:14px;font-weight:700;font-size:0.83rem;margin-bottom:4px;">
-            👥 Comptes inscrits (${users.length}/${s.max_users})
-          </div>
-          ${usersHtml}
+    <div class="settings-list">
+      <div class="settings-title">Aide</div>
+      <details class="settings-details">
+        <summary class="settings-row">${icon("mail")}<span>Envoyer un retour ou signaler un bug</span>${icon("chevron-down")}</summary>
+        <div style="padding:4px 2px 10px;">
+          <label for="fb-category">Type de retour</label>
+          <select id="fb-category">
+            <option value="Idée">Idée / suggestion</option>
+            <option value="Bug">Bug / problème</option>
+            <option value="Coup de cœur">Coup de cœur</option>
+          </select>
+          <label for="fb-message">Votre message</label>
+          <textarea id="fb-message" rows="3" placeholder="Décrivez votre idée ou le problème rencontré…"></textarea>
+          <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="window.submitBetaFeedback()">Envoyer</button>
+          <div id="fb-status-msg" style="margin-top:6px;font-size:0.8rem;"></div>
         </div>
-      `;
-    } catch (e) {
-      const box = document.getElementById("admin-beta-box");
-      if (box) box.innerHTML = `<div style="color:var(--danger);font-size:0.8rem;">Erreur chargement admin: ${escapeHtml(e.message)}</div>`;
-    }
+      </details>
+    </div>
+
+    <div class="settings-list">
+      <div class="settings-title">Sécurité</div>
+      <details class="settings-details">
+        <summary class="settings-row">${icon("key")}<span>Changer mon mot de passe</span>${icon("chevron-down")}</summary>
+        <div style="padding:4px 2px 10px;">
+          <label for="chg-cur-pass">Mot de passe actuel</label>
+          <input type="password" id="chg-cur-pass" autocomplete="current-password" />
+          <label for="chg-new-pass">Nouveau mot de passe</label>
+          <input type="password" id="chg-new-pass" autocomplete="new-password" placeholder="8 caractères minimum" />
+          <label for="chg-conf-pass">Confirmer le nouveau mot de passe</label>
+          <input type="password" id="chg-conf-pass" autocomplete="new-password" />
+          <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="window.submitChangeMyPassword()">Mettre à jour</button>
+          <div id="chg-pass-msg" style="margin-top:7px;font-size:0.8rem;"></div>
+        </div>
+      </details>
+      <button class="settings-row" onclick="window.logoutEverywhere()">${icon("shield")}<span>Déconnecter tous mes appareils</span>${icon("chevron-right")}</button>
+      ${isAdmin ? `<button class="settings-row" onclick="window.openAdminModal()">${icon("settings")}<span>Administration</span>${icon("chevron-right")}</button>` : ""}
+    </div>
+
+    <button class="btn" style="width:100%;margin-top:14px;" onclick="window.logoutUser()">${icon("logout")} Se déconnecter</button>
+    ${!isAdmin ? `
+      <details class="more-actions">
+        <summary>${icon("more", { size: 16 })} Zone sensible</summary>
+        <button class="btn btn-danger" style="width:100%;margin-top:8px;" onclick="window.deleteMyBetaAccount()">${icon("trash", { size: 16 })} Supprimer mon compte et mes données</button>
+      </details>
+    ` : ""}
+  `);
+};
+
+window.restoreBackupFromFile = async function (file) {
+  if (!file) return;
+  if (state.books.length > 0) {
+    await infoDialog("La restauration n'est possible que dans une bibliothèque vide (par exemple sur un nouveau compte).", { title: "Bibliothèque non vide" });
+    return;
+  }
+  let backup;
+  try {
+    backup = JSON.parse(await file.text());
+  } catch {
+    toast("Ce fichier n'est pas une sauvegarde JSON lisible.", "error");
+    return;
+  }
+  if (!backup || backup.app !== "StaTome" || !Array.isArray(backup.books)) {
+    toast("Ce fichier n'est pas une sauvegarde StaTome.", "error");
+    return;
+  }
+  const ok = await confirmDialog(
+    `${backup.books.length} livres, ${(backup.sessions || []).length} sessions et ${(backup.notes || []).length} notes vont être importés.`,
+    { title: "Restaurer cette sauvegarde ?", confirmLabel: "Restaurer" }
+  );
+  if (!ok) return;
+  setSyncStatus(true, "Restauration…");
+  try {
+    const res = await apiCall("restore_backup", { backup });
+    window.closeModal();
+    await window.syncFromServer();
+    toast(`Sauvegarde restaurée : ${res.books} livres, ${res.sessions} sessions, ${res.notes} notes.`, "success", 5000);
+  } catch (e) {
+    setSyncStatus(false, "Erreur");
+    toast(e.message, "error");
+  }
+};
+
+window.openAdminModal = async function () {
+  openModal(`
+    <div class="modal-header">
+      <h3 style="margin:0;">Administration</h3>
+      <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
+    </div>
+    <div id="admin-beta-box"><div style="text-align:center;color:var(--muted);font-size:0.85rem;padding:16px;">Chargement…</div></div>
+  `, document.getElementById("admin-beta-box") ? { replaceTop: true } : { push: true });
+  try {
+    const adm = await apiCall("admin_get_dashboard");
+    const s = adm.settings || { beta_open: false, invite_code: "", max_users: 10 };
+    const users = adm.users || [];
+    const feedbacks = adm.feedbacks || [];
+    const box = document.getElementById("admin-beta-box");
+    if (!box) return;
+
+    const feedbacksHtml = feedbacks.length > 0
+      ? feedbacks.map((f) => `
+          <div class="admin-row">
+            <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
+              <div><b>${escapeHtml(f.category)}</b> · <span style="color:var(--primary-light);">${escapeHtml(f.user_name)}</span>
+                <span style="color:var(--muted);font-size:0.75rem;">${f.created_at ? new Date(f.created_at).toLocaleDateString("fr-FR") : ""}</span></div>
+              <div style="margin-top:2px;color:#E2E8F0;white-space:pre-line;">${escapeHtml(f.message)}</div>
+            </div>
+            <button class="btn btn-icon" aria-label="Archiver ce retour" onclick="window.adminDeleteFeedback(${f.id})">${icon("trash", { size: 16 })}</button>
+          </div>
+        `).join("")
+      : `<div style="font-size:0.85rem;color:var(--muted);padding:4px 0;">Aucun retour pour l'instant.</div>`;
+
+    const usersHtml = users.map((usr) => `
+      <div class="admin-row">
+        <div style="min-width:0;flex:1;">
+          <div><b>${escapeHtml(usr.display_name)}</b>${usr.is_admin ? ' <span style="color:#818CF8;">(admin)</span>' : ""}</div>
+          <div style="color:var(--muted);font-size:0.78rem;overflow-wrap:anywhere;">${escapeHtml(usr.email)} · ${usr.books_count} livres · ${usr.sessions_count} sessions</div>
+          <select style="margin-top:6px;max-width:160px;padding:6px 8px;font-size:0.8rem;" aria-label="Offre de ${escapeHtml(usr.display_name)}" onchange="window.adminSetPlan(${usr.id}, this.value)">
+            ${["free", "beta", "premium"].map((pl) => `<option value="${pl}" ${usr.plan === pl ? "selected" : ""}>${pl === "free" ? "Gratuit" : (pl === "beta" ? "Bêta" : "Premium")}</option>`).join("")}
+          </select>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-icon" aria-label="Réinitialiser le mot de passe de ${escapeHtml(usr.display_name)}" onclick="window.adminResetUserPass(${usr.id}, '${escapeJsAttr(usr.display_name)}')">${icon("key", { size: 16 })}</button>
+          ${!usr.is_admin ? `<button class="btn btn-icon btn-danger" aria-label="Supprimer ${escapeHtml(usr.display_name)}" onclick="window.adminDeleteUser(${usr.id}, '${escapeJsAttr(usr.display_name)}')">${icon("trash", { size: 16 })}</button>` : ""}
+        </div>
+      </div>
+    `).join("");
+
+    box.innerHTML = `
+      <div class="card" style="margin-top:12px;">
+        <div style="font-weight:700;margin-bottom:6px;">Inscriptions</div>
+        <div class="grid-3">
+          <div>
+            <label for="adm-beta-open">État</label>
+            <select id="adm-beta-open">
+              <option value="true" ${s.beta_open ? "selected" : ""}>Ouvertes</option>
+              <option value="false" ${!s.beta_open ? "selected" : ""}>Fermées</option>
+            </select>
+          </div>
+          <div>
+            <label for="adm-invite-code">Code d'invitation</label>
+            <input id="adm-invite-code" value="${escapeHtml(s.invite_code || "")}" placeholder="6 car. min." />
+          </div>
+          <div>
+            <label for="adm-max-users">Places</label>
+            <input type="number" id="adm-max-users" value="${s.max_users}" min="1" max="5000" />
+          </div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="window.saveAdminBetaSettings()">Enregistrer</button>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:4px;">Retours (${feedbacks.length})</div>
+        ${feedbacksHtml}
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:4px;">Comptes (${users.length} / ${s.max_users})</div>
+        ${usersHtml}
+      </div>
+    `;
+  } catch (e) {
+    const box = document.getElementById("admin-beta-box");
+    if (box) box.innerHTML = `<div style="color:var(--danger);font-size:0.85rem;padding:12px;">${escapeHtml(e.message)}</div>`;
+  }
+};
+
+window.adminSetPlan = async function (targetId, plan) {
+  try {
+    await apiCall("admin_set_plan", { target_user_id: targetId, plan });
+    toast("Offre mise à jour.", "success");
+  } catch (e) {
+    toast(e.message, "error");
   }
 };
 
@@ -506,41 +552,45 @@ window.saveAdminBetaSettings = async function () {
   const beta_open = document.getElementById("adm-beta-open").value === "true";
   const invite_code = document.getElementById("adm-invite-code").value.trim();
   const max_users = Number(document.getElementById("adm-max-users").value || 10);
-  await apiCall("admin_update_settings", { beta_open, invite_code, max_users });
-  alert("Réglages Bêta mis à jour !");
-  window.openAccountModal();
+  try {
+    await apiCall("admin_update_settings", { beta_open, invite_code, max_users });
+    toast("Réglages enregistrés.", "success");
+    window.openAdminModal();
+  } catch (e) {
+    toast(e.message, "error");
+  }
 };
 
 window.adminResetUserPass = async function (targetId, name) {
-  const newPass = prompt(`Saisissez un nouveau mot de passe temporaire pour ${name} (8 caractères min) :`);
+  const newPass = await promptDialog("Communiquez-le à la personne : elle pourra le changer ensuite.", { title: `Nouveau mot de passe pour ${name}`, label: "Mot de passe temporaire (8 caractères min.)", type: "text" });
   if (!newPass || newPass.trim().length < 8) return;
   try {
     await apiCall("admin_reset_password", { target_user_id: targetId, new_password: newPass.trim() });
-    alert(`Mot de passe de ${name} réinitialisé. Ses sessions ont été déconnectées.`);
+    toast(`Mot de passe de ${name} réinitialisé. Ses sessions ont été déconnectées.`, "success");
   } catch (e) {
-    alert(e.message);
+    toast(e.message, "error");
   }
 };
 
 window.adminDeleteUser = async function (targetId, name) {
-  if (!confirm(`Supprimer le compte bêta-testeur de ${name} et libérer sa place ?`)) return;
+  if (!(await confirmDialog("Son compte et toutes ses données seront supprimés.", { title: `Supprimer ${name} ?`, confirmLabel: "Supprimer", danger: true }))) return;
   await apiCall("admin_delete_user", { target_user_id: targetId });
-  window.openAccountModal();
+  window.openAdminModal();
 };
 
 window.deleteMyBetaAccount = async function () {
-  const password = prompt("Suppression définitive de votre compte et de toutes vos données.\n\nSaisissez votre mot de passe pour confirmer :");
+  const password = await promptDialog("Votre compte, vos livres, sessions et notes seront définitivement effacés. Pensez à exporter vos données avant.", { title: "Supprimer mon compte", label: "Mot de passe", type: "password", confirmLabel: "Supprimer définitivement" });
   if (!password) return;
   try {
     await apiCall("delete_my_account", { password });
     await window.logoutUser(true);
   } catch (e) {
-    alert(e.message);
+    toast(e.message, "error");
   }
 };
 
 window.logoutEverywhere = async function () {
-  if (!confirm("Déconnecter StaTome sur tous vos appareils (y compris celui-ci) ?")) return;
+  if (!(await confirmDialog("Vous devrez vous reconnecter sur chaque appareil, y compris celui-ci.", { title: "Déconnecter tous vos appareils ?", confirmLabel: "Déconnecter" }))) return;
   try {
     await apiCall("auth_logout_everywhere", {});
   } catch {}
@@ -549,7 +599,7 @@ window.logoutEverywhere = async function () {
 
 window.logoutUser = async function (force = false) {
   const waiting = window.pendingCount ? window.pendingCount() : 0;
-  if (!force && waiting > 0 && !confirm(`${waiting} enregistrement(s) n'ont pas encore été envoyés (hors ligne). Ils seront perdus si vous vous déconnectez maintenant. Continuer ?`)) {
+  if (!force && waiting > 0 && !(await confirmDialog(`${waiting} enregistrement(s) n'ont pas encore été envoyés (hors ligne). Ils seront perdus si vous vous déconnectez maintenant.`, { title: "Se déconnecter quand même ?", confirmLabel: "Se déconnecter", danger: true }))) {
     return;
   }
   window.closeModal();

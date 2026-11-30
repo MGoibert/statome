@@ -64,23 +64,21 @@ function renderStatsView() {
 
   const filteredBooks = getFilteredBooksForStats();
   const usesScopeFilter = state.statsSubTab === "catalog" || state.statsSubTab === "ratings";
-  const showWrapUpButtons = state.statsSubTab === "calendar";
 
+  const tabs = [
+    ["summary", "Résumé"],
+    ["calendar", "Calendrier"],
+    ["dna", "Mon ADN"],
+    ["rhythm", "Rythme"],
+    ["catalog", "Genres"],
+    ["ratings", "Notes"]
+  ];
   el.innerHTML = `
-    <div class="pills-row" style="margin-bottom:10px;">
-      <button class="pill ${state.statsSubTab === "calendar" ? "active" : ""}" onclick="window.setStatsSubTab('calendar')">🗓️ Calendrier</button>
-      <button class="pill ${state.statsSubTab === "dna" ? "active" : ""}" onclick="window.setStatsSubTab('dna')">🧬 Mon ADN</button>
-      <button class="pill ${state.statsSubTab === "rhythm" ? "active" : ""}" onclick="window.setStatsSubTab('rhythm')">⚡ Rythme & PAL</button>
-      <button class="pill ${state.statsSubTab === "catalog" ? "active" : ""}" onclick="window.setStatsSubTab('catalog')">📚 Catalogue & Genres</button>
-      <button class="pill ${state.statsSubTab === "ratings" ? "active" : ""}" onclick="window.setStatsSubTab('ratings')">⭐ Notes & Radar</button>
+    <div class="tabs-grid" role="tablist" aria-label="Statistiques">
+      ${tabs.map(([key, label]) => `
+        <button type="button" role="tab" aria-selected="${state.statsSubTab === key}" class="pill ${state.statsSubTab === key ? "active" : ""}" onclick="window.setStatsSubTab('${key}')">${label}</button>
+      `).join("")}
     </div>
-
-    ${showWrapUpButtons ? `
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-        <button class="btn" style="padding:6px 11px;font-size:0.76rem;color:var(--primary-light);border-color:rgba(129,140,248,0.4);" onclick="window.exportWrapUpStory('month')">📸 Story Bilan du mois</button>
-        <button class="btn" style="padding:6px 11px;font-size:0.76rem;color:#38BDF8;border-color:rgba(56,189,248,0.4);" onclick="window.exportWrapUpStory('year')">📸 Story Bilan ${curYear}</button>
-      </div>
-    ` : ""}
 
     ${usesScopeFilter ? `
       <div class="card" style="padding:12px;margin-bottom:10px;">
@@ -112,7 +110,8 @@ function renderStatsView() {
     <div id="stats-subview-container"></div>
   `;
 
-  if (state.statsSubTab === "calendar") renderStatsCalendarTab();
+  if (state.statsSubTab === "summary") renderStatsSummaryTab();
+  else if (state.statsSubTab === "calendar") renderStatsCalendarTab();
   else if (state.statsSubTab === "dna") renderStatsDnaTab();
   else if (state.statsSubTab === "rhythm") renderStatsRhythmTab();
   else if (state.statsSubTab === "catalog") renderStatsCatalogTab(filteredBooks);
@@ -133,6 +132,135 @@ window.setStatsSubTab = function (st) {
   state.statsSubTab = st;
   renderStatsView();
 };
+
+// ------------------------------------------
+// 4.0 SOUS-ONGLET RÉSUMÉ (écran d'accueil des stats)
+// ------------------------------------------
+function sumSessions(sessions, fromMs, toMs = Infinity) {
+  let minutes = 0;
+  let pages = 0;
+  for (const s of sessions) {
+    const t = new Date(s.start_time).getTime();
+    if (t >= fromMs && t < toMs) {
+      minutes += Number(s.duration_minutes || 0);
+      pages += Number(s.pages_read || 0);
+    }
+  }
+  return { minutes: Math.round(minutes), pages };
+}
+
+function formatMinutesShort(min) {
+  const m = Math.round(Number(min || 0));
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+}
+
+function renderStatsSummaryTab() {
+  const box = document.getElementById("stats-subview-container");
+  if (!box) return;
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const DAY = 86400000;
+  const sessions = state.sessions || [];
+  const week = sumSessions(sessions, dayStart - 6 * DAY);
+  const prevWeek = sumSessions(sessions, dayStart - 13 * DAY, dayStart - 6 * DAY);
+  const yearStart = new Date(now.getFullYear(), 0, 1).getTime();
+  const year = sumSessions(sessions, yearStart);
+  const monthKey = localMonthKey(now);
+  const finished = (state.books || []).filter((b) => b.status === "Terminé" && b.finished_at);
+  const finishedYear = finished.filter((b) => String(b.finished_at).startsWith(String(now.getFullYear()))).length;
+  const finishedMonth = finished.filter((b) => String(b.finished_at).startsWith(monthKey)).length;
+  const goal = Number((state.goals && state.goals.annual_books) || 0);
+  const streak = computeReadingStreakAndGoals();
+  const speeds = computeSpeeds();
+
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const from = dayStart - i * DAY;
+    const d = sumSessions(sessions, from, from + DAY);
+    days.push({ label: new Date(from).toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", ""), ...d });
+  }
+  const maxMin = Math.max(30, ...days.map((d) => d.minutes));
+  const trend = prevWeek.minutes > 0 ? Math.round(((week.minutes - prevWeek.minutes) / prevWeek.minutes) * 100) : null;
+  const reading = (state.books || []).filter((b) => b.status === "En cours");
+
+  if (sessions.length === 0 && finished.length === 0) {
+    box.innerHTML = `
+      <div class="card empty-state">
+        <div class="empty-state-icon">${icon("chart", { size: 30 })}</div>
+        <h3>Vos statistiques apparaîtront ici</h3>
+        <p>Lancez le chrono pendant votre lecture ou importez votre historique Goodreads / Babelio pour voir vos chiffres dès maintenant.</p>
+        <div class="empty-state-actions">
+          <button class="btn btn-primary" onclick="window.switchTab('reading')">${icon("play")} Lancer une session</button>
+          <button class="btn" onclick="window.openCsvImportModal()">${icon("upload")} Importer un CSV</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="kpi-grid summary-kpis">
+      <div class="kpi-card">
+        <div class="kpi-label">7 derniers jours</div>
+        <div class="kpi-value">${formatMinutesShort(week.minutes)}</div>
+        <div class="kpi-sub">${week.pages} pages${trend !== null ? ` · <span style="color:${trend >= 0 ? "var(--success)" : "var(--warning)"};">${trend >= 0 ? "+" : ""}${trend} %</span>` : ""}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Série en cours</div>
+        <div class="kpi-value">${streak.streakMode === "weekly" ? `${streak.weeklyStreak} sem.` : `${streak.currentStreak} j`}</div>
+        <div class="kpi-sub">Record : ${streak.streakMode === "weekly" ? `${streak.bestWeeklyStreak} sem.` : `${streak.bestStreak} j`}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Livres en ${now.getFullYear()}</div>
+        <div class="kpi-value">${finishedYear}${goal ? `<span style="font-size:0.9rem;color:var(--muted);"> / ${goal}</span>` : ""}</div>
+        <div class="kpi-sub">${finishedMonth} ce mois-ci</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Vitesse (Focus)</div>
+        <div class="kpi-value">${speeds.globalFocusSpeed > 0 ? Math.round(speeds.globalFocusSpeed) : "—"}<span style="font-size:0.9rem;color:var(--muted);"> p/h</span></div>
+        <div class="kpi-sub">${formatMinutesShort(year.minutes)} lues en ${now.getFullYear()}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:10px;">Temps de lecture, 7 derniers jours</div>
+      <div class="week-bars" role="img" aria-label="${days.map((d) => `${d.label} ${d.minutes} minutes`).join(", ")}">
+        ${days.map((d, i) => `
+          <div class="week-bar">
+            <div class="week-bar-track"><div class="week-bar-fill ${i === 6 ? "today" : ""}" style="height:${Math.max(d.minutes > 0 ? 6 : 0, Math.round((d.minutes / maxMin) * 100))}%;"></div></div>
+            <div class="week-bar-value">${d.minutes > 0 ? d.minutes : ""}</div>
+            <div class="week-bar-label">${escapeHtml(d.label)}</div>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+
+    ${reading.length > 0 ? `
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">En cours</div>
+        ${reading.slice(0, 4).map((b) => {
+          const pct = Math.min(100, Math.round((Number(b.current_page || 0) / Math.max(1, Number(b.page_count || 1))) * 100));
+          return `
+            <button type="button" class="summary-book-row" onclick="window.openBookDetailModal(${b.id}, 'info')">
+              <span class="summary-book-title">${escapeHtml(b.title)}</span>
+              <span class="progress-track" style="height:6px;"><span class="progress-fill" style="width:${pct}%;display:block;height:100%;"></span></span>
+              <span class="summary-book-pct">${pct} %</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    ` : ""}
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:8px;">Partager</div>
+      <div class="grid-2">
+        <button class="btn" onclick="window.exportWrapUpStory('month')">${icon("share")} Bilan du mois</button>
+        <button class="btn" onclick="window.exportWrapUpStory('year')">${icon("share")} Bilan ${now.getFullYear()}</button>
+      </div>
+    </div>
+  `;
+}
 
 // ------------------------------------------
 // 4.1 SOUS-ONGLET CALENDRIER (SEMAINIER / MENSUEL / ANNUEL)

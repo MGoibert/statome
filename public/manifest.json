@@ -1,7 +1,7 @@
 {
-  "name": "StaTome — Suivi de Lecture",
+  "name": "StaTome — Suivi de lecture",
   "short_name": "StaTome",
-  "description": "Tracker de lecture analytique mobile-first, mode Focus & Détente",
+  "description": "Suivez vos lectures, vos sessions et vos statistiques : chrono Focus / Détente, bibliothèque, sagas, mangas et magazines.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0F172A",
@@ -18,7 +18,14 @@
       "src": "/logo-512.png?v=dev",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-512.png?v=dev",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-  ]
+  ],
+  "lang": "fr"
 }
