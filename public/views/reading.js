@@ -583,7 +583,8 @@ window.confirmTimerSession = async function (bookId, startPage) {
     isFocused,
     audioEndMinutes,
     startedAtMs: Date.now() - totalSec * 1000,
-    fromTimer: true
+    fromTimer: true,
+    volumeKey: activeTome ? String(activeTome.id) : null
   });
   renderReadingView();
 

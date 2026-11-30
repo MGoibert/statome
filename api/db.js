@@ -100,6 +100,111 @@ export async function ensureSchema(connStr) {
   schemaReadyFor = connStr;
 }
 
+// ------------------------------------------
+// Tomes & numéros (table book_volumes)
+// Le front manipule toujours un tableau `magazine_issues` ; la conversion se fait ici.
+// ------------------------------------------
+const VOLUME_STATUSES = ["À lire", "En cours", "Terminé", "Wishlist", "Abandonné"];
+const MAX_VOLUMES_PER_BOOK = 1500;
+
+function volumeRowToIssue(row) {
+  let extra = {};
+  if (row.extra) {
+    try { extra = JSON.parse(row.extra) || {}; } catch {}
+  }
+  return {
+    ...extra,
+    id: row.client_key,
+    number: row.number || "",
+    is_hs: pgBool(row.is_special),
+    title: row.title || "",
+    status: row.status || "À lire",
+    page_count: row.page_count !== null && row.page_count !== undefined ? Number(row.page_count) : null,
+    current_page: Number(row.current_page || 0),
+    rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
+    finished_at: row.finished_at ? String(row.finished_at).slice(0, 10) : null,
+    cover_url: row.cover_url || ""
+  };
+}
+
+/** Volumes de tous les livres d'un utilisateur, regroupés par livre : `{ [bookId]: issue[] }`. */
+export async function loadVolumesByBook(connStr, userId) {
+  const rows = await neonQuery(
+    connStr,
+    "SELECT * FROM book_volumes WHERE user_id = $1 ORDER BY book_id, position, id",
+    [userId]
+  );
+  const map = {};
+  for (const r of rows) {
+    const k = Number(r.book_id);
+    (map[k] = map[k] || []).push(volumeRowToIssue(r));
+  }
+  return map;
+}
+
+const KNOWN_ISSUE_KEYS = new Set(["id", "number", "is_hs", "title", "status", "page_count", "current_page", "rating", "finished_at", "cover_url"]);
+
+function issueToRecord(issue, index) {
+  const extra = {};
+  for (const [k, v] of Object.entries(issue || {})) {
+    if (!KNOWN_ISSUE_KEYS.has(k) && v !== undefined) extra[k] = v;
+  }
+  const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+  const finished = String(issue.finished_at || "");
+  return {
+    client_key: String(issue.id || `k${index + 1}`).slice(0, 80),
+    number: String(issue.number ?? "").slice(0, 40),
+    is_special: Boolean(issue.is_hs),
+    title: issue.title ? String(issue.title).slice(0, 300) : null,
+    status: VOLUME_STATUSES.includes(issue.status) ? issue.status : "À lire",
+    page_count: num(issue.page_count) !== null ? Math.max(1, Math.round(num(issue.page_count))) : null,
+    current_page: Math.max(0, Math.round(num(issue.current_page) || 0)),
+    rating: num(issue.rating) !== null ? Math.min(5, Math.max(0, num(issue.rating))) : null,
+    finished_at: /^\d{4}-\d{2}-\d{2}/.test(finished) ? finished.slice(0, 10) : null,
+    cover_url: issue.cover_url ? String(issue.cover_url).slice(0, 1000) : null,
+    extra: Object.keys(extra).length > 0 ? JSON.stringify(extra) : null,
+    position: index
+  };
+}
+
+/**
+ * Remplace la liste des volumes d'un livre (ajouts, modifications et suppressions) en une transaction.
+ * L'appelant doit avoir vérifié que le livre appartient à l'utilisateur.
+ */
+export async function saveBookVolumes(connStr, userId, bookId, issues) {
+  const list = (Array.isArray(issues) ? issues : []).slice(0, MAX_VOLUMES_PER_BOOK);
+  const seen = new Set();
+  const records = [];
+  list.forEach((iss, i) => {
+    const rec = issueToRecord(iss, i);
+    if (seen.has(rec.client_key)) return;
+    seen.add(rec.client_key);
+    records.push(rec);
+  });
+  await neonTransaction(connStr, [
+    {
+      query: `DELETE FROM book_volumes WHERE book_id = $1 AND user_id = $2
+              AND client_key NOT IN (SELECT jsonb_array_elements_text($3::jsonb))`,
+      params: [bookId, userId, JSON.stringify(records.map((r) => r.client_key))]
+    },
+    {
+      query: `INSERT INTO book_volumes (user_id, book_id, client_key, number, is_special, title, status, page_count,
+                                        current_page, rating, finished_at, cover_url, extra, position)
+              SELECT $1, $2, x.client_key, x.number, x.is_special, x.title, x.status, x.page_count,
+                     x.current_page, x.rating, x.finished_at, x.cover_url, x.extra, x.position
+              FROM jsonb_to_recordset($3::jsonb) AS x(client_key text, number text, is_special boolean, title text,
+                   status text, page_count int, current_page int, rating real, finished_at date, cover_url text,
+                   extra text, position int)
+              ON CONFLICT (book_id, client_key) DO UPDATE SET
+                number = EXCLUDED.number, is_special = EXCLUDED.is_special, title = EXCLUDED.title,
+                status = EXCLUDED.status, page_count = EXCLUDED.page_count, current_page = EXCLUDED.current_page,
+                rating = EXCLUDED.rating, finished_at = EXCLUDED.finished_at, cover_url = EXCLUDED.cover_url,
+                extra = EXCLUDED.extra, position = EXCLUDED.position`,
+      params: [userId, bookId, JSON.stringify(records)]
+    }
+  ]);
+}
+
 export function normalizeBook(row) {
   const subg = parseJsonArray(row.fantasy_subgenre);
   const parseObjArray = (raw) => {
@@ -152,7 +257,8 @@ export function normalizeBook(row) {
     read_history: parseObjArray(row.read_history),
     loaned_to: row.loaned_to || "",
     loaned_at: row.loaned_at ? String(row.loaned_at).slice(0, 10) : "",
-    magazine_issues: parseObjArray(row.magazine_issues),
+    // Rempli à partir de book_volumes par l'appelant (bootstrap)
+    magazine_issues: [],
     magazine_frequency: row.magazine_frequency || "",
     magazine_last_release_date: row.magazine_last_release_date ? String(row.magazine_last_release_date).slice(0, 10) : "",
     magazine_ref_number: row.magazine_ref_number ? Number(row.magazine_ref_number) : null
@@ -166,6 +272,7 @@ export function normalizeSession(row, booksById) {
     book_id: Number(row.book_id),
     book_title: b.title || row.book_title || "",
     book_cover: b.cover_url || row.book_cover || "",
+    volume_key: row.volume_key || null,
     start_time: row.start_time,
     end_time: row.end_time,
     duration_minutes: Math.round(Number(row.duration_minutes || 0) * 100) / 100,

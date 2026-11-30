@@ -87,3 +87,30 @@ test("aucun appel réseau vers Goodreads", async () => {
   assert.ok(neon.externalCalls.length > 0, "des sources externes sont bien interrogées");
   assert.equal(neon.externalCalls.filter((u) => /goodreads/i.test(u)).length, 0);
 });
+
+test("tomes d'une série : création, modification, suppression et format API inchangé", async () => {
+  const id = (await c.call("add_book", {
+    title: "Blue Lock", format: "Série Manga / BD / Comics", page_count: 192,
+    magazine_issues: [
+      { id: "t1", number: "1", is_hs: false, status: "Terminé", page_count: 192, current_page: 192, finished_at: "2026-01-10" },
+      { id: "t2", number: "2", is_hs: false, status: "À lire", page_count: 192, current_page: 0, custom_field: "conservé" }
+    ]
+  })).id;
+  let book = (await c.call("bootstrap")).books.find((b) => b.id === id);
+  assert.equal(book.magazine_issues.length, 2);
+  assert.equal(book.magazine_issues[1].custom_field, "conservé", "les champs inconnus sont conservés");
+
+  const updated = book.magazine_issues.filter((i) => i.id !== "t1").map((i) => ({ ...i, status: "En cours", current_page: 50 }));
+  updated.push({ id: "t3", number: "3", is_hs: false, status: "Wishlist" });
+  await c.call("update_book", { book_id: id, data: { magazine_issues: updated } });
+  book = (await c.call("bootstrap")).books.find((b) => b.id === id);
+  assert.deepEqual(book.magazine_issues.map((i) => `${i.id}:${i.status}:${i.current_page}`), ["t2:En cours:50", "t3:Wishlist:0"]);
+
+  await c.call("add_session", { book_id: id, start_page: 0, end_page: 50, duration_minutes: 20, client_uuid: "vol-s1", volume_key: "t2" });
+  const s = (await c.call("bootstrap")).sessions.find((x) => x.book_id === id);
+  assert.equal(s.volume_key, "t2");
+
+  await c.call("delete_book", { book_id: id });
+  const left = await neon.query("SELECT COUNT(*) AS n FROM book_volumes WHERE book_id = $1", [id]);
+  assert.equal(left[0].n, "0");
+});

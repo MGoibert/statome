@@ -207,6 +207,66 @@ export const MIGRATIONS = [
       // Le cache contenait des résumés et des données Goodreads : on repart de zéro.
       "DELETE FROM catalog_cache"
     ]
+  },
+  {
+    version: 6,
+    name: "book_volumes",
+    statements: [
+      // Tomes (mangas, BD, comics) et numéros (magazines, revues) : une ligne par volume,
+      // au lieu d'un tableau JSON dans books.magazine_issues (conservé tel quel comme sauvegarde).
+      `CREATE TABLE IF NOT EXISTS book_volumes (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        client_key TEXT NOT NULL,
+        number TEXT NOT NULL DEFAULT '',
+        is_special BOOLEAN NOT NULL DEFAULT FALSE,
+        title TEXT,
+        status TEXT NOT NULL DEFAULT 'À lire',
+        page_count INTEGER,
+        current_page INTEGER NOT NULL DEFAULT 0,
+        rating REAL,
+        finished_at DATE,
+        cover_url TEXT,
+        extra TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (book_id, client_key)
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_volumes_user ON book_volumes(user_id)",
+      // Reprise des données JSON existantes ; une ligne illisible est ignorée sans bloquer les autres livres.
+      `DO $$
+      DECLARE b RECORD;
+      BEGIN
+        FOR b IN SELECT id, user_id, magazine_issues FROM books
+                 WHERE magazine_issues IS NOT NULL AND magazine_issues ~ '^[[:space:]]*[[]' LOOP
+          BEGIN
+            INSERT INTO book_volumes (user_id, book_id, client_key, number, is_special, title, status, page_count,
+                                      current_page, rating, finished_at, cover_url, extra, position)
+            SELECT b.user_id, b.id,
+                   COALESCE(NULLIF(e.value->>'id', ''), 'k' || e.ordinality),
+                   COALESCE(e.value->>'number', ''),
+                   COALESCE(e.value->>'is_hs', 'false') IN ('true', 't', '1'),
+                   NULLIF(e.value->>'title', ''),
+                   COALESCE(NULLIF(e.value->>'status', ''), 'À lire'),
+                   CASE WHEN e.value->>'page_count' ~ '^[0-9]+([.][0-9]+)?$' THEN ROUND((e.value->>'page_count')::numeric)::int END,
+                   CASE WHEN e.value->>'current_page' ~ '^[0-9]+([.][0-9]+)?$' THEN ROUND((e.value->>'current_page')::numeric)::int ELSE 0 END,
+                   CASE WHEN e.value->>'rating' ~ '^[0-9]+([.][0-9]+)?$' THEN (e.value->>'rating')::real END,
+                   CASE WHEN e.value->>'finished_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN SUBSTRING(e.value->>'finished_at', 1, 10)::date END,
+                   NULLIF(e.value->>'cover_url', ''),
+                   NULLIF((e.value - 'id' - 'number' - 'is_hs' - 'title' - 'status' - 'page_count' - 'current_page'
+                           - 'rating' - 'finished_at' - 'cover_url')::text, '{}'),
+                   e.ordinality::int
+            FROM jsonb_array_elements(b.magazine_issues::jsonb) WITH ORDINALITY AS e(value, ordinality)
+            WHERE b.user_id IS NOT NULL AND jsonb_typeof(e.value) = 'object'
+            ON CONFLICT (book_id, client_key) DO NOTHING;
+          EXCEPTION WHEN OTHERS THEN
+            RAISE NOTICE 'book_volumes: livre % ignoré (%)', b.id, SQLERRM;
+          END;
+        END LOOP;
+      END $$`,
+      // Session de lecture rattachée à un tome précis (séries manga/BD)
+      "ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS volume_key TEXT"
+    ]
   }
 ];
 

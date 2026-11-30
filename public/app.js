@@ -463,7 +463,7 @@ function localIsoDate(ms) {
  * Enregistre une session de lecture : mise à jour locale immédiate (progression, historique),
  * puis envoi au serveur (ou mise en file hors-ligne).
  */
-window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, fromTimer = false }) {
+window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, fromTimer = false, volumeKey = null }) {
   const book = state.books.find((b) => b.id === Number(bookId));
   const duration = Math.max(0.5, Math.round(Number(durationMin || 0) * 100) / 100);
   const startMs = startedAtMs || (Date.now() - duration * 60000);
@@ -484,7 +484,8 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     end_page: Number(endPage),
     pages_read: pagesRead,
     pages_per_hour: Math.round((pagesRead / duration) * 600) / 10,
-    is_focused: isFocused !== false
+    is_focused: isFocused !== false,
+    volume_key: volumeKey
   });
   if (book) {
     if (Number(endPage) > Number(book.current_page || 0)) book.current_page = Number(endPage);
@@ -505,7 +506,8 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     is_focused: isFocused !== false,
     audio_end_minutes: audioEndMinutes,
     started_at: new Date(startMs).toISOString(),
-    from_timer: fromTimer
+    from_timer: fromTimer,
+    volume_key: volumeKey
   });
 };
 

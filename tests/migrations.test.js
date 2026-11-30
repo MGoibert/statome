@@ -48,3 +48,22 @@ test("les migrations sont idempotentes", async () => {
   }
   assert.ok(true);
 });
+
+test("migration des tomes/numéros JSON vers book_volumes", async () => {
+  const { MIGRATIONS } = await import("../api/migrations.js");
+  const issues = JSON.stringify([
+    { id: "a1", number: "1", is_hs: false, title: "", status: "Terminé", page_count: 192, current_page: 192, rating: 4.5, finished_at: "2026-03-02", cover_url: "", release_date: "2026-02" },
+    { id: "a2", number: "2", is_hs: false, status: "En cours", page_count: "200", current_page: 40 },
+    { number: "HS 1", is_hs: true, status: "À lire" },
+    "pas un objet"
+  ]);
+  await neon.query("INSERT INTO books (user_id, title, format, magazine_issues) VALUES (2, 'One Piece', 'Série Manga / BD / Comics', $1)", [issues]);
+  await neon.query("INSERT INTO books (user_id, title, magazine_issues) VALUES (2, 'JSON cassé', '[{\"id\": ')");
+  for (const stmt of MIGRATIONS.find((m) => m.version === 6).statements) await neon.query(stmt);
+  const rows = await neon.query("SELECT client_key, number, is_special, status, page_count, rating, finished_at, extra FROM book_volumes ORDER BY position");
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[0], { client_key: "a1", number: "1", is_special: "f", status: "Terminé", page_count: "192", rating: "4.5", finished_at: "2026-03-02", extra: '{"release_date": "2026-02"}' });
+  assert.equal(rows[1].page_count, "200");
+  assert.equal(rows[2].client_key, "k3");
+  assert.equal(rows[2].is_special, "t");
+});

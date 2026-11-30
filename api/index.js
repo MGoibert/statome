@@ -3,7 +3,18 @@
  * Orchestre l'authentification (`auth.js`), l'enrichissement (`enrichment.js`) et le CRUD bibliothèque (`db.js`).
  */
 import "../public/shared/taxonomy.js";
-import { neonQuery, neonTransaction, parseJsonArray, pgBool, ensureSchema, normalizeBook, normalizeSession, normalizeNote } from "./db.js";
+import {
+  neonQuery,
+  neonTransaction,
+  parseJsonArray,
+  pgBool,
+  ensureSchema,
+  normalizeBook,
+  normalizeSession,
+  normalizeNote,
+  loadVolumesByBook,
+  saveBookVolumes
+} from "./db.js";
 import {
   ConfigError,
   isRateLimited,
@@ -190,12 +201,13 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
 
   // 5. Synchronisation initiale & Objectifs
   if (action === "bootstrap") {
-    const [rawBooks, rawSessions, rawNotes, rawTimer, rawUser] = await Promise.all([
+    const [rawBooks, rawSessions, rawNotes, rawTimer, rawUser, volumesByBook] = await Promise.all([
       neonQuery(connStr, "SELECT * FROM books WHERE user_id = $1 ORDER BY id DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM reading_sessions WHERE user_id = $1 ORDER BY start_time DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM book_notes WHERE user_id = $1 ORDER BY page_number ASC NULLS LAST, created_at DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM active_timer WHERE id = $1 OR user_id = $1 ORDER BY updated_at DESC LIMIT 1", [userId]).catch(() => []),
-      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => [])
+      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => []),
+      loadVolumesByBook(connStr, userId)
     ]);
 
     const uRow = (rawUser && rawUser[0]) || {};
@@ -222,7 +234,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       config: goalsConfig
     };
 
-    const books = rawBooks.map(normalizeBook);
+    const books = rawBooks.map((row) => ({ ...normalizeBook(row), magazine_issues: volumesByBook[Number(row.id)] || [] }));
     const booksById = {};
     for (const b of books) booksById[b.id] = b;
 
@@ -354,10 +366,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     await neonQuery(
       connStr,
       `INSERT INTO reading_sessions
-       (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page, pages_read, pages_per_hour, is_weekend, is_focused, client_uuid)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page, pages_read, pages_per_hour, is_weekend, is_focused, client_uuid, volume_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING`,
-      [userId, bookId, startIso, endIso, durationMin, startPage, endPage, pagesRead, pagesPerHour, isWeekend, isFocused, clientUuid]
+      [userId, bookId, startIso, endIso, durationMin, startPage, endPage, pagesRead, pagesPerHour, isWeekend, isFocused, clientUuid,
+        body.volume_key ? String(body.volume_key).slice(0, 80) : null]
     );
 
     if (audioEndMin !== null) {
@@ -568,8 +581,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
        (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
         page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url, summary,
         status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes,
-        magazine_issues, magazine_frequency, magazine_last_release_date, magazine_ref_number)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)
+        magazine_frequency, magazine_last_release_date, magazine_ref_number)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
        RETURNING id`,
       [
         userId,
@@ -598,13 +611,16 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         status === "En cours" ? (body.started_at || localDateStr) : (body.started_at || null),
         body.audio_duration_minutes ? Math.max(1, Math.round(Number(body.audio_duration_minutes))) : null,
         Number(body.audio_current_minutes || 0),
-        Array.isArray(body.magazine_issues) ? JSON.stringify(body.magazine_issues) : null,
         body.magazine_frequency || null,
         body.magazine_last_release_date || null,
         body.magazine_ref_number ? Number(body.magazine_ref_number) : null
       ]
     );
-    return { status: 200, data: { ok: true, id: rows[0] ? Number(rows[0].id) : null } };
+    const newId = rows[0] ? Number(rows[0].id) : null;
+    if (newId && Array.isArray(body.magazine_issues) && body.magazine_issues.length > 0) {
+      await saveBookVolumes(connStr, userId, newId, body.magazine_issues);
+    }
+    return { status: 200, data: { ok: true, id: newId } };
   }
 
   if (action === "update_book") {
@@ -622,7 +638,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       "started_at", "finished_at", "target_finish_date", "rating_global", "rating_pacing", "rating_chars",
       "rating_world", "rating_writing", "rating_plot", "final_review",
       "read_history", "loaned_to", "loaned_at",
-      "magazine_issues", "magazine_frequency", "magazine_last_release_date", "magazine_ref_number",
+      "magazine_frequency", "magazine_last_release_date", "magazine_ref_number",
       "genres", "tags", "fantasy_subgenre"
     ];
 
@@ -634,7 +650,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
           v = normalizeBookStatus(v);
         } else if (["fantasy_subgenre", "genres", "tags"].includes(key)) {
           v = JSON.stringify(Array.isArray(v) ? v : parseJsonArray(v || ""));
-        } else if (key === "read_history" || key === "magazine_issues") {
+        } else if (key === "read_history") {
           v = Array.isArray(v) ? JSON.stringify(v) : (v || null);
         }
         if (v === "") v = null;
@@ -642,10 +658,15 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       }
     }
 
+    if (!(await userOwnsBook(connStr, bookId, userId))) return BOOK_NOT_FOUND;
     if (sets.length > 0) {
       vals.push(bookId);
       vals.push(userId);
       await neonQuery(connStr, `UPDATE books SET ${sets.join(", ")} WHERE id = $${idx} AND user_id = $${idx + 1}`, vals);
+    }
+    // Tomes / numéros : stockés ligne à ligne dans book_volumes
+    if (Array.isArray(data.magazine_issues)) {
+      await saveBookVolumes(connStr, userId, bookId, data.magazine_issues);
     }
     return { status: 200, data: { ok: true } };
   }
