@@ -2086,3 +2086,15 @@ button.sync-badge {
   height: 100%;
   background: linear-gradient(90deg, #818cf8, #38bdf8);
 }
+
+/* Quêtes du mois */
+.quest-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+.quest-xp-total { background:rgba(245,158,11,.18); color:#F59E0B; font-weight:800; font-size:.8rem; padding:4px 10px; border-radius:999px; }
+.quest-list { display:grid; gap:8px; }
+.quest { display:flex; gap:12px; align-items:center; padding:12px; border-radius:14px; border:1px solid var(--border, rgba(255,255,255,.1)); background:linear-gradient(135deg, rgba(245,158,11,.10), rgba(232,121,249,.08)); }
+.quest.done { border-color:rgba(16,185,129,.5); background:rgba(16,185,129,.10); }
+.quest-emoji { font-size:1.7rem; width:2.2rem; text-align:center; flex:none; }
+.quest-body { flex:1; min-width:0; }
+.quest-name { font-weight:800; font-size:.92rem; display:flex; justify-content:space-between; gap:8px; }
+.quest-xp { font-size:.72rem; font-weight:700; color:#F59E0B; white-space:nowrap; }
+.quest-desc { font-size:.78rem; opacity:.8; margin:2px 0 6px; }

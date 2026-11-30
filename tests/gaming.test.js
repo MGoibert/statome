@@ -62,3 +62,21 @@ test("succès : déblocage selon les vraies données", () => {
   assert.ok(G.achievements({ books: [], sessions: [] }).every((x) => !x.unlocked), "rien n'est débloqué sans données");
   assert.ok(G.achievements({}).length >= 20);
 });
+
+test("quêtes du mois : 3 quêtes stables, progression réelle, nouveau tirage le mois suivant", () => {
+  const now = new Date("2026-11-20T12:00:00");
+  const sessions = [1, 2, 3].map((d) => ({ start_time: new Date(`2026-11-0${d}T21:00:00`).toISOString(), duration_minutes: 90, pages_read: 100 }));
+  const books = [
+    { status: "Terminé", finished_at: "2026-11-05", genres: ["Polar"], author_country: "Japon", pal_month: "2026-11" },
+    { status: "Terminé", finished_at: "2026-09-05", genres: ["Fantasy"], author_country: "France" }
+  ];
+  const a = G.monthlyQuests({ books, sessions }, now);
+  const b = G.monthlyQuests({ books, sessions }, now);
+  assert.equal(a.quests.length, 3);
+  assert.deepEqual(a.quests.map((q) => q.id), b.quests.map((q) => q.id));
+  for (const q of a.quests) assert.ok(q.pct >= 0 && q.pct <= 100 && q.value <= q.target);
+  assert.equal(a.daysLeft, 10);
+  const next = G.monthlyQuests({ books, sessions }, new Date("2026-12-02T12:00:00"));
+  assert.notDeepEqual(a.quests.map((q) => q.id), next.quests.map((q) => q.id));
+  assert.equal(next.quests.filter((q) => q.done).length <= 3, true);
+});

@@ -129,5 +129,73 @@
     }));
   }
 
-  root.STATOME_GAMING = { levelFromStats, xpForLevel, streakTier, achievements, MODE_LABELS, FLAME_TIERS, COSY_TIERS, LEVEL_TITLES };
+
+  // ---------------------------------------------------------------- quêtes du mois
+  const monthKeyOf = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${d.getFullYear()}-${d.getMonth()}`; };
+
+  /** Pool de quêtes : chacune calcule sa progression sur le mois courant. */
+  const QUEST_POOL = [
+    { id: "days", emoji: "📅", name: "Rendez-vous réguliers", desc: (t) => `Lire ${t} jours différents ce mois-ci`, target: 12, xp: 60,
+      value: (c) => new Set(c.monthSessions.map((s) => new Date(s.start_time).getDate())).size },
+    { id: "hours", emoji: "⏱️", name: "Plein d'heures", desc: (t) => `Cumuler ${t} heures de lecture`, target: 10, xp: 70,
+      value: (c) => Math.floor(c.monthSessions.reduce((a, s) => a + Number(s.duration_minutes || 0), 0) / 60) },
+    { id: "pages", emoji: "📖", name: "Torrent de pages", desc: (t) => `Lire ${t} pages`, target: 600, xp: 60,
+      value: (c) => c.monthSessions.reduce((a, s) => a + Number(s.pages_read || 0), 0) },
+    { id: "finish2", emoji: "🏁", name: "Ligne d'arrivée", desc: (t) => `Terminer ${t} livres`, target: 2, xp: 80,
+      value: (c) => c.monthFinished.length },
+    { id: "evening", emoji: "🌙", name: "Lectures du soir", desc: (t) => `${t} sessions après 20 h`, target: 4, xp: 50,
+      value: (c) => c.monthSessions.filter((s) => new Date(s.start_time).getHours() >= 20).length },
+    { id: "morning", emoji: "🌅", name: "Lectures du matin", desc: (t) => `${t} sessions avant 9 h`, target: 3, xp: 50,
+      value: (c) => c.monthSessions.filter((s) => { const h = new Date(s.start_time).getHours(); return h >= 4 && h < 9; }).length },
+    { id: "long", emoji: "🛋️", name: "Longue plongée", desc: (t) => `Une session d'au moins ${t} minutes`, target: 60, xp: 40,
+      value: (c) => Math.max(0, ...c.monthSessions.map((s) => Number(s.duration_minutes || 0))) },
+    { id: "newgenre", emoji: "🧭", name: "Pas de côté", desc: () => "Terminer un livre d'un genre encore jamais terminé", target: 1, xp: 70,
+      value: (c) => c.monthFinished.some((b) => (b.genres || []).some((g) => g && !c.pastGenres.has(g))) ? 1 : 0 },
+    { id: "newcountry", emoji: "🌍", name: "Cap sur l'ailleurs", desc: () => "Terminer un livre d'un pays d'auteur encore jamais lu", target: 1, xp: 70,
+      value: (c) => c.monthFinished.some((b) => { const k = String(b.author_country || "").trim(); return k && !c.pastCountries.has(k); }) ? 1 : 0 },
+    { id: "pal", emoji: "📚", name: "Vider la pile", desc: () => "Terminer un livre de ta PAL", target: 1, xp: 50,
+      value: (c) => c.monthFinished.filter((b) => b.pal_month).length }
+  ];
+
+  /**
+   * Trois quêtes tirées pour le mois (même tirage tout le mois, nouveau tirage le mois suivant).
+   * @param {object} ctx { books (tomes dépliés), sessions }
+   * @param {Date} [now]
+   * @returns {{key:string, quests:Array, done:number, xp:number, daysLeft:number}}
+   */
+  function monthlyQuests(ctx, now = new Date()) {
+    const key = `${now.getFullYear()}-${now.getMonth()}`;
+    const sessions = ctx.sessions || [];
+    const finished = (ctx.books || []).filter((b) => b.status === "Terminé" && b.finished_at);
+    const inMonth = (b) => monthKeyOf(b.finished_at) === key;
+    const monthFinished = finished.filter(inMonth);
+    const before = finished.filter((b) => !inMonth(b) && new Date(b.finished_at) < new Date(now.getFullYear(), now.getMonth(), 1));
+    const c = {
+      monthSessions: sessions.filter((s) => monthKeyOf(s.start_time) === key),
+      monthFinished,
+      pastGenres: new Set(before.flatMap((b) => b.genres || [])),
+      pastCountries: new Set(before.map((b) => String(b.author_country || "").trim()).filter(Boolean))
+    };
+    // tirage déterministe : mélange du pool selon l'année et le mois
+    let seed = now.getFullYear() * 12 + now.getMonth() + 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const pool = [...QUEST_POOL];
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const picked = [];
+    for (const q of pool) {
+      if (picked.length === 3) break;
+      if (picked.some((p) => p.id.startsWith("new") && q.id.startsWith("new"))) continue; // pas deux « nouveauté »
+      picked.push(q);
+    }
+    const quests = picked.map((q) => {
+      const value = q.value(c);
+      return { id: q.id, emoji: q.emoji, name: q.name, desc: q.desc(q.target), xp: q.xp, target: q.target,
+        value: Math.min(value, q.target), done: value >= q.target, pct: Math.min(100, Math.round((value / q.target) * 100)) };
+    });
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    return { key, quests, done: quests.filter((q) => q.done).length,
+      xp: quests.filter((q) => q.done).reduce((a, q) => a + q.xp, 0), daysLeft: lastDay - now.getDate() };
+  }
+
+  root.STATOME_GAMING = { monthlyQuests, levelFromStats, xpForLevel, streakTier, achievements, MODE_LABELS, FLAME_TIERS, COSY_TIERS, LEVEL_TITLES };
 })(typeof globalThis !== "undefined" ? globalThis : window);

@@ -165,8 +165,13 @@ test("objectifs : écran épuré (aucun emoji), interrupteur, cible modifiable, 
   assert.deepEqual([items.at(-1).metric, items.at(-1).period, items.at(-1).target], ["pages", "month", 800]);
   await page.evaluate(() => window.openGoalsModal("challenges"));
   await wait(300);
-  const ch = await page.$eval("#modal-content", (el) => el.innerText);
-  assert.ok(!/\p{Extended_Pictographic}/u.test(ch), "emoji dans les défis");
+  const ch = await page.$eval("#modal-content", (el) => {
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll(".quest-emoji").forEach((n) => n.remove());
+    return { text: clone.innerText, quests: el.querySelectorAll(".quest").length };
+  });
+  assert.equal(ch.quests, 3, "3 quêtes du mois");
+  assert.ok(!/\p{Extended_Pictographic}/u.test(ch.text), "emoji dans les défis");
   assert.deepEqual(errors, []);
   await page.evaluate(() => window.closeModal());
 });

@@ -1566,7 +1566,8 @@ function gamingSnapshot() {
   });
   const isWeekly = sg.streakMode === "weekly";
   const tier = G.streakTier(isWeekly ? "weekly" : "daily", isWeekly ? sg.weeklyStreak : sg.currentStreak);
-  return { sg, level, achievements, tier, isWeekly };
+  const quests = G.monthlyQuests({ books, sessions });
+  return { sg, level, achievements, tier, isWeekly, quests };
 }
 window.gamingSnapshot = gamingSnapshot;
 
@@ -1707,8 +1708,31 @@ window.openGoalsModal = function (tab = "goals") {
     </div>
   `;
 
+  const mq = g.quests;
+  const questsHtml = `
+    <div class="quest-head">
+      <div>
+        <div class="goal-section-title" style="margin:0;">Quêtes du mois</div>
+        <div class="goal-help" style="margin:2px 0 0;">${mq.done === mq.quests.length ? "Toutes accomplies, bravo !" : `${mq.done}/${mq.quests.length} accomplies · encore ${mq.daysLeft} jour${mq.daysLeft > 1 ? "s" : ""}`}</div>
+      </div>
+      ${mq.xp > 0 ? `<span class="quest-xp-total">+${mq.xp} XP</span>` : ""}
+    </div>
+    <div class="quest-list">
+      ${mq.quests.map((q) => `
+        <div class="quest ${q.done ? "done" : ""}">
+          <div class="quest-emoji" aria-hidden="true">${q.done ? "✅" : q.emoji}</div>
+          <div class="quest-body">
+            <div class="quest-name">${escapeHtml(q.name)}<span class="quest-xp">+${q.xp} XP</span></div>
+            <div class="quest-desc">${escapeHtml(q.desc)}</div>
+            <div class="progress-track"><div class="progress-fill" style="width:${q.pct}%;background:${q.done ? "#10B981" : "#F59E0B"};"></div></div>
+          </div>
+        </div>`).join("")}
+    </div>
+    <div class="goal-section-title" style="margin-top:16px;">Défis de l'année</div>`;
+
   const challengesTabHtml = `
-    <div class="goal-help" style="margin-bottom:10px;">Des défis thématiques qui se mettent à jour tout seuls avec vos lectures terminées de l'année.</div>
+    ${questsHtml}
+    <div class="goal-help" style="margin-bottom:10px;">Des défis thématiques qui se mettent à jour tout seuls avec tes lectures terminées de l'année.</div>
     ${(cfg.challenges || []).map((ch, idx) => {
       const ev = evaluateChallenge(ch);
       return `
@@ -1756,7 +1780,7 @@ window.openGoalsModal = function (tab = "goals") {
     <div class="tabs-grid tabs-3" style="margin:12px 0;" role="tablist">
       <button type="button" role="tab" aria-selected="${goalsModalTab === "goals"}" class="pill ${goalsModalTab === "goals" ? "active" : ""}" onclick="window.openGoalsModal('goals')">Objectifs</button>
       <button type="button" role="tab" aria-selected="${goalsModalTab === "achievements"}" class="pill ${goalsModalTab === "achievements" ? "active" : ""}" onclick="window.openGoalsModal('achievements')">Succès</button>
-      <button type="button" role="tab" aria-selected="${goalsModalTab === "challenges"}" class="pill ${goalsModalTab === "challenges" ? "active" : ""}" onclick="window.openGoalsModal('challenges')">Défis${activeChallenges > 0 ? ` (${activeChallenges})` : ""}</button>
+      <button type="button" role="tab" aria-selected="${goalsModalTab === "challenges"}" class="pill ${goalsModalTab === "challenges" ? "active" : ""}" onclick="window.openGoalsModal('challenges')">Défis${g.quests.done > 0 ? ` (${g.quests.done}/${g.quests.quests.length})` : ""}</button>
     </div>
     ${goalsModalTab === "goals" ? goalsTabHtml : (goalsModalTab === "achievements" ? achievementsTabHtml : challengesTabHtml)}
     <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:13px;" onclick="window.saveGoalsConfigToServer(true)">Terminé</button>
