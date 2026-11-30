@@ -30,7 +30,10 @@ function renderAddView() {
 
   const hasDraftBook = Boolean((d.title || "").trim() || state.addFormManualOpen);
   const currentGenreList = String(d.genres || "").split(",").map((x) => x.trim()).filter(Boolean);
-  const isAudioDraft = /audio/i.test(d.format || "");
+  const isAudioDraft = isAudioFormat(d.format);
+  const isMagDraft = isMagazineFormat(d.format);
+  const isGraphicDraft = isGraphicSeriesFormat(d.format);
+  const isTrackedDraft = isMagDraft || isGraphicDraft;
 
   const formCardHtml = !hasDraftBook ? `
     <div style="display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap;margin-top:6px;padding:8px 4px;font-size:0.8rem;color:var(--muted);">
@@ -44,10 +47,10 @@ function renderAddView() {
         <div style="display:flex;gap:12px;align-items:center;min-width:0;">
           ${d.cover_url
             ? `<img src="${escapeHtml(d.cover_url)}" style="width:56px;height:84px;object-fit:cover;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,0.4);flex-shrink:0;" />`
-            : `<div style="width:56px;height:84px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.4rem;flex-shrink:0;">📖</div>`
+            : `<div style="width:56px;height:84px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.4rem;flex-shrink:0;">${isGraphicDraft ? "🗯️" : (isMagDraft ? "📰" : "📖")}</div>`
           }
           <div style="min-width:0;">
-            <div style="font-weight:800;font-size:1rem;">📝 Fiche du livre</div>
+            <div style="font-weight:800;font-size:1rem;">${isGraphicDraft ? "🗯️ Fiche de la série Manga / BD" : (isMagDraft ? "📰 Fiche de la revue" : "📝 Fiche du livre")}</div>
             <div style="font-size:0.78rem;color:var(--muted);">Vérifiez l'essentiel avant d'ajouter.</div>
           </div>
         </div>
@@ -56,8 +59,8 @@ function renderAddView() {
 
       <div class="grid-2">
         <div>
-          <label>Titre *</label>
-          <input id="add-title" value="${escapeHtml(d.title)}" oninput="window.syncAddDraft()" placeholder="Titre de l'ouvrage" />
+          <label id="add-title-label">${isGraphicDraft ? "Nom de la série *" : (isMagDraft ? "Nom de la revue *" : "Titre *")}</label>
+          <input id="add-title" value="${escapeHtml(d.title)}" oninput="window.syncAddDraft()" placeholder="${isGraphicDraft ? "Ex: One Piece, Naruto, Astérix" : "Titre de l'ouvrage"}" />
         </div>
         <div>
           <label>Auteur *</label>
@@ -67,7 +70,7 @@ function renderAddView() {
 
       <div class="grid-3">
         <div>
-          <label>Pages *</label>
+          <label id="add-pages-label">${isGraphicDraft ? "Pages / tome (réf.)" : "Pages *"}</label>
           <input type="number" id="add-pages" value="${escapeHtml(d.page_count)}" oninput="window.syncAddDraft()" />
         </div>
         <div>
@@ -84,7 +87,7 @@ function renderAddView() {
         </div>
       </div>
 
-      <div class="grid-2">
+      <div id="add-series-row" class="grid-2" style="display:${isTrackedDraft ? "none" : "grid"};">
         <div>
           <label>Série / Saga (opt.)</label>
           <input id="add-series" value="${escapeHtml(d.series_name)}" oninput="window.syncAddDraft()" placeholder="Nom de la saga" />
@@ -141,26 +144,26 @@ function renderAddView() {
         ` : ""}
       </div>
 
-      <div id="add-graphic-issues-row" style="display:${isGraphicSeriesFormat(d.format) ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(232,121,249,0.1);border:1px solid rgba(232,121,249,0.38);">
-        <div style="font-size:0.8rem;font-weight:700;color:#E879F9;margin-bottom:4px;">🗯️ Tomes de la série à enregistrer (optionnel)</div>
+      <div id="add-graphic-issues-row" style="display:${isGraphicDraft ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(232,121,249,0.1);border:1px solid rgba(232,121,249,0.38);">
+        <div style="font-size:0.8rem;font-weight:700;color:#E879F9;margin-bottom:4px;">🗯️ Vos tomes à ajouter maintenant (optionnel)</div>
         <div class="grid-2">
           <div>
-            <label style="font-size:0.74rem;margin-top:2px;">Tomes / plages / HS</label>
+            <label style="font-size:0.74rem;margin-top:2px;">Numéros / plages / HS</label>
             <input id="add-graphic-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="Ex: 1-30, 31, HS 1" />
           </div>
           <div>
             <label style="font-size:0.74rem;margin-top:2px;">Statut de ces tomes</label>
-            <select id="add-graphic-issues-status" onchange="window.syncAddDraft()">
+            <select id="add-graphic-issues-status" onchange="window.syncAddDraft();const w=document.getElementById('add-graphic-past-wrap');if(w)w.style.display=this.value==='Terminé'?'flex':'none';">
               ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
             </select>
           </div>
         </div>
-        <label style="display:flex;align-items:center;gap:7px;margin-top:8px;cursor:pointer;color:var(--text);font-size:0.76rem;">
+        <label id="add-graphic-past-wrap" style="display:${(d.magazine_issues_status || "À lire") === "Terminé" ? "flex" : "none"};align-items:center;gap:7px;margin-top:8px;cursor:pointer;color:var(--text);font-size:0.76rem;">
           <input type="checkbox" id="add-graphic-issues-past" ${d.magazine_issues_past ? "checked" : ""} onchange="window.syncAddDraft()" style="width:auto;margin:0;" />
-          <span>📅 Lecture antérieure (ne pas dater d'aujourd'hui pour les tomes « Terminé »)</span>
+          <span>📅 Lecture antérieure (ne pas dater d'aujourd'hui)</span>
         </label>
         <div style="font-size:0.71rem;color:var(--muted);margin-top:5px;">
-          💡 Le nombre de pages réel de chaque tome est récupéré automatiquement (BnF / Goodreads) avec « Pages » ci-dessus en secours.
+          💡 Laissez vide pour créer la série et ajouter les tomes ensuite, ou saisissez une plage (ex : <code>1-30</code>). Les pages réelles de chaque tome sont récupérées automatiquement.
         </div>
       </div>
 
@@ -480,25 +483,48 @@ window.toggleDraftSubgenre = function (sg) {
 
 let isProcessingScan = false;
 
-function populateDraftFromMeta(meta) {
+function populateDraftFromMeta(meta, opts = {}) {
   if (!meta) return;
-  const resolvedFormat = meta.detected_format || state.quickFormatChoice || meta.format || state.addDraft.format || "Broché";
+  const keepGraphicSeries = Boolean(
+    opts.preserveGraphicSeries ||
+    isGraphicSeriesFormat(state.quickFormatChoice) ||
+    isGraphicSeriesFormat(meta.format) ||
+    isGraphicSeriesFormat(meta.detected_format)
+  );
+  const resolvedFormat = keepGraphicSeries
+    ? "Série Manga / BD / Comics"
+    : (meta.detected_format || state.quickFormatChoice || meta.format || state.addDraft.format || "Broché");
+  const keepTitle = opts.lockedTitle || "";
+  const keepAuthor = opts.lockedAuthor || "";
+  const resolvedTitle = keepTitle || meta.title || "";
+  const resolvedSeriesName = isGraphicSeriesFormat(resolvedFormat)
+    ? (keepTitle || meta.series_name || resolvedTitle)
+    : (meta.series_name || "");
+  const resolvedIssuesRaw = opts.clearIssuesRaw
+    ? ""
+    : (meta.detected_issue_number ? String(meta.detected_issue_number) : state.addDraft.magazine_issues_raw);
+  const resolvedGenres = Array.isArray(meta.genres) && meta.genres.length > 0
+    ? meta.genres.join(", ")
+    : (meta.genres || (isGraphicSeriesFormat(resolvedFormat) ? "Manga / BD & Graphique" : "Fantasy"));
+
   state.addDraft = {
     ...state.addDraft,
     isbn: meta.isbn || state.addDraft.isbn || "",
-    title: meta.title || "",
-    author: meta.author || "",
+    title: resolvedTitle,
+    author: keepAuthor || meta.author || "",
     author_country: meta.author_country || "France",
-    series_name: meta.series_name || "",
-    series_volume: meta.series_volume !== null && meta.series_volume !== undefined ? meta.series_volume : "",
+    series_name: resolvedSeriesName,
+    series_volume: isGraphicSeriesFormat(resolvedFormat)
+      ? ""
+      : (meta.series_volume !== null && meta.series_volume !== undefined ? meta.series_volume : ""),
     publisher: meta.publisher || "",
     publication_year: meta.publication_year || new Date().getFullYear(),
-    page_count: meta.page_count || 320,
+    page_count: meta.page_count || (isGraphicSeriesFormat(resolvedFormat) ? 192 : 320),
     price: meta.price !== null && meta.price !== undefined ? meta.price : "",
     format: resolvedFormat,
-    magazine_issues_raw: meta.detected_issue_number ? String(meta.detected_issue_number) : state.addDraft.magazine_issues_raw,
+    magazine_issues_raw: resolvedIssuesRaw,
     magazine_frequency: meta.magazine_frequency || state.addDraft.magazine_frequency || "",
-    genres: Array.isArray(meta.genres) ? meta.genres.join(", ") : (meta.genres || "Fantasy"),
+    genres: resolvedGenres,
     tags: Array.isArray(meta.tags) ? meta.tags.join(", ") : (meta.tags || ""),
     ai_debug: meta.ai_debug || "",
     fantasy_subgenres: Array.isArray(meta.fantasy_subgenres) ? meta.fantasy_subgenres : [],
@@ -532,6 +558,8 @@ function forceSyncDraftToDom() {
   if (magRow) magRow.style.display = isMagazineFormat(d.format) ? "block" : "none";
   const graphicRow = document.getElementById("add-graphic-issues-row");
   if (graphicRow) graphicRow.style.display = isGraphicSeriesFormat(d.format) ? "block" : "none";
+  const seriesRow = document.getElementById("add-series-row");
+  if (seriesRow) seriesRow.style.display = isIssueTrackedFormat(d.format) ? "none" : "grid";
   setVal("add-publisher", d.publisher);
   setVal("add-country", d.author_country);
   setVal("add-isbn", d.isbn);
@@ -605,7 +633,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=62");
+    await loadScriptOnce("/zbar-wasm.js?v=63");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
@@ -1177,31 +1205,27 @@ window.setQuickAddFormat = function (fmt) {
   if (magRow) magRow.style.display = isMagazineFormat(fmt) ? "block" : "none";
   const graphicRow = document.getElementById("add-graphic-issues-row");
   if (graphicRow) graphicRow.style.display = isGraphicSeriesFormat(fmt) ? "block" : "none";
+  const seriesRow = document.getElementById("add-series-row");
+  if (seriesRow) seriesRow.style.display = isIssueTrackedFormat(fmt) ? "none" : "grid";
+  const titleLbl = document.getElementById("add-title-label");
+  if (titleLbl) titleLbl.textContent = isGraphicSeriesFormat(fmt) ? "Nom de la série *" : (isMagazineFormat(fmt) ? "Nom de la revue *" : "Titre *");
+  const pagesLbl = document.getElementById("add-pages-label");
+  if (pagesLbl) pagesLbl.textContent = isGraphicSeriesFormat(fmt) ? "Pages / tome (réf.)" : "Pages *";
   document.querySelectorAll(".quick-fmt-pill").forEach((btn) => {
     const bFmt = btn.getAttribute("data-fmt");
     btn.classList.toggle("active", bFmt === fmt);
   });
+  // Si une recherche est déjà saisie dans la barre, relancer l'autocomplete dans le nouveau mode (ex: regroupement par série BD/Manga)
+  if ((state.extSearchQuery || "").trim().length >= 3) {
+    window.onExtSearchInput(state.extSearchQuery);
+  }
 };
 
 window.onAddFormatChange = function () {
   window.syncAddDraft();
   const fmt = state.addDraft.format;
   state.quickFormatChoice = (isEbookFormat(fmt) || isAudioFormat(fmt) || isIssueTrackedFormat(fmt)) ? fmt : null;
-  const audioRow = document.getElementById("add-audio-dur-row");
-  if (audioRow) audioRow.style.display = isAudioFormat(fmt) ? "block" : "none";
-  const magRow = document.getElementById("add-mag-issues-row");
-  if (magRow) magRow.style.display = isMagazineFormat(fmt) ? "block" : "none";
-  const graphicRow = document.getElementById("add-graphic-issues-row");
-  if (graphicRow) graphicRow.style.display = isGraphicSeriesFormat(fmt) ? "block" : "none";
-  document.querySelectorAll(".quick-fmt-pill").forEach((btn) => {
-    const bFmt = btn.getAttribute("data-fmt");
-    const isSel =
-      (bFmt === "Broché" && ["Broché", "Poche", "Relié / Collector", "Relié"].includes(fmt)) ||
-      (bFmt === "Numérique (E-book)" && isEbookFormat(fmt)) ||
-      (bFmt === "Livre Audio" && isAudioFormat(fmt)) ||
-      bFmt === fmt;
-    btn.classList.toggle("active", isSel);
-  });
+  renderAddView();
 };
 
 function setAddEnrichBanner(text) {
@@ -1286,9 +1310,9 @@ function renderAutocompleteBox() {
             : `<div style="width:36px;height:54px;background:#334155;border-radius:5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`
           }
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.title)}</div>
+            <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.is_grouped_graphic_series ? "🗯️ " : ""}${escapeHtml(r.title)}</div>
             <div style="font-size:0.75rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${escapeHtml(r.author || "Auteur inconnu")}${r.series_name ? ` • ${escapeHtml(r.series_name)}${r.series_volume ? ` #${r.series_volume}` : ""}` : ""}${r.popularity_score ? ` • ⭐ ${r.popularity_score}` : ""}
+              ${r.is_grouped_graphic_series ? `<span style="color:#E879F9;font-weight:600;">Série BD/Manga</span> • ` : ""}${escapeHtml(r.author || "Auteur inconnu")}${!r.is_grouped_graphic_series && r.series_name ? ` • ${escapeHtml(r.series_name)}${r.series_volume ? ` #${r.series_volume}` : ""}` : ""}${r.popularity_score ? ` • ⭐ ${r.popularity_score}` : ""}
             </div>
           </div>
           <span style="color:var(--primary-light);font-weight:700;font-size:0.76rem;flex-shrink:0;">Choisir</span>
@@ -1307,9 +1331,76 @@ function looksFrenchText(text = "") {
   return false;
 }
 
-async function fetchAppleBooksFrClient(q) {
+function extractGraphicSeriesBaseInfo(rawTitle = "") {
+  const s = String(rawTitle || "").trim();
+  const volM =
+    s.match(/(?:\btome|\bvol(?:ume)?\.?|\bt\.?\s*|#)\s*(\d{1,3})\b/i) ||
+    s.match(/[-:,–—]\s*(\d{1,3})\b/) ||
+    s.match(/\s+(\d{1,3})$/);
+  const volNum = volM ? parseInt(volM[1], 10) : null;
+  let base = s
+    .replace(/\s*\((?:[ée]dition[^)]*|manga|bd|comics|tome\s*\d+[^)]*|vol\.?\s*\d+[^)]*)\)\s*/gi, " ")
+    .replace(/\s*[-:,–—]?\s*\b(?:tome|vol(?:ume)?|livre|partie|t\.?|n°)\s*\d+.*$/i, "")
+    .replace(/\s*#\s*\d+.*$/i, "")
+    .replace(/\s*[-–—:]\s*\d{1,3}(?:\s*[-–—:].*)?$/i, "")
+    .replace(/\s+\d{1,3}$/i, "")
+    .replace(/\s*[-:,–—]\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (base.length < 2) base = s;
+  return { baseTitle: base, volNum };
+}
+
+function groupGraphicSeriesSuggestions(items = [], queryStr = "") {
+  const qNorm = normStr(queryStr);
+  const byKey = new Map();
+  for (const it of items) {
+    if (!it || !it.title) continue;
+    const { baseTitle, volNum } = extractGraphicSeriesBaseInfo(it.title);
+    const bNorm = normStr(baseTitle);
+    if (bNorm.length < 2) continue;
+    const authLast = normStr(it.author || "").split(" ").pop() || "";
+    const key = `${bNorm}|${authLast}`;
+    const isVol1 = volNum === 1;
+    const exactMatchBonus = bNorm === qNorm ? 30 : (bNorm.startsWith(qNorm) ? 12 : 0);
+    const rankScore =
+      exactMatchBonus +
+      (isVol1 ? 25 : (volNum && volNum <= 3 ? 10 : 0)) +
+      (it.is_fr ? 8 : 0) +
+      (it.summary ? 4 : 0) +
+      Number(it._score || 0);
+
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, {
+        ...it,
+        title: baseTitle,
+        series_name: baseTitle,
+        series_volume: null,
+        format: "Série Manga / BD / Comics",
+        detected_format: "Série Manga / BD / Comics",
+        genres: ["Manga / BD & Graphique"],
+        is_grouped_graphic_series: true,
+        _bestVol: volNum || 9999,
+        _groupScore: rankScore
+      });
+    } else {
+      // Préférer la couverture & le résumé du Tome 1 (ou du plus petit tome)
+      const betterVol = volNum !== null && volNum < existing._bestVol;
+      if (betterVol && it.cover_url) existing.cover_url = it.cover_url;
+      if ((betterVol || !existing.summary) && it.summary) existing.summary = it.summary;
+      if (!existing.popularity_score && it.popularity_score) existing.popularity_score = it.popularity_score;
+      if (rankScore > existing._groupScore) existing._groupScore = rankScore;
+      if (betterVol) existing._bestVol = volNum;
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) => b._groupScore - a._groupScore);
+}
+
+async function fetchAppleBooksFrClient(q, limit = 10) {
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&media=ebook&limit=10`;
+    const qLower = String(q || "").toLowerCase();
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=fr&media=ebook&limit=${limit}`;
     const resp = await fetch(url);
     if (!resp.ok) return [];
     const json = await resp.json();
@@ -1319,6 +1410,17 @@ async function fetchAppleBooksFrClient(q) {
         const rawTitle = String(it.trackName || "").trim();
         if (!rawTitle) return null;
         if (/^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(rawTitle)) return null;
+        // Exclure les chapitres / épisodes numériques isolés (ex: "L'Attaque des Titans - Chapitre 115")
+        if (!/\b(?:chapitre|chapter|épisode|episode)\b/i.test(qLower) && /\b(?:chapitre|chapter|ch\.|épisode|episode)\s*\d+\b/i.test(rawTitle)) {
+          return null;
+        }
+        // Exclure les spin-offs / artbooks / guides parasites sauf si demandés explicitement
+        if (
+          !/\b(?:doors|color walk|databook|fanbook|artbook|character book|guide|anime comics|coffret|intégrale)\b/i.test(qLower) &&
+          /\b(?:doors!?|color walk|databook|fanbook|artbook|character book|anime comics|guide officiel)\b/i.test(rawTitle)
+        ) {
+          return null;
+        }
         const cleanedRaw = rawTitle
           .replace(/\s*\((?:Enhanced Edition|Édition enrichie|Edition enrichie|French Edition|Édition française)\)\s*/gi, " ")
           .replace(/\s+/g, " ")
@@ -1340,7 +1442,7 @@ async function fetchAppleBooksFrClient(q) {
           (ratingCnt > 0 ? Math.min(8, Math.log10(ratingCnt + 1) * 2.5) : 0) +
           (rating ? 2 : 0) +
           (cover ? 1 : 0) +
-          Math.max(0, (10 - idx) * 0.45);
+          Math.max(0, (limit - idx) * 0.35);
         const cleanDesc = cleanFrenchSummary(it.description || "");
         const appleGenres = Array.isArray(it.genres)
           ? it.genres.map((g) => String(g || "").trim()).filter((g) => g && !/^(?:livres?|books?)$/i.test(g))
@@ -1390,6 +1492,25 @@ window.onExtSearchInput = function (val) {
         if (seq !== extAutocompleteSeq) return;
         state.autocompleteLoading = false;
         state.autocompleteResults = (apiRes && apiRes.suggestions) || [];
+        renderAutocompleteBox();
+        return;
+      }
+
+      // Mode Série Manga / BD / Comics : regrouper les résultats par SÉRIE (1 seule ligne par série, sans chapitres ni doublons de tomes)
+      if (isGraphicSeriesFormat(state.addDraft.format)) {
+        const [appleItems, appleTome1] = await Promise.all([
+          fetchAppleBooksFrClient(q, 25),
+          fetchAppleBooksFrClient(`${q} Tome 1`, 8)
+        ]);
+        if (seq !== extAutocompleteSeq) return;
+        let grouped = groupGraphicSeriesSuggestions([...appleTome1, ...appleItems], q);
+        if (grouped.length < 2) {
+          const apiRes = await apiCall("quick_autocomplete", { q }).catch(() => ({ suggestions: [] }));
+          if (seq !== extAutocompleteSeq) return;
+          grouped = groupGraphicSeriesSuggestions([...appleTome1, ...appleItems, ...((apiRes && apiRes.suggestions) || [])], q);
+        }
+        state.autocompleteLoading = false;
+        state.autocompleteResults = grouped.slice(0, 6);
         renderAutocompleteBox();
         return;
       }
@@ -1575,7 +1696,13 @@ window.pickAutocompleteSuggestion = async function (idx) {
   state.addDraft.magazine_ref_number = null;
   state.addDraft.magazine_ref_date = "";
   renderAutocompleteBox();
-  populateDraftFromMeta(item);
+  const isGroupedGraphic = Boolean(item.is_grouped_graphic_series || isGraphicSeriesFormat(state.addDraft.format));
+  populateDraftFromMeta(item, {
+    preserveGraphicSeries: isGroupedGraphic,
+    lockedTitle: isGroupedGraphic ? extractGraphicSeriesBaseInfo(item.title).baseTitle : "",
+    lockedAuthor: isGroupedGraphic && item.author ? item.author : "",
+    clearIssuesRaw: isGroupedGraphic
+  });
   renderAddView();
   forceSyncDraftToDom();
   // Si c'est une fiche-revue BnF déjà propre, ne pas l'écraser avec Goodreads !
@@ -1590,10 +1717,14 @@ window.pickAutocompleteSuggestion = async function (idx) {
     if (existingMag) showDuplicateBookPopup(existingMag, "");
     return;
   }
-  const fullQ = `${item.title} ${item.author || ""}`.trim();
+  const lockedGraphicTitle = isGroupedGraphic ? state.addDraft.title : "";
+  const lockedGraphicAuthor = isGroupedGraphic ? state.addDraft.author : "";
+  const fullQ = isGroupedGraphic
+    ? `${lockedGraphicTitle} Tome 1 ${lockedGraphicAuthor}`.trim()
+    : `${item.title} ${item.author || ""}`.trim();
   const enrichQ = item.isbn ? item.isbn : fullQ;
   const preferredCover = item.cover_url && /mzstatic\.com/i.test(item.cover_url) ? item.cover_url : "";
-  state.extSearchQuery = fullQ;
+  state.extSearchQuery = isGroupedGraphic ? lockedGraphicTitle : fullQ;
   setSyncStatus(true, "Enrichissement...");
   setAddEnrichBanner("Auto-complétion des informations en cours...");
   try {
@@ -1602,7 +1733,12 @@ window.pickAutocompleteSuggestion = async function (idx) {
       : null;
     const data = await apiCall("enrich_book", { q: enrichQ, apple_hint: appleHint });
     if (data && data.best) {
-      populateDraftFromMeta(data.best);
+      populateDraftFromMeta(data.best, {
+        preserveGraphicSeries: isGroupedGraphic,
+        lockedTitle: lockedGraphicTitle,
+        lockedAuthor: lockedGraphicAuthor,
+        clearIssuesRaw: isGroupedGraphic
+      });
       if (preferredCover) {
         state.addDraft.cover_url = preferredCover;
       } else if (!state.addDraft.cover_url && item.cover_url) {
@@ -1672,10 +1808,28 @@ window.runExternalSearch = async function () {
       return;
     }
 
-    // Pour une recherche par titre (ex: "Harry Potter 1", "Dune 2"), résoudre d'abord via Apple Books FR
+    // Mode Série Manga / BD / Comics : résoudre la SÉRIE (pas un tome aléatoire ni un spin-off)
+    const isGraphicMode = isGraphicSeriesFormat(state.addDraft.format) && !isUrl && !isCode;
     let queryForEnrich = q;
     let appleBest = null;
-    if (!isUrl && !isCode) {
+    let lockedGraphicTitle = "";
+    let lockedGraphicAuthor = "";
+    if (isGraphicMode) {
+      const [appleItems, appleTome1] = await Promise.all([
+        fetchAppleBooksFrClient(q, 25),
+        fetchAppleBooksFrClient(`${q} Tome 1`, 8)
+      ]);
+      const grouped = groupGraphicSeriesSuggestions([...appleTome1, ...appleItems], q);
+      appleBest = grouped[0] || null;
+      if (appleBest) {
+        lockedGraphicTitle = appleBest.title;
+        lockedGraphicAuthor = appleBest.author || "";
+        queryForEnrich = `${lockedGraphicTitle} Tome 1 ${lockedGraphicAuthor}`.trim();
+      } else {
+        lockedGraphicTitle = extractGraphicSeriesBaseInfo(q).baseTitle;
+        queryForEnrich = `${lockedGraphicTitle} Tome 1`.trim();
+      }
+    } else if (!isUrl && !isCode) {
       const appleItems = await fetchAppleBooksFrClient(q);
       const appleFr = appleItems.filter((x) => x.is_fr);
       appleBest = appleFr[0] || appleItems[0] || null;
@@ -1688,9 +1842,14 @@ window.runExternalSearch = async function () {
       ? { summary: appleBest.summary || "", genres: appleBest.apple_genres || [], cover_url: appleBest.cover_url || "" }
       : null;
     const data = await apiCall("enrich_book", { q: queryForEnrich, apple_hint: appleHint });
-    state.searchResults = data.results || [];
+    state.searchResults = isGraphicMode ? [] : (data.results || []);
     if (data.best) {
-      populateDraftFromMeta(data.best);
+      populateDraftFromMeta(data.best, {
+        preserveGraphicSeries: isGraphicMode,
+        lockedTitle: lockedGraphicTitle,
+        lockedAuthor: lockedGraphicAuthor,
+        clearIssuesRaw: isGraphicMode
+      });
       if (appleBest && appleBest.cover_url && /mzstatic\.com/i.test(appleBest.cover_url)) {
         state.addDraft.cover_url = appleBest.cover_url;
       } else if (!state.addDraft.cover_url && appleBest && appleBest.cover_url) {
@@ -1700,7 +1859,12 @@ window.runExternalSearch = async function () {
         await resolveAddDraftMagazineLatest();
       }
     } else if (appleBest) {
-      populateDraftFromMeta(appleBest);
+      populateDraftFromMeta(appleBest, {
+        preserveGraphicSeries: isGraphicMode,
+        lockedTitle: lockedGraphicTitle,
+        lockedAuthor: lockedGraphicAuthor,
+        clearIssuesRaw: isGraphicMode
+      });
     }
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");

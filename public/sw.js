@@ -1,19 +1,19 @@
-const CACHE_NAME = "statome-pwa-v62";
+const CACHE_NAME = "statome-pwa-v63";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=62",
-  "/shared/taxonomy.js?v=62",
-  "/shared/utils.js?v=62",
-  "/app.js?v=62",
-  "/views/reading.js?v=62",
-  "/views/library.js?v=62",
-  "/views/add-book.js?v=62",
-  "/views/stats.js?v=62",
-  "/views/book-modal.js?v=62",
-  "/views/account-auth.js?v=62",
-  "/export-cards.js?v=62",
-  "/csv-import.js?v=62",
+  "/styles.css?v=63",
+  "/shared/taxonomy.js?v=63",
+  "/shared/utils.js?v=63",
+  "/app.js?v=63",
+  "/views/reading.js?v=63",
+  "/views/library.js?v=63",
+  "/views/add-book.js?v=63",
+  "/views/stats.js?v=63",
+  "/views/book-modal.js?v=63",
+  "/views/account-auth.js?v=63",
+  "/export-cards.js?v=63",
+  "/csv-import.js?v=63",
   "/manifest.json",
   "/logo.png"
 ];

@@ -750,9 +750,15 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           </button>
         ` : ""}
 
-        ${normStatus === "Terminé" && !isMagBook ? `
+        ${normStatus === "Terminé" && !hasIssuesTab ? `
           <button class="btn" style="width:100%;margin-top:9px;padding:8px;font-size:0.8rem;color:#38BDF8;border-color:rgba(56,189,248,0.45);" onclick="window.startBookReread(${book.id})">
             🔁 Relire ce livre (archiver la lecture actuelle)
+          </button>
+        ` : ""}
+
+        ${!hasIssuesTab && isGraphicOrMangaBook(book) ? `
+          <button class="btn" style="width:100%;margin-top:9px;padding:8px;font-size:0.8rem;color:#E879F9;border-color:rgba(232,121,249,0.45);" onclick="window.convertBookToGraphicSeries(${book.id})">
+            🗯️ Passer en fiche Série Manga / BD (multi-tomes)
           </button>
         ` : ""}
       </div>
@@ -1707,6 +1713,43 @@ window.saveMagIssueEdit = async function (bookId, issueId) {
     return updated;
   });
   await persistMagIssues(bookId, issues);
+};
+
+window.convertBookToGraphicSeries = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const baseName = (book.series_name || book.title || "").trim();
+  const initialNum = book.series_volume ? String(book.series_volume) : "1";
+  const normSt = normalizeBookStatus(book.status);
+  const tomeStatus = normSt === "Bibliothèque" ? "À lire" : (["Terminé", "En cours", "Wishlist"].includes(normSt) ? normSt : "À lire");
+  const pages = Math.max(1, Number(book.page_count || 192));
+  const initialIssues = Array.isArray(book.magazine_issues) && book.magazine_issues.length > 0
+    ? book.magazine_issues
+    : [{
+        id: `${Date.now()}-1`,
+        number: initialNum,
+        is_hs: false,
+        title: "",
+        page_count: pages,
+        current_page: tomeStatus === "Terminé" ? pages : Number(book.current_page || 0),
+        cover_url: "",
+        status: tomeStatus,
+        rating: book.rating_global || null,
+        finished_at: tomeStatus === "Terminé" ? (book.finished_at || null) : null
+      }];
+  const patch = {
+    title: baseName,
+    series_name: baseName,
+    series_volume: null,
+    format: "Série Manga / BD / Comics",
+    magazine_issues: initialIssues
+  };
+  Object.assign(book, patch);
+  saveLocalCache();
+  setSyncStatus(true, "Conversion en série...");
+  await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
+  await window.syncFromServer();
+  window.openBookDetailModal(book.id, "issues");
 };
 
 window.deleteMagIssue = async function (bookId, issueId) {

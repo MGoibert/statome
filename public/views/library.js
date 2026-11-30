@@ -1111,10 +1111,18 @@ function renderLibraryView() {
   }
 
   const toolbarRow = document.getElementById("lib-toolbar-row");
-  if (toolbarRow) toolbarRow.style.display = isBooksMode ? "flex" : "none";
+  if (toolbarRow) toolbarRow.style.display = (isBooksMode || isSagas) ? "flex" : "none";
+
+  const searchInputEl = document.getElementById("lib-search-input");
+  if (searchInputEl) {
+    searchInputEl.placeholder = isSagas
+      ? "🔍 Rechercher une saga, série manga/BD ou auteur..."
+      : "🔍 Titre, auteur, saga, trope...";
+  }
 
   const advBtn = document.getElementById("lib-adv-btn");
   if (advBtn) {
+    advBtn.style.display = isBooksMode ? "inline-flex" : "none";
     advBtn.innerHTML = activeAdvCount > 0 ? `⚙️ Filtres (${activeAdvCount})` : `⚙️ Tri & Filtres`;
     advBtn.style.borderColor = activeAdvCount > 0 ? "var(--primary-light)" : "";
     advBtn.style.color = activeAdvCount > 0 ? "var(--primary-light)" : "";
