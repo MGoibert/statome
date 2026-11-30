@@ -28,12 +28,23 @@ import {
 
 const { normalizeBookStatus } = globalThis.STATOME_TAXONOMY;
 
-function computeLocalDayInfo(isoStr, tzOffsetMin) {
+/** Décalage au format `Date#getTimezoneOffset` (minutes, négatif à l'est) d'Europe/Paris à l'instant `utcMs`. */
+function parisOffsetMinutes(utcMs) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Paris", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
+  }).formatToParts(new Date(utcMs));
+  const get = (t) => Number(parts.find((p) => p.type === t).value);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  return Math.round((Math.floor(utcMs / 60000) * 60000 - asUtc) / 60000);
+}
+
+export function computeLocalDayInfo(isoStr, tzOffsetMin) {
   const utcMs = new Date(isoStr).getTime();
-  // Par défaut : fuseau Europe/Paris approximatif (-60 min) si non transmis par le client
-  const offset = tzOffsetMin !== undefined && tzOffsetMin !== null && !isNaN(Number(tzOffsetMin))
+  // Par défaut (client muet) : décalage réel d'Europe/Paris à cet instant, heure d'été comprise
+  const offset = tzOffsetMin !== undefined && tzOffsetMin !== null && tzOffsetMin !== "" && !isNaN(Number(tzOffsetMin))
     ? Number(tzOffsetMin)
-    : -60;
+    : parisOffsetMinutes(utcMs);
   const localDt = new Date(utcMs - offset * 60000);
   const dow = localDt.getUTCDay();
   const y = localDt.getUTCFullYear();
@@ -386,8 +397,16 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const durationMin = Math.max(Number(body.duration_minutes || 1), 0.5);
     const pagesRead = Math.max(endPage - startPage, 0);
     const pagesPerHour = durationMin > 0 ? (pagesRead / durationMin) * 60.0 : 0.0;
-    const nowIso = body.date ? new Date(body.date).toISOString() : new Date().toISOString();
-    const { isWeekend, localDateStr } = computeLocalDayInfo(nowIso, body.tz_offset_min);
+    // Heure réelle de DÉBUT de la session (envoyée par l'appareil), bornée à l'année écoulée
+    const nowMs = Date.now();
+    const requestedStart = new Date(body.started_at || body.date || nowMs - durationMin * 60000).getTime();
+    const startMs = isNaN(requestedStart)
+      ? nowMs - durationMin * 60000
+      : Math.min(nowMs, Math.max(nowMs - 366 * 86400000, requestedStart));
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(startMs + durationMin * 60000).toISOString();
+    const clientUuid = body.client_uuid ? String(body.client_uuid).slice(0, 64) : null;
+    const { isWeekend, localDateStr } = computeLocalDayInfo(startIso, body.tz_offset_min);
     const isFocused = body.is_focused !== false;
     const audioEndMin = body.audio_end_minutes !== undefined && body.audio_end_minutes !== null
       ? Math.max(0, Math.round(Number(body.audio_end_minutes)))
@@ -396,9 +415,10 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     await neonQuery(
       connStr,
       `INSERT INTO reading_sessions
-       (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page, pages_read, pages_per_hour, is_weekend, is_focused)
-       VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [userId, bookId, nowIso, durationMin, startPage, endPage, pagesRead, pagesPerHour, isWeekend, isFocused]
+       (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page, pages_read, pages_per_hour, is_weekend, is_focused, client_uuid)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING`,
+      [userId, bookId, startIso, endIso, durationMin, startPage, endPage, pagesRead, pagesPerHour, isWeekend, isFocused, clientUuid]
     );
 
     if (audioEndMin !== null) {
@@ -424,17 +444,24 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       );
     }
 
-    await neonQuery(
-      connStr,
-      `UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, updated_at = NOW() WHERE id = $1 OR user_id = $1`,
-      [userId]
-    ).catch(() => {});
+    // Session issue du chrono : on remet le chrono serveur à zéro (pas pour une session manuelle ou rejouée)
+    if (body.from_timer === true) {
+      await neonQuery(
+        connStr,
+        `UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, updated_at = NOW() WHERE id = $1 OR user_id = $1`,
+        [userId]
+      );
+    }
 
     return { status: 200, data: { ok: true } };
   }
 
   if (action === "delete_session") {
-    await neonQuery(connStr, "DELETE FROM reading_sessions WHERE id = $1 AND user_id = $2", [Number(body.session_id), userId]);
+    if (body.client_uuid) {
+      await neonQuery(connStr, "DELETE FROM reading_sessions WHERE client_uuid = $1 AND user_id = $2", [String(body.client_uuid), userId]);
+    } else {
+      await neonQuery(connStr, "DELETE FROM reading_sessions WHERE id = $1 AND user_id = $2", [Number(body.session_id), userId]);
+    }
     return { status: 200, data: { ok: true } };
   }
 
@@ -445,22 +472,28 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     if (!content) return { status: 400, data: { ok: false, error: "La note est vide." } };
     await neonQuery(
       connStr,
-      `INSERT INTO book_notes (user_id, book_id, created_at, page_number, chapter_number, note_type, content)
-       VALUES ($1, $2, NOW(), $3, $4, $5, $6)`,
+      `INSERT INTO book_notes (user_id, book_id, created_at, page_number, chapter_number, note_type, content, client_uuid)
+       VALUES ($1, $2, NOW(), $3, $4, $5, $6, $7)
+       ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING`,
       [
         userId,
         Number(body.book_id),
         body.page_number ? Number(body.page_number) : null,
         body.chapter_number ? Number(body.chapter_number) : null,
         ["Citation", "Commentaire", "Personnage", "Théorie"].includes(body.note_type) ? body.note_type : "Citation",
-        content
+        content,
+        body.client_uuid ? String(body.client_uuid).slice(0, 64) : null
       ]
     );
     return { status: 200, data: { ok: true } };
   }
 
   if (action === "delete_note") {
-    await neonQuery(connStr, "DELETE FROM book_notes WHERE id = $1 AND user_id = $2", [Number(body.note_id), userId]);
+    if (body.client_uuid) {
+      await neonQuery(connStr, "DELETE FROM book_notes WHERE client_uuid = $1 AND user_id = $2", [String(body.client_uuid), userId]);
+    } else {
+      await neonQuery(connStr, "DELETE FROM book_notes WHERE id = $1 AND user_id = $2", [Number(body.note_id), userId]);
+    }
     return { status: 200, data: { ok: true } };
   }
 
@@ -523,7 +556,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         b.series_name || seriesName || null,
         b.series_volume ? Number(b.series_volume) : seriesVolume,
         author,
-        b.author_country || "France",
+        b.author_country || null,
         b.publisher ? String(b.publisher).trim() : null,
         pubYear,
         pageCount,
@@ -587,7 +620,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   if (action === "add_book") {
     const status = normalizeBookStatus(body.status);
     const { localDateStr } = computeLocalDayInfo(new Date().toISOString(), body.tz_offset_min);
-    const genresJson = JSON.stringify(Array.isArray(body.genres) ? body.genres : parseJsonArray(body.genres || "Fantasy"));
+    const genresJson = JSON.stringify(Array.isArray(body.genres) ? body.genres : parseJsonArray(body.genres || ""));
     const tagsJson = JSON.stringify(Array.isArray(body.tags) ? body.tags : parseJsonArray(body.tags || ""));
     const subgJson = JSON.stringify(Array.isArray(body.fantasy_subgenres) ? body.fantasy_subgenres : parseJsonArray(body.fantasy_subgenre || ""));
     const rows = await neonQuery(
@@ -606,7 +639,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         body.series_name || null,
         body.series_volume ? Number(body.series_volume) : null,
         body.author || "Auteur inconnu",
-        body.author_country || "France",
+        body.author_country || null,
         body.publisher || null,
         body.publication_year ? Number(body.publication_year) : null,
         Math.max(Number(body.page_count || 1), 1),

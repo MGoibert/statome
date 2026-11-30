@@ -185,6 +185,17 @@ export const MIGRATIONS = [
       "CREATE INDEX IF NOT EXISTS idx_notes_book ON book_notes(book_id)",
       "CREATE INDEX IF NOT EXISTS idx_catalog_cache_updated ON catalog_cache(updated_at)"
     ]
+  },
+  {
+    version: 4,
+    name: "offline_idempotency",
+    statements: [
+      // Identifiant généré par l'appareil : rejouer une écriture hors-ligne ne crée pas de doublon
+      "ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS client_uuid TEXT",
+      "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS client_uuid TEXT",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_client_uuid ON reading_sessions(user_id, client_uuid) WHERE client_uuid IS NOT NULL",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_notes_client_uuid ON book_notes(user_id, client_uuid) WHERE client_uuid IS NOT NULL"
+    ]
   }
 ];
 

@@ -857,7 +857,7 @@ window.addRadarReleaseToLibrary = async function (key, targetStatus = "Wishlist"
       publication_year: item.publication_year || new Date().getFullYear(),
       page_count: 320,
       format: "Broché",
-      genres: item.genres || ["Fantasy"],
+      genres: item.genres || [],
       fantasy_subgenres: item.fantasy_subgenres || [],
       tags: item.tags || [],
       cover_url: item.cover_url || null,

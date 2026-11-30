@@ -1007,9 +1007,11 @@ function renderStatsDnaTab() {
 
     <div class="card">
       <div style="font-weight:800;font-size:0.95rem;margin-bottom:6px;">🎯 Moteurs de tes coups de cœur</div>
-      ${dna.topDriver ? `
+      ${dna.rankedCriteria.length >= 2 ? `
         <div style="font-size:0.82rem;color:#CBD5E1;margin-bottom:10px;line-height:1.45;">
-          Ton critère le plus décisif est <b>${dna.topDriver.emoji} ${dna.topDriver.label}</b> (moyenne <b>${dna.topDriver.avgTop}/5</b> sur tes meilleures lectures)${dna.forgivenCriterion && dna.forgivenCriterion.key !== dna.topDriver.key ? `, tandis que tu pardonnes plus facilement <b>${dna.forgivenCriterion.emoji} ${dna.forgivenCriterion.label}</b>.` : "."}
+          ${dna.topDriver
+            ? `Ton critère le plus décisif est <b>${dna.topDriver.emoji} ${dna.topDriver.label}</b> (moyenne <b>${dna.topDriver.avgTop}/5</b> sur tes meilleures lectures)${dna.forgivenCriterion && dna.forgivenCriterion.key !== dna.topDriver.key ? `, tandis que tu pardonnes plus facilement <b>${dna.forgivenCriterion.emoji} ${dna.forgivenCriterion.label}</b>.` : "."}`
+            : "Pour l'instant, tes critères pèsent à égalité dans tes coups de cœur. Les écarts apparaîtront au fil de tes notes."}
         </div>
         <div style="display:grid;gap:8px;">
           ${dna.rankedCriteria.map((c) => {
@@ -1029,7 +1031,7 @@ function renderStatsDnaTab() {
         </div>
       ` : `
         <div style="font-size:0.82rem;color:var(--muted);">
-          Note au moins 2 livres avec les critères détaillés (Intrigue, Personnages, Worldbuilding, Plume, Rythme) pour révéler ce qui déclenche tes coups de cœur.
+          Note au moins 3 livres avec les critères détaillés (Intrigue, Personnages, Worldbuilding, Plume, Rythme) pour révéler ce qui déclenche tes coups de cœur.
         </div>
       `}
     </div>

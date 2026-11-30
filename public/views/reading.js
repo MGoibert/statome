@@ -565,63 +565,39 @@ window.confirmTimerSession = async function (bookId, startPage) {
   const totalSec = getTimerSeconds();
   const durationMin = Math.max(0.5, Math.round((totalSec / 60) * 100) / 100);
   const isFocused = book && isAudioFormat(book.format) ? false : (state.timer.isFocused !== false);
-
-  if (book) {
-    if (activeTome) {
-      activeTome.current_page = endPage;
-      book.current_page = endPage;
-    } else if (endPage > book.current_page) {
-      book.current_page = endPage;
-    }
-    if (audioEndMinutes !== null && audioEndMinutes > Number(book.audio_current_minutes || 0)) {
-      book.audio_current_minutes = audioEndMinutes;
-    }
+  if (!pctInput && !(useAudioTracking && audioHInput && audioMInput)) {
+    endPage = Math.max(0, Math.min(totP, Math.round(Number(endPage) || 0)));
   }
-  const pagesRead = Math.max(0, endPage - startPage);
-  state.sessions.unshift({
-    id: Date.now(),
-    book_id: bookId,
-    book_title: book ? book.title : "",
-    book_cover: book ? book.cover_url : "",
-    start_time: new Date().toISOString(),
-    duration_minutes: Math.round(durationMin * 10) / 10,
-    start_page: startPage,
-    end_page: endPage,
-    pages_read: pagesRead,
-    pages_per_hour: Math.round((pagesRead / durationMin) * 600) / 10,
-    is_focused: isFocused
-  });
+
+  if (activeTome) activeTome.current_page = endPage;
 
   state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: state.timer.isFocused };
   saveLocalTimer();
-  saveLocalCache();
+
+  setSyncStatus(true, "Enregistrement…");
+  const res = await window.recordSession({
+    bookId,
+    startPage,
+    endPage,
+    durationMin,
+    isFocused,
+    audioEndMinutes,
+    startedAtMs: Date.now() - totalSec * 1000,
+    fromTimer: true
+  });
   renderReadingView();
 
-  try {
-    setSyncStatus(true, "Enregistrement...");
-    await apiCall("add_session", {
-      book_id: bookId,
-      start_page: startPage,
-      end_page: endPage,
-      duration_minutes: durationMin,
-      is_focused: isFocused,
-      audio_end_minutes: audioEndMinutes
-    });
-    if (activeTome && book) {
-      if (endPage >= totP) {
-        await window.finishActiveGraphicTome(bookId);
-        return;
-      }
-      await apiCall("update_book", { book_id: bookId, data: { magazine_issues: book.magazine_issues } }).catch(() => {});
+  if (activeTome && book) {
+    if (endPage >= totP && !res.queued) {
+      await window.finishActiveGraphicTome(bookId);
+      return;
     }
-    await window.syncFromServer();
-    const reachedEnd = useAudioTracking ? (audioEndMinutes !== null && audioEndMinutes >= audioTotal) : (endPage >= totP);
-    if (reachedEnd && book && book.status === "En cours" && !isGraphicSeriesFormat(book.format)) {
-      window.openFinishBookModal(bookId);
-    }
-  } catch (err) {
-    setSyncStatus(false, "Erreur sync");
-    alert("Erreur lors de la sauvegarde : " + err.message);
+    await apiCall("update_book", { book_id: bookId, data: { magazine_issues: book.magazine_issues } });
+  }
+  await window.syncFromServer();
+  const reachedEnd = useAudioTracking ? (audioEndMinutes !== null && audioEndMinutes >= audioTotal) : (endPage >= totP);
+  if (reachedEnd && book && book.status === "En cours" && !isGraphicSeriesFormat(book.format)) {
+    window.openFinishBookModal(bookId);
   }
 };
 

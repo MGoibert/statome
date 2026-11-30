@@ -533,7 +533,7 @@ window.deleteMyBetaAccount = async function () {
   if (!password) return;
   try {
     await apiCall("delete_my_account", { password });
-    await window.logoutUser();
+    await window.logoutUser(true);
   } catch (e) {
     alert(e.message);
   }
@@ -544,11 +544,16 @@ window.logoutEverywhere = async function () {
   try {
     await apiCall("auth_logout_everywhere", {});
   } catch {}
-  await window.logoutUser();
+  await window.logoutUser(true);
 };
 
-window.logoutUser = async function () {
+window.logoutUser = async function (force = false) {
+  const waiting = window.pendingCount ? window.pendingCount() : 0;
+  if (!force && waiting > 0 && !confirm(`${waiting} enregistrement(s) n'ont pas encore été envoyés (hors ligne). Ils seront perdus si vous vous déconnectez maintenant. Continuer ?`)) {
+    return;
+  }
   window.closeModal();
+  localStorage.removeItem(OUTBOX_KEY);
   localStorage.removeItem(AUTH_TOKEN_KEY);
   localStorage.removeItem(AUTH_USER_KEY);
   localStorage.removeItem(CACHE_KEY);

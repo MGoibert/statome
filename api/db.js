@@ -119,7 +119,7 @@ export function normalizeBook(row) {
     series_name: row.series_name || "",
     series_volume: row.series_volume !== null && row.series_volume !== undefined ? Number(row.series_volume) : null,
     author: row.author || "Auteur inconnu",
-    author_country: row.author_country || "France",
+    author_country: row.author_country || "",
     publisher: row.publisher || "",
     publication_year: row.publication_year ? Number(row.publication_year) : null,
     page_count: Number(row.page_count || 1),

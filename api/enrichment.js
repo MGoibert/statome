@@ -960,7 +960,7 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     series_name: "",
     series_volume: null,
     author: "",
-    author_country: "France",
+    author_country: "",
     publisher: "",
     publication_year: new Date().getFullYear(),
     page_count: isMagazineCode ? 100 : 300,

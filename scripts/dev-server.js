@@ -1,0 +1,105 @@
+/**
+ * Serveur de développement local : sert `public/` et route `/api` vers le vrai code du Worker,
+ * avec une base Postgres en mémoire (PGlite) à la place de Neon. Aucune donnée réelle n'est touchée.
+ *
+ *   npm run dev            → http://localhost:8787 (compte démo : demo@statome.test / demo-statome-1)
+ *   PORT=9000 npm run dev
+ *   OFFLINE_API=1 npm run dev   → l'API renvoie des erreurs réseau (test du mode hors-ligne)
+ */
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { installFakeNeon, TEST_CONN } from "../tests/helpers/fake-neon.js";
+import { handleApiRequest } from "../api/index.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
+const PORT = Number(process.env.PORT || 8787);
+const ENV = {
+  DATABASE_URL: TEST_CONN,
+  JWT_SECRET: "dev-only-secret-0123456789abcdef0123456789abcdef",
+  SETUP_TOKEN: "dev-setup"
+};
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".wasm": "application/wasm"
+};
+
+let offline = process.env.OFFLINE_API === "1";
+await installFakeNeon();
+
+async function api(action, body, token) {
+  const headers = { "cf-connecting-ip": "127.0.0.1" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return handleApiRequest({ query: { action }, headers, body: { action, ...body }, env: ENV, ctx: null });
+}
+
+/** Compte démo avec quelques livres et sessions. */
+async function seed() {
+  const owner = await api("auth_setup", {
+    email: "demo@statome.test", password: "demo-statome-1", display_name: "Démo", setup_token: ENV.SETUP_TOKEN
+  });
+  const token = owner.data.token;
+  const day = 86400000;
+  const books = [
+    { title: "Les Fiancés de l'hiver", series_name: "La Passe-miroir", series_volume: 1, author: "Christelle Dabos", page_count: 520, status: "En cours", genres: ["Imaginaire"], fantasy_subgenres: ["Fantasy"], format: "Broché" },
+    { title: "Projet Dernière Chance", author: "Andy Weir", page_count: 480, status: "En cours", genres: ["Imaginaire"], fantasy_subgenres: ["Science-Fiction"], format: "Liseuse (Kindle / Kobo)" },
+    { title: "Le Nom du vent", series_name: "Chronique du tueur de roi", series_volume: 1, author: "Patrick Rothfuss", page_count: 826, status: "Terminé", genres: ["Imaginaire"], author_country: "États-Unis" },
+    { title: "La Vérité sur l'affaire Harry Quebert", author: "Joël Dicker", page_count: 670, status: "Terminé", genres: ["Thriller & Polar"], author_country: "Suisse" },
+    { title: "Les Sept Maris d'Evelyn Hugo", author: "Taylor Jenkins Reid", page_count: 480, status: "Terminé", genres: ["Romance"], author_country: "États-Unis" },
+    { title: "Dune", series_name: "Dune", series_volume: 1, author: "Frank Herbert", page_count: 830, status: "Bibliothèque", genres: ["Imaginaire"] },
+    { title: "Fourth Wing", author: "Rebecca Yarros", page_count: 600, status: "Wishlist", genres: ["Romance"] }
+  ];
+  const ids = [];
+  for (const b of books) ids.push((await api("add_book", b, token)).data.id);
+  const ratings = [[4.5, 4, 5, 5, 4.5, 4], [4, 4.5, 3.5, 3, 4, 5], [5, 4, 5, 4, 4.5, 4.5]];
+  for (let i = 0; i < 3; i++) {
+    const [g, pacing, chars, world, writing, plot] = ratings[i];
+    await api("update_book", {
+      book_id: ids[2 + i],
+      data: { rating_global: g, rating_pacing: pacing, rating_chars: chars, rating_world: world, rating_writing: writing, rating_plot: plot, finished_at: new Date(Date.now() - (i + 1) * 9 * day).toISOString().slice(0, 10), current_page: books[2 + i].page_count }
+    }, token);
+  }
+  let page = 0;
+  for (let d = 20; d >= 1; d--) {
+    if (d % 3 === 0) continue;
+    const start = Date.now() - d * day + (d % 2 ? 21 : 8) * 3600000 - new Date().getHours() * 3600000;
+    await api("add_session", { book_id: ids[0], start_page: page, end_page: page + 18, duration_minutes: 25 + (d % 4) * 10, started_at: new Date(start).toISOString(), is_focused: d % 2 === 0, client_uuid: `seed-${d}` }, token);
+    page += 18;
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  if (url.pathname === "/__offline") {
+    offline = url.searchParams.get("on") === "1";
+    res.end(`offline=${offline}`);
+    return;
+  }
+  if (url.pathname.startsWith("/api")) {
+    if (offline) {
+      req.socket.destroy();
+      return;
+    }
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    let body = {};
+    try { body = raw ? JSON.parse(raw) : {}; } catch {}
+    const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), String(v)]));
+    headers["cf-connecting-ip"] = "127.0.0.1";
+    const query = Object.fromEntries(url.searchParams.entries());
+    const result = await handleApiRequest({ query, headers, body, env: ENV, ctx: null });
+    res.writeHead(result.status || 200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(result.data));
+    return;
+  }
+  let file = path.join(ROOT, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
+  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(ROOT, "index.html");
+  res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
+  fs.createReadStream(file).pipe(res);
+});
+
+await seed();
+server.listen(PORT, () => {
+  console.log(`StaTome dev → http://localhost:${PORT}  (demo@statome.test / demo-statome-1)`);
+});

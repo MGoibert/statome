@@ -449,7 +449,7 @@
                   if (m.series_volume) patch.series_volume = m.series_volume;
                 }
                 if (m.popularity_score && !b.popularity_score) patch.popularity_score = m.popularity_score;
-                if (m.author_country && m.author_country !== "France") patch.author_country = m.author_country;
+                if (m.author_country) patch.author_country = m.author_country;
                 if (Object.keys(patch).length > 0) {
                   await window.apiCall("update_book", { book_id: b.id, data: patch });
                 }

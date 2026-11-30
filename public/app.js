@@ -83,7 +83,7 @@ let state = {
     isbn: "",
     title: "",
     author: "",
-    author_country: "France",
+    author_country: "",
     series_name: "",
     series_volume: "",
     publisher: "",
@@ -102,7 +102,7 @@ let state = {
     magazine_est_current_label: "",
     magazine_ref_number: null,
     magazine_ref_date: "",
-    genres: "Fantasy",
+    genres: "",
     tags: "",
     ai_debug: "",
     fantasy_subgenres: [],
@@ -301,42 +301,274 @@ function getAuthUser() {
   }
 }
 
-async function apiCall(action, payload = null) {
+// ==========================================
+// API & FILE D'ATTENTE HORS-LIGNE
+// ==========================================
+// Les écritures « de suivi » sont mises en file si le réseau manque, puis rejouées dans l'ordre.
+// Les sessions et notes portent un `client_uuid` : un rejeu ne crée jamais de doublon côté serveur.
+const OUTBOX_KEY = "statome_outbox_v1";
+const QUEUEABLE_ACTIONS = new Set([
+  "add_session", "add_note", "update_book", "delete_session", "delete_note",
+  "save_goals", "save_radar_prefs", "save_timer", "clear_timer"
+]);
+
+function newClientUuid() {
+  if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function loadOutbox() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOutbox(list) {
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+function pendingCount() {
+  return loadOutbox().length;
+}
+window.pendingCount = pendingCount;
+
+/** Appel réseau brut. Lève `err.network = true` si le serveur est injoignable. */
+async function rawApiCall(action, payload) {
   const isGet = !payload && (action === "bootstrap" || action === "auth_status");
-  const url = `/api?action=${action}`;
   const token = getAuthToken();
   const headers = { "Content-Type": "application/json" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-
-  const resp = await fetch(url, {
-    method: isGet ? "GET" : "POST",
-    headers,
-    body: isGet ? undefined : JSON.stringify({ action, tz_offset_min: new Date().getTimezoneOffset(), ...payload })
-  });
-  const data = await resp.json();
+  let resp;
+  try {
+    resp = await fetch(`/api?action=${encodeURIComponent(action)}`, {
+      method: isGet ? "GET" : "POST",
+      headers,
+      body: isGet ? undefined : JSON.stringify({ action, tz_offset_min: new Date().getTimezoneOffset(), ...payload })
+    });
+  } catch (e) {
+    const err = new Error("Pas de connexion internet.");
+    err.network = true;
+    throw err;
+  }
+  let data = {};
+  try {
+    data = await resp.json();
+  } catch {
+    const err = new Error("Le serveur ne répond pas correctement. Réessayez.");
+    err.network = resp.status >= 500;
+    throw err;
+  }
   if (resp.status === 401 || data.auth_required) {
-    const err = new Error(data.error || "Authentification requise");
+    const err = new Error(data.error || "Session expirée, veuillez vous reconnecter.");
     err.authRequired = true;
     throw err;
   }
-  if (!data.ok) throw new Error(data.error || "Erreur serveur");
+  if (!data.ok) {
+    const err = new Error(data.error || "Erreur serveur");
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+async function apiCall(action, payload = null) {
+  if ((action === "add_session" || action === "add_note") && payload && !payload.client_uuid) {
+    payload = { ...payload, client_uuid: newClientUuid() };
+  }
+  // Une session/note encore en file d'attente est simplement retirée de la file.
+  if ((action === "delete_session" || action === "delete_note") && payload && payload.client_uuid) {
+    const box = loadOutbox();
+    const kept = box.filter((op) => !(op.payload && op.payload.client_uuid === payload.client_uuid));
+    if (kept.length !== box.length) {
+      saveOutbox(kept);
+      return { ok: true, queued: true };
+    }
+  }
+  const outbox = loadOutbox();
+  const mustQueueBehind = QUEUEABLE_ACTIONS.has(action) && outbox.length > 0;
+  if (!mustQueueBehind) {
+    try {
+      const data = await rawApiCall(action, payload);
+      invalidateRadarIfNeeded(action, payload);
+      return data;
+    } catch (err) {
+      if (!(err.network && QUEUEABLE_ACTIONS.has(action))) throw err;
+    }
+  }
+  // Hors-ligne (ou file non vide, pour garder l'ordre) : mise en file
+  outbox.push({ action, payload: payload || {}, queued_at: Date.now() });
+  saveOutbox(outbox);
+  invalidateRadarIfNeeded(action, payload);
+  setSyncStatus(false, `Hors ligne · ${outbox.length} en attente`);
+  return { ok: true, queued: true };
+}
+
+function invalidateRadarIfNeeded(action, payload) {
   if (
     ["update_book", "delete_book", "import_books_batch"].includes(action) ||
     (action === "add_book" && (!payload || !payload._keepRadar))
   ) {
     state.radarData = null;
   }
-  return data;
 }
+
+/**
+ * Rejoue la file dans l'ordre. S'arrête à la première erreur réseau.
+ * Une opération refusée par le serveur (ex. livre supprimé entre-temps) est abandonnée.
+ * @returns {Promise<boolean>} true si la file est vide à la fin
+ */
+let flushing = null;
+async function flushOutbox() {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    let box = loadOutbox();
+    while (box.length > 0) {
+      const op = box[0];
+      try {
+        await rawApiCall(op.action, op.payload);
+      } catch (err) {
+        if (err.network) return false;
+        if (err.authRequired) throw err;
+        console.warn("Opération hors-ligne abandonnée :", op.action, err.message);
+      }
+      box = loadOutbox().slice(1);
+      saveOutbox(box);
+    }
+    return true;
+  })();
+  try {
+    return await flushing;
+  } finally {
+    flushing = null;
+  }
+}
+window.flushOutbox = flushOutbox;
+
+window.addEventListener("online", () => window.syncFromServer(false));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && pendingCount() > 0) window.syncFromServer(false);
+});
+
+/** Date locale `YYYY-MM-DD` d'un instant (ms). */
+function localIsoDate(ms) {
+  return localDateKey(new Date(ms));
+}
+
+/**
+ * Enregistre une session de lecture : mise à jour locale immédiate (progression, historique),
+ * puis envoi au serveur (ou mise en file hors-ligne).
+ */
+window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, fromTimer = false }) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  const duration = Math.max(0.5, Math.round(Number(durationMin || 0) * 100) / 100);
+  const startMs = startedAtMs || (Date.now() - duration * 60000);
+  const pagesRead = Math.max(0, Number(endPage) - Number(startPage));
+  const clientUuid = newClientUuid();
+
+  state.sessions.unshift({
+    id: `local-${clientUuid}`,
+    client_uuid: clientUuid,
+    pending: true,
+    book_id: Number(bookId),
+    book_title: book ? book.title : "",
+    book_cover: book ? book.cover_url : "",
+    start_time: new Date(startMs).toISOString(),
+    end_time: new Date(startMs + duration * 60000).toISOString(),
+    duration_minutes: duration,
+    start_page: Number(startPage),
+    end_page: Number(endPage),
+    pages_read: pagesRead,
+    pages_per_hour: Math.round((pagesRead / duration) * 600) / 10,
+    is_focused: isFocused !== false
+  });
+  if (book) {
+    if (Number(endPage) > Number(book.current_page || 0)) book.current_page = Number(endPage);
+    if (audioEndMinutes !== null && audioEndMinutes > Number(book.audio_current_minutes || 0)) {
+      book.audio_current_minutes = audioEndMinutes;
+    }
+    if (["Bibliothèque", "Wishlist"].includes(book.status)) book.status = "En cours";
+    if (!book.started_at) book.started_at = localIsoDate(startMs);
+  }
+  saveLocalCache();
+
+  return apiCall("add_session", {
+    client_uuid: clientUuid,
+    book_id: Number(bookId),
+    start_page: Number(startPage),
+    end_page: Number(endPage),
+    duration_minutes: duration,
+    is_focused: isFocused !== false,
+    audio_end_minutes: audioEndMinutes,
+    started_at: new Date(startMs).toISOString(),
+    from_timer: fromTimer
+  });
+};
+
+/** Enregistre une note/citation (locale immédiate puis serveur ou file d'attente). */
+window.recordNote = async function ({ bookId, noteType, pageNumber = null, chapterNumber = null, content }) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  const clientUuid = newClientUuid();
+  state.notes.unshift({
+    id: `local-${clientUuid}`,
+    client_uuid: clientUuid,
+    pending: true,
+    book_id: Number(bookId),
+    book_title: book ? book.title : "",
+    created_at: new Date().toISOString(),
+    page_number: pageNumber,
+    chapter_number: chapterNumber,
+    note_type: noteType,
+    content
+  });
+  saveLocalCache();
+  return apiCall("add_note", {
+    client_uuid: clientUuid,
+    book_id: Number(bookId),
+    note_type: noteType,
+    page_number: pageNumber,
+    chapter_number: chapterNumber,
+    content
+  });
+};
+
+/** Supprime une session (ou la retire de la file si elle n'a jamais été envoyée). */
+window.removeSession = async function (sessionId) {
+  const s = state.sessions.find((x) => String(x.id) === String(sessionId));
+  state.sessions = state.sessions.filter((x) => String(x.id) !== String(sessionId));
+  saveLocalCache();
+  if (s && s.pending) return apiCall("delete_session", { client_uuid: s.client_uuid });
+  return apiCall("delete_session", { session_id: Number(sessionId) });
+};
+
+window.removeNote = async function (noteId) {
+  const n = state.notes.find((x) => String(x.id) === String(noteId));
+  state.notes = state.notes.filter((x) => String(x.id) !== String(noteId));
+  saveLocalCache();
+  if (n && n.pending) return apiCall("delete_note", { client_uuid: n.client_uuid });
+  return apiCall("delete_note", { note_id: Number(noteId) });
+};
 
 window.syncFromServer = async function (manual = false) {
   if (!getAuthToken()) {
     await window.checkAuthAndBoot();
     return;
   }
-  setSyncStatus(true, "Sync Neon...");
+  setSyncStatus(true, "Synchronisation…");
   try {
-    const data = await apiCall("bootstrap");
+    // 1. Envoyer d'abord ce qui attend : tant que la file n'est pas vide, on garde l'état local.
+    const flushed = await flushOutbox();
+    if (!flushed) {
+      setSyncStatus(false, `Hors ligne · ${pendingCount()} en attente`);
+      showAppShell(true);
+      renderCurrentTab();
+      return;
+    }
+    const data = await rawApiCall("bootstrap");
     state.books = data.books || [];
     state.sessions = data.sessions || [];
     state.notes = data.notes || [];
@@ -388,8 +620,13 @@ window.syncFromServer = async function (manual = false) {
       await window.checkAuthAndBoot();
       return;
     }
-    setSyncStatus(false, "Hors-Ligne");
-    if (manual) alert("Impossible de joindre Neon : " + err.message);
+    const waiting = pendingCount();
+    setSyncStatus(false, waiting > 0 ? `Hors ligne · ${waiting} en attente` : "Hors ligne");
+    if (manual) {
+      alert(err.network
+        ? "Pas de connexion pour le moment. Vos lectures restent enregistrées sur cet appareil et seront envoyées automatiquement."
+        : err.message);
+    }
   }
 };
 

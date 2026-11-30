@@ -505,7 +505,7 @@ function populateDraftFromMeta(meta, opts = {}) {
     : (meta.detected_issue_number ? String(meta.detected_issue_number) : state.addDraft.magazine_issues_raw);
   let resolvedGenres = Array.isArray(meta.genres) && meta.genres.length > 0
     ? meta.genres.join(", ")
-    : (meta.genres || (isGraphicSeriesFormat(resolvedFormat) ? "Manga / BD & Graphique" : "Fantasy"));
+    : (meta.genres || (isGraphicSeriesFormat(resolvedFormat) ? "Manga / BD & Graphique" : ""));
   if (isGraphicSeriesFormat(resolvedFormat)) {
     const gList = String(resolvedGenres || "").split(",").map((x) => x.trim()).filter(Boolean);
     if (!gList.some((g) => /manga|bd|graphique/i.test(g))) {
@@ -518,7 +518,7 @@ function populateDraftFromMeta(meta, opts = {}) {
     isbn: meta.isbn || state.addDraft.isbn || "",
     title: resolvedTitle,
     author: keepAuthor || meta.author || "",
-    author_country: meta.author_country || "France",
+    author_country: meta.author_country || "",
     series_name: resolvedSeriesName,
     series_volume: isGraphicSeriesFormat(resolvedFormat)
       ? ""
@@ -1187,12 +1187,12 @@ let extAutocompleteSeq = 0;
 window.setQuickAddFormat = function (fmt) {
   state.quickFormatChoice = fmt;
   state.addDraft.format = fmt;
-  if (isMagazineFormat(fmt) && (!state.addDraft.genres || state.addDraft.genres === "Fantasy")) {
+  if (isMagazineFormat(fmt) && !state.addDraft.genres) {
     state.addDraft.genres = "Presse & Magazines";
     const gEl = document.getElementById("add-genres");
     if (gEl) gEl.value = "Presse & Magazines";
   } else if (isGraphicSeriesFormat(fmt)) {
-    if (!state.addDraft.genres || state.addDraft.genres === "Fantasy") {
+    if (!state.addDraft.genres) {
       state.addDraft.genres = "Manga / BD & Graphique";
       const gEl = document.getElementById("add-genres");
       if (gEl) gEl.value = "Manga / BD & Graphique";
@@ -2033,7 +2033,7 @@ window.submitNewBook = async function () {
     isbn: d.isbn.trim() || null,
     title: d.title.trim(),
     author: d.author.trim() || "Auteur inconnu",
-    author_country: d.author_country.trim() || "France",
+    author_country: d.author_country.trim(),
     series_name: resolvedSeriesName,
     series_volume: !isGraphicDraft && d.series_volume !== "" && Number(d.series_volume) > 0 ? Number(d.series_volume) : null,
     publisher: d.publisher.trim() || null,

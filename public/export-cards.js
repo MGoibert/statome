@@ -94,12 +94,19 @@
       };
     });
 
+    // Pas de conclusion sans données suffisantes (3 livres notés par critère) ni sans écart réel entre critères
+    const MIN_RATED_PER_CRITERION = 3;
+    const MIN_SCORE_SPREAD = 0.05;
+    const criterionScore = (c) => c.corr * 0.65 + (c.avgTop / 5) * 0.35;
     const rankedCriteria = [...criteriaStats]
-      .filter((c) => c.count >= 2)
-      .sort((a, b) => (b.corr * 0.65 + (b.avgTop / 5) * 0.35) - (a.corr * 0.65 + (a.avgTop / 5) * 0.35));
-
-    const topDriver = rankedCriteria[0] || null;
-    const forgivenCriterion = rankedCriteria.length >= 2 ? rankedCriteria[rankedCriteria.length - 1] : null;
+      .filter((c) => c.count >= MIN_RATED_PER_CRITERION)
+      .sort((a, b) => criterionScore(b) - criterionScore(a));
+    const scoreSpread = rankedCriteria.length >= 2
+      ? criterionScore(rankedCriteria[0]) - criterionScore(rankedCriteria[rankedCriteria.length - 1])
+      : 0;
+    const criteriaTied = rankedCriteria.length >= 2 && scoreSpread < MIN_SCORE_SPREAD;
+    const topDriver = rankedCriteria.length >= 2 && !criteriaTied ? rankedCriteria[0] : null;
+    const forgivenCriterion = topDriver ? rankedCriteria[rankedCriteria.length - 1] : null;
 
     // 2. Dynamique de vitesse au fil d'un livre (Début / Milieu / Fin)
     const thirds = {
@@ -234,7 +241,14 @@
       ? finishedBooks.filter((b) => Boolean(b.series_name)).length / finishedBooks.length
       : 0;
     let archetype = { title: "Explorateur Littéraire", emoji: "🧭", desc: "Tu construis un profil curieux et équilibré au fil de tes lectures." };
-    if (peakTimeSlot.id === "night" && peakTimeSlot.pct >= 30) {
+    const enoughHabitData = totalMinutes >= 180 && finishedBooks.length >= 3;
+    if (!enoughHabitData) {
+      archetype = {
+        title: "Profil en construction",
+        emoji: "🌱",
+        desc: "Encore quelques sessions et livres terminés (3 livres, 3 h de lecture) pour révéler ton archétype."
+      };
+    } else if (peakTimeSlot.id === "night" && peakTimeSlot.pct >= 30) {
       archetype = { title: "Noctambule Immersif", emoji: "🌙", desc: "C'est quand tout s'éteint que tu plonges le plus profondément dans tes romans." };
     } else if (sagaShare >= 0.55) {
       archetype = { title: "Dévoreur de Sagas", emoji: "🐉", desc: "Tu aimes les grands univers au long cours où l'on s'attache sur plusieurs tomes." };
@@ -260,6 +274,7 @@
       avgRating,
       criteriaStats,
       rankedCriteria,
+      criteriaTied,
       topDriver,
       forgivenCriterion,
       speedCurve,

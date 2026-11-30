@@ -223,11 +223,11 @@ window.saveQuickNote = async function (bookId) {
   const page_number = Number(document.getElementById("m-note-page").value || 0);
   const chapter_number = Number(document.getElementById("m-note-chap").value || 0);
   window.closeModal();
-  await apiCall("add_note", {
-    book_id: bookId,
-    note_type,
-    page_number: page_number > 0 ? page_number : null,
-    chapter_number: chapter_number > 0 ? chapter_number : null,
+  await window.recordNote({
+    bookId,
+    noteType: note_type,
+    pageNumber: page_number > 0 ? page_number : null,
+    chapterNumber: chapter_number > 0 ? chapter_number : null,
     content
   });
   await window.syncFromServer();
@@ -318,7 +318,17 @@ window.openManualSessionModal = function (bookId, inputMode = "default") {
       </button>
     </div>
     <label>Durée réelle de la session (minutes)</label>
-    <input type="number" id="m-sess-dur" value="30" />
+    <input type="number" id="m-sess-dur" value="30" min="1" />
+    <div class="grid-2">
+      <div>
+        <label>Jour</label>
+        <input type="date" id="m-sess-date" value="${localDateKey(new Date())}" max="${localDateKey(new Date())}" />
+      </div>
+      <div>
+        <label>Heure de début</label>
+        <input type="time" id="m-sess-time" value="${String(new Date().getHours()).padStart(2, "0")}:00" />
+      </div>
+    </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
       <button class="btn btn-primary" onclick="window.saveManualSession(${book.id}, '${isPctMode ? "pct" : "default"}')">💾 Ajouter</button>
       <button class="btn" onclick="window.closeModal()">Annuler</button>
@@ -361,8 +371,25 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
     end_page = Number(document.getElementById("m-sess-end").value || start_page);
   }
 
+  const dateVal = document.getElementById("m-sess-date")?.value || "";
+  const timeVal = document.getElementById("m-sess-time")?.value || "";
+  let startedAtMs = null;
+  if (dateVal) {
+    const parsed = new Date(`${dateVal}T${timeVal || "12:00"}`).getTime();
+    if (!isNaN(parsed)) startedAtMs = Math.min(parsed, Date.now() - duration_minutes * 60000);
+  }
+
   window.closeModal();
-  await apiCall("add_session", { book_id: bookId, start_page, end_page, duration_minutes, is_focused, audio_end_minutes });
+  await window.recordSession({
+    bookId,
+    startPage: start_page,
+    endPage: end_page,
+    durationMin: duration_minutes,
+    isFocused: is_focused,
+    audioEndMinutes: audio_end_minutes,
+    startedAtMs
+  });
+  renderCurrentTab();
   await window.syncFromServer();
   const reachedEnd = useAudioTracking ? (audio_end_minutes !== null && audio_end_minutes >= audioTotal) : (end_page >= totP);
   if (reachedEnd && book && book.status === "En cours") {
@@ -932,7 +959,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
             </div>
             <div>
               <label>Pays auteur</label>
-              <input id="m-ed-country" value="${escapeHtml(book.author_country || "France")}" />
+              <input id="m-ed-country" value="${escapeHtml(book.author_country || "")}" />
             </div>
             <div>
               <label>Note comm. (/5)</label>
@@ -1015,7 +1042,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
                 <span>${escapeHtml(n.content)}</span>
               </div>
               <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" title="Exporter en Carte Citation" onclick="window.exportQuoteStory(${n.id})">📸</button>
-              <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteNoteFromDetail(${n.id}, ${book.id})">🗑️</button>
+              <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteNoteFromDetail('${escapeJsAttr(String(n.id))}', ${book.id})">🗑️</button>
             </div>
           `).join("")
         : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune note enregistrée.</div>`
@@ -1031,7 +1058,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
                 <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
                   <b>${dStr}</b> (${mTag}) : +${s.pages_read} p. (p.${s.start_page}→${s.end_page}) • ${s.duration_minutes} min • ⚡ ${s.pages_per_hour} p/h
                 </div>
-                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteSessionFromDetail(${s.id}, ${book.id})">✕</button>
+                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteSessionFromDetail('${escapeJsAttr(String(s.id))}', ${book.id})">✕</button>
               </div>
             `;
           }).join("")
@@ -1813,7 +1840,7 @@ window.saveBookEdits = async function (bookId) {
     pal_year,
     started_at: startedVal,
     finished_at: finishedVal,
-    author_country: g("m-ed-country").trim() || "France",
+    author_country: g("m-ed-country").trim(),
     popularity_score: g("m-ed-pop") !== "" ? Number(g("m-ed-pop")) : null,
     genres: Array.isArray(state.editModalGenres) ? state.editModalGenres : [],
     tags: g("m-ed-tags").split(",").map((s) => s.trim()).filter(Boolean),
@@ -1921,25 +1948,28 @@ window.addNoteFromDetail = async function (bookId) {
   const note_type = document.getElementById("md-note-type").value;
   const page_number = Number(document.getElementById("md-note-page").value || 0);
   const chapter_number = Number(document.getElementById("md-note-chap")?.value || 0);
-  await apiCall("add_note", {
-    book_id: bookId,
-    note_type,
-    page_number: page_number > 0 ? page_number : null,
-    chapter_number: chapter_number > 0 ? chapter_number : null,
+  await window.recordNote({
+    bookId,
+    noteType: note_type,
+    pageNumber: page_number > 0 ? page_number : null,
+    chapterNumber: chapter_number > 0 ? chapter_number : null,
     content
   });
+  window.openBookDetailModal(bookId, "notes");
   await window.syncFromServer();
   window.openBookDetailModal(bookId, "notes");
 };
 
 window.deleteNoteFromDetail = async function (noteId, bookId) {
-  await apiCall("delete_note", { note_id: noteId });
+  await window.removeNote(noteId);
+  window.openBookDetailModal(bookId, "notes");
   await window.syncFromServer();
   window.openBookDetailModal(bookId, "notes");
 };
 
 window.deleteSessionFromDetail = async function (sessionId, bookId) {
-  await apiCall("delete_session", { session_id: sessionId });
+  await window.removeSession(sessionId);
+  window.openBookDetailModal(bookId, "notes");
   await window.syncFromServer();
   window.openBookDetailModal(bookId, "notes");
 };

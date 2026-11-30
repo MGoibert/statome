@@ -1,0 +1,35 @@
+/**
+ * Outils E2E : pilote le Chrome installé (puppeteer-core) contre le serveur de dev (`npm run dev`).
+ * Variables : E2E_URL (défaut http://localhost:8787), CHROME_PATH.
+ */
+import puppeteer from "puppeteer-core";
+
+export const BASE_URL = process.env.E2E_URL || "http://localhost:8787";
+const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+export async function launch() {
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-first-run"] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  return { browser, page, errors };
+}
+
+export async function login(page, email = "demo@statome.test", password = "demo-statome-1") {
+  await page.goto(BASE_URL, { waitUntil: "networkidle0" });
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(BASE_URL, { waitUntil: "networkidle0" });
+  await page.waitForSelector("#login-email");
+  await page.type("#login-email", email);
+  await page.type("#login-pass", password);
+  await page.evaluate(() => window.submitLogin());
+  await page.waitForFunction(() => window.state && window.state.books.length > 0, { timeout: 10000 });
+}
+
+export async function setOffline(on) {
+  await fetch(`${BASE_URL}/__offline?on=${on ? 1 : 0}`);
+}
+
+export const wait = (ms) => new Promise((r) => setTimeout(r, ms));

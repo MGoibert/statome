@@ -6,9 +6,12 @@
   "scripts": {
     "build": "node inject-env.js",
     "test": "node --test tests/",
-    "check": "node scripts/check-syntax.js"
+    "check": "node scripts/check-syntax.js",
+    "dev": "node scripts/dev-server.js",
+    "e2e": "node --test tests-e2e/"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.2.17"
+    "@electric-sql/pglite": "0.2.17",
+    "puppeteer-core": "23.11.1"
   }
 }
