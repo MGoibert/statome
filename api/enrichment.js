@@ -1191,6 +1191,37 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
   }
   result.taxonomy_v = TAXONOMY_VERSION;
 
+  // Garde-fou Manga / BD / Comics : les éditeurs spécialisés & labels officiels priment sur un classement "Fantasy" / "Action"
+  const graphicPubRe = /\b(?:kana|gl[ée]nat|ki-oon|pika\s*[ée]dition|pika|kaz[ée]|crunchyroll|kurokawa|tonkam|akata|soleil\s+manga|panini\s+(?:manga|comics)|urban\s+comics|hi\s*comics|bliss\s+comics|dupuis|dargaud|le\s+lombard|casterman|shueisha|kodansha|shogakukan|viz\s+media|mangetsu|noeve\s+grafx|meian|nobi\s+nobi|ototo|doki-doki|komikku|vegas\s+manga|vega-dupuis)\b/i;
+  const graphicLabelRe = /\b(?:manga|sh[oō]nen|seinen|sh[oō]jo|josei|manhwa|webtoon|bande\s+dessin[ée]e|bandes\s+dessin[ée]es|comics|graphic\s+novel|roman\s+graphique)\b/i;
+  const isClearGraphicWork =
+    !looksLikeMagazine &&
+    (graphicPubRe.test(`${result.publisher || ""} ${bnfData.collection || ""}`) ||
+      graphicLabelRe.test(`${structuredLabels.join(" ")} ${bnfData.collection || ""}`));
+  if (isClearGraphicWork) {
+    result.genres = ["Manga / BD & Graphique"];
+    const validGraphicSubs = new Set(GENRE_TAXONOMY["Manga / BD & Graphique"] || []);
+    const keptSubs = (result.fantasy_subgenres || []).filter((sg) => validGraphicSubs.has(sg));
+    if (keptSubs.length > 0) {
+      result.fantasy_subgenres = keptSubs;
+    } else {
+      const probeG = `${structuredText} ${result.publisher || ""} ${combinedSummary}`.toLowerCase();
+      if (/\b(?:sh[oō]nen|shueisha|weekly shonen|naruto|one piece|bleach|dragon ball|my hero academia|demon slayer|jujutsu|hunter x hunter|fullmetal|attaque des titans|attack on titan|chainsaw man|death note|fairy tail)\b/i.test(probeG)) {
+        result.fantasy_subgenres = ["Manga Shōnen"];
+      } else if (/\b(?:seinen|berserk|vinland|vagabond|monster|akira|tokyo ghoul|kingdom|20th century)\b/i.test(probeG)) {
+        result.fantasy_subgenres = ["Manga Seinen"];
+      } else if (/\b(?:sh[oō]jo|josei|nana|fruits basket|sailor moon)\b/i.test(probeG)) {
+        result.fantasy_subgenres = ["Manga Shōjo / Josei"];
+      } else if (/\b(?:comics|marvel|dc comics|urban comics|panini comics|batman|spider-man|walking dead|saga)\b/i.test(probeG)) {
+        result.fantasy_subgenres = ["Comics"];
+      } else if (/\b(?:dupuis|dargaud|lombard|casterman|franco-belge|bande dessin[ée]e)\b/i.test(probeG)) {
+        result.fantasy_subgenres = ["BD Franco-Belge"];
+      } else {
+        result.fantasy_subgenres = [];
+      }
+    }
+  }
+
   if (looksLikeMagazine && !parsedLink.detectedFormat) {
     result.format = "Magazine / Revue";
     result.detected_format = "Magazine / Revue";

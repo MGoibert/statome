@@ -1082,7 +1082,10 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           <div style="font-size:0.74rem;color:#94A3B8;margin-top:3px;">${headerMetaParts}</div>
         </div>
       </div>
-      <button class="btn" style="padding:4px 10px;flex-shrink:0;" onclick="window.closeModal()">✕</button>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button class="btn btn-danger" style="padding:4px 9px;font-size:0.8rem;" title="Supprimer cette fiche" onclick="window.removeBook(${book.id})">🗑️</button>
+        <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      </div>
     </div>
 
     <div class="pills-row" style="margin:10px 0 8px;">

@@ -503,9 +503,15 @@ function populateDraftFromMeta(meta, opts = {}) {
   const resolvedIssuesRaw = opts.clearIssuesRaw
     ? ""
     : (meta.detected_issue_number ? String(meta.detected_issue_number) : state.addDraft.magazine_issues_raw);
-  const resolvedGenres = Array.isArray(meta.genres) && meta.genres.length > 0
+  let resolvedGenres = Array.isArray(meta.genres) && meta.genres.length > 0
     ? meta.genres.join(", ")
     : (meta.genres || (isGraphicSeriesFormat(resolvedFormat) ? "Manga / BD & Graphique" : "Fantasy"));
+  if (isGraphicSeriesFormat(resolvedFormat)) {
+    const gList = String(resolvedGenres || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (!gList.some((g) => /manga|bd|graphique/i.test(g))) {
+      resolvedGenres = "Manga / BD & Graphique";
+    }
+  }
 
   state.addDraft = {
     ...state.addDraft,
@@ -633,7 +639,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=63");
+    await loadScriptOnce("/zbar-wasm.js?v=64");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {

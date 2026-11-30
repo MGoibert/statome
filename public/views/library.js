@@ -688,8 +688,19 @@ function renderReleasesRadarHtml(resultsEl) {
   }
 
   const r = state.radarData || { upcoming: [], recent: [], tracked_authors: [], tracked_sagas_count: 0 };
-  const upcoming = r.upcoming || [];
-  const recent = r.recent || [];
+  const qRel = String(state.libSearch || "").toLowerCase().trim();
+  const matchesRelQuery = (it) => {
+    if (!qRel) return true;
+    return (
+      String(it.title || "").toLowerCase().includes(qRel) ||
+      String(it.author || "").toLowerCase().includes(qRel) ||
+      String(it.series_name || "").toLowerCase().includes(qRel) ||
+      String(it.reason || "").toLowerCase().includes(qRel) ||
+      (Array.isArray(it.genres) && it.genres.some((g) => String(g || "").toLowerCase().includes(qRel)))
+    );
+  };
+  const upcoming = (r.upcoming || []).filter(matchesRelQuery);
+  const recent = (r.recent || []).filter(matchesRelQuery);
   const trackedAuthors = r.tracked_authors || [];
 
   resultsEl.innerHTML = `
@@ -1111,13 +1122,15 @@ function renderLibraryView() {
   }
 
   const toolbarRow = document.getElementById("lib-toolbar-row");
-  if (toolbarRow) toolbarRow.style.display = (isBooksMode || isSagas) ? "flex" : "none";
+  if (toolbarRow) toolbarRow.style.display = "flex";
 
   const searchInputEl = document.getElementById("lib-search-input");
   if (searchInputEl) {
-    searchInputEl.placeholder = isSagas
-      ? "🔍 Rechercher une saga, série manga/BD ou auteur..."
-      : "🔍 Titre, auteur, saga, trope...";
+    searchInputEl.placeholder = isReleases
+      ? "🔍 Filtrer les sorties par titre, auteur ou saga..."
+      : (isSagas
+        ? "🔍 Rechercher une saga, série manga/BD ou auteur..."
+        : "🔍 Titre, auteur, saga, trope...");
   }
 
   const advBtn = document.getElementById("lib-adv-btn");
