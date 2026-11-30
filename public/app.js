@@ -21,7 +21,7 @@ const {
   normalizeBookStatus
 } = window.STATOME_TAXONOMY;
 
-const { icon, toast, confirmDialog, promptDialog, infoDialog } = window.STATOME_UI;
+const { icon, toast, confirmDialog, promptDialog, infoDialog, cover: renderCover } = window.STATOME_UI;
 
 const {
   escapeHtml,
@@ -63,6 +63,7 @@ let state = {
   radarAuthorSuggestions: [],
   radarAuthorSearching: false,
   libFilter: "Tous",
+  libPalOnly: false,
   libSearch: "",
   libAdvOpen: false,
   libSort: "recent", // "recent" | "finished" | "rating" | "pages_desc" | "pages_asc" | "title" | "author"
@@ -126,7 +127,7 @@ let state = {
   statsScope: "read",
   statsTimeFilter: "all",
   statsSubTab: "summary", // "summary" | "calendar" | "dna" | "rhythm" | "catalog" | "ratings"
-  calMode: "week",
+  calMode: "month",
   weekOffset: 0,
   monthOffset: 0,
   yearOffset: 0,
@@ -614,6 +615,7 @@ window.syncFromServer = async function (manual = false) {
     setSyncStatus(false, "Synchronisé");
     showAppShell(true);
     renderCurrentTab();
+    setTimeout(backfillMissingCovers, 1500);
   } catch (err) {
     if (err.authRequired) {
       localStorage.removeItem(AUTH_TOKEN_KEY);
@@ -633,6 +635,73 @@ window.syncFromServer = async function (manual = false) {
     }
   }
 };
+
+// ==========================================
+// COUVERTURES MANQUANTES : récupération automatique (Apple Books FR) puis enregistrement
+// ==========================================
+const COVER_TRIES_KEY = "statome_cover_tries_v1";
+const COVER_RETRY_MS = 7 * 86400000;
+let coverBackfillRunning = false;
+
+function readCoverTries() {
+  try {
+    return JSON.parse(localStorage.getItem(COVER_TRIES_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+async function findCoverForBook(book) {
+  const T = window.STATOME_TEXT;
+  const bare = T.cleanTitleBare(book.title || "");
+  const author = normalizePrimaryAuthorClient(book.author || "");
+  const items = await fetchAppleBooksFrClient(`${bare} ${author}`.trim(), 8);
+  const wantTitle = normStr(bare);
+  const authTok = T.authorLastNameToken(author);
+  const unknownAuthor = !authTok || /inconnu|collectif|redaction/.test(normStr(author));
+  const ok = items.filter((it) => {
+    if (!it.cover_url || T.looksForeignTitle(it.title)) return false;
+    const t = normStr(T.cleanTitleBare(it.title));
+    const titleOk = t.includes(wantTitle) || wantTitle.includes(t);
+    const authorOk = unknownAuthor || normStr(it.author).includes(authTok);
+    return titleOk && authorOk;
+  });
+  return ok.length > 0 ? ok[0].cover_url : "";
+}
+
+async function backfillMissingCovers() {
+  if (coverBackfillRunning || !navigator.onLine || !getAuthToken()) return;
+  const tries = readCoverTries();
+  const now = Date.now();
+  const todo = state.books
+    .filter((b) => !b.cover_url && b.title && !isMagazineFormat(b.format) && !(tries[b.id] && now - tries[b.id] < COVER_RETRY_MS))
+    .slice(0, 12);
+  if (todo.length === 0) return;
+  coverBackfillRunning = true;
+  let found = 0;
+  try {
+    for (let i = 0; i < todo.length; i += 2) {
+      await Promise.all(todo.slice(i, i + 2).map(async (b) => {
+        tries[b.id] = Date.now();
+        try {
+          const url = await findCoverForBook(b);
+          if (!url) return;
+          b.cover_url = url;
+          found++;
+          await apiCall("update_book", { book_id: b.id, data: { cover_url: url } });
+        } catch {}
+      }));
+    }
+  } finally {
+    coverBackfillRunning = false;
+    try { localStorage.setItem(COVER_TRIES_KEY, JSON.stringify(tries)); } catch {}
+  }
+  if (found > 0) {
+    saveLocalCache();
+    if (!document.querySelector("dialog[open]")) renderCurrentTab();
+  }
+}
+window.backfillMissingCovers = backfillMissingCovers;
 
 function expandBooksForStats(booksList = state.books) {
   const out = [];
@@ -727,6 +796,8 @@ function computeSpeeds(bookId = null) {
     chillCount: chillAll.length
   };
 }
+
+window.computeSpeedsForDna = () => computeSpeeds();
 
 function formatAudioHM(totalMinutes) {
   const m = Math.max(0, Math.round(Number(totalMinutes || 0)));

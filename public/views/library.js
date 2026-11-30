@@ -240,10 +240,7 @@ function renderSagaDetailTimeline(seriesName, externalVolumes = [], loadingExter
         const col = STATUS_COLORS[b.status] || "#64748B";
         return `
           <div onclick="window.openBookDetailModal(${b.id}, 'info', true)" style="cursor:pointer;display:flex;gap:10px;align-items:center;background:rgba(30,41,59,0.75);padding:9px 10px;border-radius:10px;border:1px solid ${col}55;">
-            ${b.cover_url
-              ? `<img src="${escapeHtml(b.cover_url)}" style="width:42px;height:62px;object-fit:cover;border-radius:5px;flex-shrink:0;" />`
-              : `<div style="width:42px;height:62px;background:#334155;border-radius:5px;display:flex;align-items:center;justify-content:center;">📖</div>`
-            }
+            ${renderCover({ url: b.cover_url, title: b.title, w: 42, h: 62, radius: 5 })}
             <div style="flex:1;min-width:0;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:2px;">
                 <span style="font-size:0.73rem;font-weight:700;color:var(--primary-light);">${b.series_volume ? `Tome ${b.series_volume}` : "Hors-série"}</span>
@@ -515,10 +512,7 @@ window.openPalPickerModal = function (redraw = true) {
               <div style="background:rgba(15,23,42,0.68);padding:10px;border-radius:12px;border:1px solid var(--border);">
                 <div style="display:flex;gap:10px;align-items:center;">
                   <div onclick="window.openBookDetailModal(${b.id}, 'info', true)" style="cursor:pointer;display:flex;gap:10px;align-items:center;flex:1;min-width:0;">
-                    ${b.cover_url
-                      ? `<img src="${escapeHtml(b.cover_url)}" style="width:46px;height:69px;object-fit:cover;border-radius:6px;flex-shrink:0;" />`
-                      : `<div style="width:46px;height:69px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`
-                    }
+                    ${renderCover({ url: b.cover_url, title: b.title, w: 46, h: 69, radius: 6 })}
                     <div style="flex:1;min-width:0;">
                       <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.title)}</div>
                       <div style="font-size:0.76rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
@@ -591,10 +585,7 @@ function renderRadarCardHtml(item, idx, sectionPrefix) {
     <div class="card" style="padding:12px;margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;">
         <div style="display:flex;gap:11px;align-items:start;flex:1;min-width:0;">
-          ${item.cover_url
-            ? `<img src="${escapeHtml(item.cover_url)}" style="width:54px;height:81px;object-fit:cover;border-radius:7px;flex-shrink:0;box-shadow:0 4px 10px rgba(0,0,0,0.4);" />`
-            : `<div style="width:54px;height:81px;background:#334155;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:1.3rem;flex-shrink:0;">📖</div>`
-          }
+          ${renderCover({ url: item.cover_url, title: item.title, w: 54, h: 81, radius: 7, shadow: true })}
           <div style="flex:1;min-width:0;">
             <div style="font-size:0.72rem;font-weight:700;color:var(--primary-light);margin-bottom:2px;">${escapeHtml(item.reason || "")}</div>
             <div style="font-weight:800;font-size:0.95rem;overflow-wrap:anywhere;">${escapeHtml(item.title)}</div>
@@ -663,10 +654,7 @@ function renderRadarAuthorSuggestionsBox() {
           : "Catalogue Apple Books FR";
         return `
           <div style="display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.78);border:1px solid var(--border);min-width:0;max-width:100%;overflow:hidden;">
-            ${cand.cover_url
-              ? `<img src="${escapeHtml(cand.cover_url)}" style="width:32px;height:48px;object-fit:cover;border-radius:5px;flex-shrink:0;" />`
-              : `<div style="width:32px;height:48px;background:#334155;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0;">✍️</div>`
-            }
+            ${renderCover({ url: cand.cover_url, title: cand.name, w: 32, h: 48, radius: 5, kind: "author" })}
             <div style="flex:1;min-width:0;overflow:hidden;">
               <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cand.name)}</div>
               <div style="font-size:0.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📚 ${escapeHtml(samples)}</div>
@@ -911,8 +899,7 @@ function renderLibraryResultsOnly() {
   let filtered = state.books.filter((b) => {
     const st = normalizeBookStatus(b.status);
     if (state.libFilter === "En cours") return st === "En cours";
-    if (state.libFilter === "À lire") return st === "Bibliothèque";
-    if (state.libFilter === "PAL du mois") return b.pal_month === curMonth;
+    if (state.libFilter === "À lire") return st === "Bibliothèque" && (!state.libPalOnly || b.pal_month === curMonth);
     if (state.libFilter === "Terminé") return st === "Terminé";
     if (state.libFilter === "Wishlist") return st === "Wishlist";
     if (state.libFilter === "DNF") return st === "DNF";
@@ -982,9 +969,7 @@ function renderLibraryResultsOnly() {
       const curP = Number(b.current_page || 0);
       const totP = Math.max(Number(b.page_count || 1), 1);
       const pct = Math.min(100, Math.round((curP / totP) * 100));
-      const cover = b.cover_url
-        ? `<img src="${escapeHtml(b.cover_url)}" style="width:64px;height:96px;object-fit:cover;border-radius:8px;flex-shrink:0;" />`
-        : `<div style="width:64px;height:96px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.4rem;flex-shrink:0;">📖</div>`;
+      const cover = renderCover({ url: b.cover_url, title: b.title, w: 64, h: 96, radius: 8 });
       const rating = b.rating_global ? `<span style="color:#FBBF24;font-size:0.78rem;font-weight:700;flex-shrink:0;">⭐ ${Number(b.rating_global).toFixed(2).replace(/\.?0+$/, "")}/5</span>` : "";
       const series = b.series_name
         ? `<div style="font-size:0.75rem;color:var(--primary-light);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.series_name)}${b.series_volume ? ` • T.${b.series_volume}` : ""}</div>`
@@ -1047,10 +1032,16 @@ function renderLibraryResultsOnly() {
     })
     .join("");
 
-  const showPickerHint = ["Tous", "À lire", "PAL du mois"].includes(state.libFilter);
+  const showPickerHint = ["Tous", "À lire"].includes(state.libFilter);
+  // La PAL du mois est un sous-ensemble de « À lire » : simple pastille dans cette vue, seulement s'il y en a une
+  const palCount = state.books.filter((b) => normalizeBookStatus(b.status) === "Bibliothèque" && b.pal_month === curMonth).length;
+  const palToggle = state.libFilter === "À lire" && (palCount > 0 || state.libPalOnly)
+    ? `<button type="button" class="pill ${state.libPalOnly ? "active" : ""}" aria-pressed="${Boolean(state.libPalOnly)}" style="padding:5px 11px;font-size:0.78rem;" onclick="window.toggleLibPalOnly()">Ma PAL du mois (${palCount})</button>`
+    : "";
   resultsEl.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-      <span style="font-size:0.78rem;color:var(--muted);"><b>${filtered.length}</b> livre(s)</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+      <span style="font-size:0.85rem;color:var(--muted);"><b>${filtered.length}</b> livre(s)</span>
+      ${palToggle}
       ${showPickerHint ? `<button class="btn" style="padding:5px 10px;font-size:0.75rem;color:var(--primary-light);border-color:rgba(129,140,248,0.4);" onclick="window.openPalPickerModal(true)">🎲 Que lire maintenant ?</button>` : ""}
     </div>
     <div class="lib-grid">
@@ -1066,7 +1057,7 @@ function renderLibraryView() {
   const isSagas = state.libViewMode === "sagas";
   const isReleases = state.libViewMode === "releases";
   const hasLoaned = state.books.some((b) => Boolean((b.loaned_to || "").trim()));
-  const pills = ["Tous", "En cours", "À lire", "PAL du mois", ...(hasLoaned ? ["🤝 Prêtés"] : []), "Terminé", "Wishlist", "DNF"];
+  const pills = ["Tous", "En cours", "À lire", ...(hasLoaned ? ["🤝 Prêtés"] : []), "Terminé", "Wishlist", "DNF"];
   const sagaCount = new Set(
     state.books
       .map((b) => (isGraphicSeriesFormat(b.format) ? (b.series_name || b.title || "") : (b.series_name || "")).trim().toLowerCase())
@@ -1194,7 +1185,7 @@ function renderLibraryView() {
   const pillsEl = document.getElementById("lib-pills-box");
   if (pillsEl) {
     // Libellés courts à l'écran ; la valeur du filtre reste inchangée
-    const PILL_LABELS = { "Terminé": "Lus", "DNF": "Abandonnés", "🤝 Prêtés": "Prêtés", "PAL du mois": "PAL du mois" };
+    const PILL_LABELS = { "Terminé": "Lus", "DNF": "Abandonnés", "🤝 Prêtés": "Prêtés" };
     pillsEl.style.display = isBooksMode ? "grid" : "none";
     pillsEl.innerHTML = pills
       .map(
@@ -1210,6 +1201,11 @@ function renderLibraryView() {
 window.setLibViewMode = function (mode) {
   state.libViewMode = ["sagas", "releases"].includes(mode) ? mode : "books";
   renderLibraryView();
+};
+
+window.toggleLibPalOnly = function () {
+  state.libPalOnly = !state.libPalOnly;
+  renderLibraryResultsOnly();
 };
 
 window.setLibFilter = function (f) {

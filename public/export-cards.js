@@ -236,29 +236,19 @@
       .slice(0, 8)
       .map(([word, count]) => ({ word, count }));
 
-    // 6. Archétype lecteur dynamique
-    const sagaShare = finishedBooks.length > 0
-      ? finishedBooks.filter((b) => Boolean(b.series_name)).length / finishedBooks.length
-      : 0;
-    let archetype = { title: "Explorateur Littéraire", emoji: "🧭", desc: "Tu construis un profil curieux et équilibré au fil de tes lectures." };
-    const enoughHabitData = totalMinutes >= 180 && finishedBooks.length >= 3;
-    if (!enoughHabitData) {
-      archetype = {
-        title: "Profil en construction",
-        emoji: "🌱",
-        desc: "Encore quelques sessions et livres terminés (3 livres, 3 h de lecture) pour révéler ton archétype."
-      };
-    } else if (peakTimeSlot.id === "night" && peakTimeSlot.pct >= 30) {
-      archetype = { title: "Noctambule Immersif", emoji: "🌙", desc: "C'est quand tout s'éteint que tu plonges le plus profondément dans tes romans." };
-    } else if (sagaShare >= 0.55) {
-      archetype = { title: "Dévoreur de Sagas", emoji: "🐉", desc: "Tu aimes les grands univers au long cours où l'on s'attache sur plusieurs tomes." };
-    } else if (focusPct >= 80 && totalMinutes >= 120) {
-      archetype = { title: "Lecteur Focus & Chirurgical", emoji: "🎯", desc: "Des sessions concentrées, intenses, où chaque minute compte." };
-    } else if (peakTimeSlot.id === "morning" && peakTimeSlot.pct >= 28) {
-      archetype = { title: "Lecteur de l'Aube", emoji: "🌅", desc: "Tu démarres tes journées un livre à la main avant le tumulte." };
-    } else if (weekendPct >= 45) {
-      archetype = { title: "Marathonien du Week-End", emoji: "🛋️", desc: "Tu profites des week-ends pour enchaîner de longues sessions immersives." };
-    }
+    // 6. Profil complet : archétype, traits, portrait chiffré et prochain défi (voir shared/dna.js)
+    const speeds = typeof window.computeSpeedsForDna === "function" ? window.computeSpeedsForDna() : null;
+    const profile = window.STATOME_DNA.buildProfile({
+      books,
+      sessions,
+      totalMinutes,
+      slots,
+      peakTimeSlot,
+      focusPct,
+      weekendPct,
+      speedPph: speeds ? speeds.globalFocusSpeed : 0
+    });
+    const archetype = profile.archetype;
 
     const avgGlobal = finishedBooks.filter((b) => Number(b.rating_global || 0) > 0);
     const avgRating = avgGlobal.length > 0
@@ -267,6 +257,12 @@
 
     return {
       archetype,
+      secondary: profile.secondary,
+      traits: profile.traits,
+      portrait: profile.portrait,
+      nextStep: profile.nextStep,
+      ready: profile.ready,
+      progress: profile.progress,
       finishedCount: finishedBooks.length,
       dnfCount: dnfBooks.length,
       totalHours: Math.round((totalMinutes / 60) * 10) / 10,

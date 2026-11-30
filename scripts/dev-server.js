@@ -103,6 +103,19 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify(result.data));
     return;
   }
+  // En local, les fichiers sont tous versionnés « ?v=dev » : le vrai Service Worker (cache d'abord) resservirait
+  // d'anciennes versions. On le remplace par un script qui vide les caches et se désinscrit.
+  if (url.pathname === "/sw.js") {
+    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(`self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(
+  caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+    .then(() => self.registration.unregister())
+    .then(() => self.clients.matchAll({ type: "window" }))
+    .then((clients) => clients.forEach((c) => c.navigate(c.url)))
+));`);
+    return;
+  }
   let file = path.join(ROOT, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(ROOT, "index.html");
   res.writeHead(200, { ...STATIC_HEADERS, "Content-Type": TYPES[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });

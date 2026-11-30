@@ -15,6 +15,7 @@
   const normalizePrimaryAuthorClient = T.normalizePrimaryAuthor;
   const authorOrderAgnosticKeyClient = T.authorOrderAgnosticKey;
   const NON_FRENCH_CHARS_RE = T.NON_FRENCH_CHARS_RE;
+  const looksForeignTitle = T.looksForeignTitle;
 
   const MONTHS = (root.STATOME_TAXONOMY && root.STATOME_TAXONOMY.FRENCH_MONTHS) || [
     "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -170,7 +171,7 @@
       for (const it of items) {
         const rawTrack = String(it.trackName || "").trim();
         if (!rawTrack || /^(?:résumé|resume|fiche de lecture|summary of|study guide)\b/i.test(rawTrack)) continue;
-        if (NON_FRENCH_CHARS_RE.test(rawTrack)) continue;
+        if (looksForeignTitle(rawTrack)) continue;
 
         const fullArtist = String(it.artistName || "").trim();
         const normFull = normStr(fullArtist);
@@ -202,13 +203,14 @@
         if (isStrictFr) entry.fr_hits += 1;
 
         const cleanT = cleanTitleBareClient(rawTrack);
-        if (cleanT && !NON_FRENCH_CHARS_RE.test(cleanT)) {
+        if (cleanT && !looksForeignTitle(cleanT)) {
+          // La couverture ne dépend plus du jugement sur le résumé : toute édition au titre français convient
+          if (!entry.cover_url && it.artworkUrl100) {
+            entry.cover_url = String(it.artworkUrl100).replace(/100x100bb/i, "200x200bb");
+          }
           if (isStrictFr) {
             if (entry.fr_books.length < 3 && !entry.fr_books.some((t) => normStr(t) === normStr(cleanT))) {
               entry.fr_books.push(cleanT);
-            }
-            if (!entry.cover_url && it.artworkUrl100) {
-              entry.cover_url = String(it.artworkUrl100).replace(/100x100bb/i, "200x200bb");
             }
           } else if (entry.fallback_books.length < 2 && !entry.fallback_books.some((t) => normStr(t) === normStr(cleanT))) {
             entry.fallback_books.push(cleanT);
@@ -403,7 +405,7 @@
       /^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(t) ||
       /\b(?:intégrale|integrale|coffret|box\s*set|omnibus|tomes?\s*\d+\s*[-àa]\s*\d+)\b/i.test(t) ||
       /\b(?:english|spanish|german|italian)\s+edition\b/i.test(t) ||
-      NON_FRENCH_CHARS_RE.test(t);
+      looksForeignTitle(t);
 
     const fetchByAuthor = async (authorObj) => {
       try {

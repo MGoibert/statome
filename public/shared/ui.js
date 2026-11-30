@@ -165,5 +165,43 @@
     return openUiDialog({ title: opts.title || "", message, confirmLabel: "OK", showCancel: false });
   }
 
-  root.STATOME_UI = { icon, toast, confirmDialog, promptDialog, infoDialog, ICON_NAMES: Object.keys(ICONS) };
+  // ------------------------------------------
+  // Couvertures : image, ou tuile colorée portant le titre quand elle manque ou ne charge pas
+  // ------------------------------------------
+  function coverHue(title) {
+    let h = 7;
+    for (const ch of String(title || "")) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    return h;
+  }
+
+  function coverPlaceholder({ title = "", w, h, radius = 6, shadow = false }) {
+    const hue = coverHue(title);
+    const fs = Math.max(8, Math.round(w / 5.2));
+    const label = String(title || "").trim();
+    // Trop petite pour un titre lisible : initiales des mots significatifs
+    const shown = w < 48
+      ? label.split(/\s+/).filter((x) => x.length > 2 || /^\d+$/.test(x)).map((x) => x[0]).join("").slice(0, 3).toUpperCase() || label.slice(0, 2).toUpperCase()
+      : label;
+    return `<div class="cover-ph" role="img" aria-label="Couverture de ${esc(label)}" style="width:${w}px;height:${h}px;border-radius:${radius}px;font-size:${w < 48 ? Math.max(11, Math.round(w / 3)) : fs}px;background:linear-gradient(150deg,hsl(${hue} 42% 34%),hsl(${(hue + 45) % 360} 48% 18%));${shadow ? "box-shadow:0 4px 12px rgba(0,0,0,0.45);" : ""}"><span>${esc(shown)}</span></div>`;
+  }
+
+  /** Couverture d'un livre. `kind` : "book" | "author" (les auteurs affichent leurs initiales). */
+  function cover({ url = "", title = "", w = 42, h = 62, radius = 6, shadow = false, kind = "book" }) {
+    const safeTitle = kind === "author"
+      ? String(title || "").split(/\s+/).map((p) => p[0] || "").join("").slice(0, 2).toUpperCase()
+      : title;
+    const ph = coverPlaceholder({ title: safeTitle, w, h, radius, shadow });
+    if (!url) return ph;
+    return `<img class="cover-img" src="${esc(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="${w}" height="${h}" data-ph="${esc(ph)}" style="width:${w}px;height:${h}px;object-fit:cover;border-radius:${radius}px;flex-shrink:0;${shadow ? "box-shadow:0 4px 12px rgba(0,0,0,0.45);" : ""}" onerror="window.STATOME_UI.coverError(this)" />`;
+  }
+
+  /** Image introuvable : on la remplace par la tuile colorée. */
+  function coverError(img) {
+    const html = img.getAttribute("data-ph");
+    if (!html) return;
+    img.removeAttribute("onerror");
+    img.outerHTML = html;
+  }
+
+  root.STATOME_UI = { icon, toast, confirmDialog, promptDialog, infoDialog, cover, coverError, ICON_NAMES: Object.keys(ICONS) };
 })(window);

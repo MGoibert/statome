@@ -155,6 +155,24 @@ function formatMinutesShort(min) {
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
 }
 
+function ringHtml(pctValue, color, value, label) {
+  const r = 34;
+  const c = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(100, pctValue));
+  return `
+    <div class="ring-card">
+      <svg width="84" height="84" viewBox="0 0 84 84" role="img" aria-label="${escapeHtml(label)} : ${p} %">
+        <circle cx="42" cy="42" r="${r}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="8" />
+        <circle cx="42" cy="42" r="${r}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"
+          stroke-dasharray="${(c * p) / 100} ${c}" transform="rotate(-90 42 42)" />
+        <text x="42" y="47" text-anchor="middle" font-size="15" font-weight="800" fill="#F8FAFC">${p}%</text>
+      </svg>
+      <div class="ring-value">${value}</div>
+      <div class="ring-label">${escapeHtml(label)}</div>
+    </div>
+  `;
+}
+
 function renderStatsSummaryTab() {
   const box = document.getElementById("stats-subview-container");
   if (!box) return;
@@ -162,27 +180,19 @@ function renderStatsSummaryTab() {
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const DAY = 86400000;
   const sessions = state.sessions || [];
+  const books = state.books || [];
   const week = sumSessions(sessions, dayStart - 6 * DAY);
   const prevWeek = sumSessions(sessions, dayStart - 13 * DAY, dayStart - 6 * DAY);
+  const today = sumSessions(sessions, dayStart);
   const yearStart = new Date(now.getFullYear(), 0, 1).getTime();
   const year = sumSessions(sessions, yearStart);
-  const monthKey = localMonthKey(now);
-  const finished = (state.books || []).filter((b) => b.status === "Terminé" && b.finished_at);
-  const finishedYear = finished.filter((b) => String(b.finished_at).startsWith(String(now.getFullYear()))).length;
-  const finishedMonth = finished.filter((b) => String(b.finished_at).startsWith(monthKey)).length;
-  const goal = Number((state.goals && state.goals.annual_books) || 0);
+  const finished = books.filter((b) => b.status === "Terminé" && b.finished_at);
+  const finishedYear = finished.filter((b) => String(b.finished_at).startsWith(String(now.getFullYear())));
+  const goalBooks = Number((state.goals && state.goals.annual_books) || 0);
+  const goalMin = Number((state.goals && state.goals.daily_minutes) || 0);
   const streak = computeReadingStreakAndGoals();
   const speeds = computeSpeeds();
-
-  const days = [];
-  for (let i = 6; i >= 0; i--) {
-    const from = dayStart - i * DAY;
-    const d = sumSessions(sessions, from, from + DAY);
-    days.push({ label: new Date(from).toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", ""), ...d });
-  }
-  const maxMin = Math.max(30, ...days.map((d) => d.minutes));
-  const trend = prevWeek.minutes > 0 ? Math.round(((week.minutes - prevWeek.minutes) / prevWeek.minutes) * 100) : null;
-  const reading = (state.books || []).filter((b) => b.status === "En cours");
+  const reading = books.filter((b) => b.status === "En cours");
 
   if (sessions.length === 0 && finished.length === 0) {
     box.innerHTML = `
@@ -199,50 +209,127 @@ function renderStatsSummaryTab() {
     return;
   }
 
+  // --- Bandeau principal
+  const user = getAuthUser();
+  const firstName = user && user.name ? String(user.name).split(/\s+/)[0] : "";
+  const hello = `${now.getHours() >= 18 || now.getHours() < 5 ? "Bonsoir" : "Bonjour"}${firstName ? ` ${firstName}` : ""}`;
+  const trend = prevWeek.minutes > 0 ? Math.round(((week.minutes - prevWeek.minutes) / prevWeek.minutes) * 100) : null;
+  const streakVal = streak.streakMode === "weekly" ? streak.weeklyStreak : streak.currentStreak;
+  const streakUnit = streak.streakMode === "weekly" ? "sem." : "j";
+  const heroMessage = week.minutes > 0
+    ? `${formatMinutesShort(week.minutes)} de lecture cette semaine`
+    : "Pas encore de lecture cette semaine";
+  const heroSub = week.minutes > 0
+    ? `${week.pages} pages${trend !== null ? ` · ${trend >= 0 ? "+" : ""}${trend} % vs semaine passée` : ""}`
+    : "Lancez le chrono : quelques minutes suffisent.";
+
+  // --- Anneaux d'objectifs
+  const bookPct = goalBooks > 0 ? Math.round((finishedYear.length / goalBooks) * 100) : 0;
+  const minPct = goalMin > 0 ? Math.round((today.minutes / goalMin) * 100) : 0;
+  const projected = finishedYear.length > 0
+    ? Math.round((finishedYear.length * 365) / Math.max(1, Math.floor((now - new Date(now.getFullYear(), 0, 1)) / DAY) + 1))
+    : 0;
+
+  // --- 7 jours
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const from = dayStart - i * DAY;
+    const d = sumSessions(sessions, from, from + DAY);
+    days.push({ label: new Date(from).toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", ""), ...d });
+  }
+  const maxMin = Math.max(30, ...days.map((d) => d.minutes));
+
+  // --- Derniers livres terminés
+  const recent = [...finished].sort((x, y) => String(y.finished_at).localeCompare(String(x.finished_at))).slice(0, 8);
+
+  // --- Faits marquants
+  const rated = finished.filter((b) => Number(b.rating_global) > 0).sort((x, y) => Number(y.rating_global) - Number(x.rating_global));
+  const genreCount = {};
+  for (const b of finishedYear) for (const g of (b.genres || [])) genreCount[g] = (genreCount[g] || 0) + 1;
+  const topGenre = Object.entries(genreCount).sort((x, y) => y[1] - x[1])[0];
+  const longest = [...sessions].sort((x, y) => Number(y.duration_minutes) - Number(x.duration_minutes))[0];
+  const highlights = [];
+  if (rated[0]) highlights.push({ icon: "star", color: "#FBBF24", label: "Coup de cœur", value: rated[0].title, sub: `${String(rated[0].rating_global).replace(".", ",")}/5` });
+  if (topGenre) highlights.push({ icon: "library", color: "#818CF8", label: `Genre ${now.getFullYear()}`, value: topGenre[0], sub: `${topGenre[1]} livre${topGenre[1] > 1 ? "s" : ""} terminé${topGenre[1] > 1 ? "s" : ""}` });
+  if (longest && Number(longest.duration_minutes) >= 5) highlights.push({ icon: "clock", color: "#38BDF8", label: "Plus longue session", value: formatMinutesShort(longest.duration_minutes), sub: longest.book_title ? String(longest.book_title) : "" });
+  if (year.pages > 0) highlights.push({ icon: "book-open", color: "#34D399", label: `Pages en ${now.getFullYear()}`, value: year.pages.toLocaleString("fr-FR"), sub: `${formatMinutesShort(year.minutes)} de lecture` });
+
   box.innerHTML = `
-    <div class="kpi-grid summary-kpis">
-      <div class="kpi-card">
-        <div class="kpi-label">7 derniers jours</div>
-        <div class="kpi-value">${formatMinutesShort(week.minutes)}</div>
-        <div class="kpi-sub">${week.pages} pages${trend !== null ? ` · <span style="color:${trend >= 0 ? "var(--success)" : "var(--warning)"};">${trend >= 0 ? "+" : ""}${trend} %</span>` : ""}</div>
+    <div class="sum-hero">
+      <div class="sum-hello">${escapeHtml(hello)}</div>
+      <div class="sum-main">
+        <div>
+          <div class="sum-big">${escapeHtml(heroMessage)}</div>
+          <div class="sum-sub">${escapeHtml(heroSub)}</div>
+        </div>
+        <div class="sum-streak" title="Série de lecture en cours">
+          <span class="sum-flame" aria-hidden="true">🔥</span>
+          <span class="sum-streak-val">${streakVal}</span>
+          <span class="sum-streak-unit">${streakUnit}</span>
+        </div>
       </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Série en cours</div>
-        <div class="kpi-value">${streak.streakMode === "weekly" ? `${streak.weeklyStreak} sem.` : `${streak.currentStreak} j`}</div>
-        <div class="kpi-sub">Record : ${streak.streakMode === "weekly" ? `${streak.bestWeeklyStreak} sem.` : `${streak.bestStreak} j`}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Livres en ${now.getFullYear()}</div>
-        <div class="kpi-value">${finishedYear}${goal ? `<span style="font-size:0.9rem;color:var(--muted);"> / ${goal}</span>` : ""}</div>
-        <div class="kpi-sub">${finishedMonth} ce mois-ci</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Vitesse (Focus)</div>
-        <div class="kpi-value">${speeds.globalFocusSpeed > 0 ? Math.round(speeds.globalFocusSpeed) : "—"}<span style="font-size:0.9rem;color:var(--muted);"> p/h</span></div>
-        <div class="kpi-sub">${formatMinutesShort(year.minutes)} lues en ${now.getFullYear()}</div>
+      <div class="sum-chips">
+        <span class="sum-chip">Record : ${streak.streakMode === "weekly" ? streak.bestWeeklyStreak : streak.bestStreak} ${streakUnit}</span>
+        ${speeds.globalFocusSpeed > 0 ? `<span class="sum-chip">${Math.round(speeds.globalFocusSpeed)} pages/h en Focus</span>` : ""}
+        <span class="sum-chip">${formatMinutesShort(year.minutes)} en ${now.getFullYear()}</span>
       </div>
     </div>
 
+    <div class="rings">
+      ${ringHtml(bookPct, "#A78BFA", `${finishedYear.length}${goalBooks ? ` / ${goalBooks}` : ""}`, `Livres ${now.getFullYear()}`)}
+      ${ringHtml(minPct, "#34D399", `${today.minutes} / ${goalMin} min`, "Aujourd'hui")}
+    </div>
+    ${goalBooks > 0 && finishedYear.length > 0 && finishedYear.length < goalBooks ? `<div class="ring-note">Au rythme actuel, vous finirez environ <b>${projected}</b> livres en ${now.getFullYear()}.</div>` : ""}
+
     <div class="card">
-      <div style="font-weight:700;margin-bottom:10px;">Temps de lecture, 7 derniers jours</div>
+      <div class="card-title">Votre semaine</div>
       <div class="week-bars" role="img" aria-label="${days.map((d) => `${d.label} ${d.minutes} minutes`).join(", ")}">
         ${days.map((d, i) => `
           <div class="week-bar">
-            <div class="week-bar-track"><div class="week-bar-fill ${i === 6 ? "today" : ""}" style="height:${Math.max(d.minutes > 0 ? 6 : 0, Math.round((d.minutes / maxMin) * 100))}%;"></div></div>
             <div class="week-bar-value">${d.minutes > 0 ? d.minutes : ""}</div>
-            <div class="week-bar-label">${escapeHtml(d.label)}</div>
+            <div class="week-bar-track"><div class="week-bar-fill ${i === 6 ? "today" : ""}" style="height:${Math.max(d.minutes > 0 ? 8 : 0, Math.round((d.minutes / maxMin) * 100))}%;"></div></div>
+            <div class="week-bar-label ${i === 6 ? "today" : ""}">${escapeHtml(d.label)}</div>
           </div>
         `).join("")}
       </div>
+      <div class="card-foot">Minutes de lecture par jour</div>
     </div>
+
+    ${recent.length > 0 ? `
+      <div class="card">
+        <div class="card-title">Derniers livres terminés</div>
+        <div class="cover-strip">
+          ${recent.map((b) => `
+            <button type="button" class="cover-strip-item" onclick="window.openBookDetailModal(${b.parent_book_id || b.id}, 'info')">
+              ${renderCover({ url: b.cover_url, title: b.title, w: 74, h: 110, radius: 8, shadow: true })}
+              <span class="cover-strip-rating">${Number(b.rating_global) > 0 ? `★ ${String(b.rating_global).replace(".", ",")}` : "&nbsp;"}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    ` : ""}
+
+    ${highlights.length > 0 ? `
+      <div class="highlight-grid">
+        ${highlights.map((h) => `
+          <div class="highlight">
+            <div class="highlight-icon" style="color:${h.color};">${icon(h.icon, { size: 18 })}</div>
+            <div class="highlight-label">${escapeHtml(h.label)}</div>
+            <div class="highlight-value">${escapeHtml(h.value)}</div>
+            ${h.sub ? `<div class="highlight-sub">${escapeHtml(h.sub)}</div>` : ""}
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
 
     ${reading.length > 0 ? `
       <div class="card">
-        <div style="font-weight:700;margin-bottom:8px;">En cours</div>
+        <div class="card-title">En cours</div>
         ${reading.slice(0, 4).map((b) => {
           const pct = Math.min(100, Math.round((Number(b.current_page || 0) / Math.max(1, Number(b.page_count || 1))) * 100));
           return `
             <button type="button" class="summary-book-row" onclick="window.openBookDetailModal(${b.id}, 'info')">
+              ${renderCover({ url: b.cover_url, title: b.title, w: 34, h: 50, radius: 5 })}
               <span class="summary-book-title">${escapeHtml(b.title)}</span>
               <span class="progress-track" style="height:6px;"><span class="progress-fill" style="width:${pct}%;display:block;height:100%;"></span></span>
               <span class="summary-book-pct">${pct} %</span>
@@ -252,12 +339,9 @@ function renderStatsSummaryTab() {
       </div>
     ` : ""}
 
-    <div class="card">
-      <div style="font-weight:700;margin-bottom:8px;">Partager</div>
-      <div class="grid-2">
-        <button class="btn" onclick="window.exportWrapUpStory('month')">${icon("share")} Bilan du mois</button>
-        <button class="btn" onclick="window.exportWrapUpStory('year')">${icon("share")} Bilan ${now.getFullYear()}</button>
-      </div>
+    <div class="grid-2" style="margin-bottom:12px;">
+      <button class="btn" onclick="window.exportWrapUpStory('month')">${icon("share")} Bilan du mois</button>
+      <button class="btn" onclick="window.exportWrapUpStory('year')">${icon("share")} Bilan ${now.getFullYear()}</button>
     </div>
   `;
 }
@@ -497,9 +581,9 @@ function renderStatsCalendarTab() {
   box.innerHTML = `
     <div class="card">
       <div class="grid-3" style="margin-bottom:12px;">
-        <button class="btn ${mode === "week" ? "btn-primary" : ""}" onclick="window.setCalMode('week')">📅 Semainier</button>
-        <button class="btn ${mode === "month" ? "btn-primary" : ""}" onclick="window.setCalMode('month')">🗓️ Mensuel</button>
-        <button class="btn ${mode === "year" ? "btn-primary" : ""}" onclick="window.setCalMode('year')">📊 Annuel</button>
+        <button class="btn ${mode === "month" ? "btn-primary" : ""}" aria-pressed="${mode === "month"}" onclick="window.setCalMode('month')">Mois</button>
+        <button class="btn ${mode === "week" ? "btn-primary" : ""}" aria-pressed="${mode === "week"}" onclick="window.setCalMode('week')">Semaine</button>
+        <button class="btn ${mode === "year" ? "btn-primary" : ""}" aria-pressed="${mode === "year"}" onclick="window.setCalMode('year')">Année</button>
       </div>
       ${bodyHtml}
     </div>
@@ -1114,24 +1198,72 @@ function renderStatsDnaTab() {
   const maxSlotPct = Math.max(1, ...dna.slots.map((s) => s.pct));
 
   box.innerHTML = `
-    <div class="card" style="background:linear-gradient(135deg, rgba(99,102,241,0.18), rgba(56,189,248,0.1));border-color:rgba(129,140,248,0.45);">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-        <div>
-          <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.06em;color:var(--primary-light);text-transform:uppercase;">🧬 Ton Archétype Lecteur</div>
-          <div style="font-size:1.35rem;font-weight:800;margin-top:4px;">${dna.archetype.emoji} ${escapeHtml(dna.archetype.title)}</div>
-          <div style="font-size:0.83rem;color:var(--muted);margin-top:4px;line-height:1.4;">${escapeHtml(dna.archetype.desc)}</div>
+    <div class="dna-hero">
+      <div class="dna-eyebrow">Ton archétype lecteur</div>
+      <div class="dna-emoji" aria-hidden="true">${dna.archetype.emoji}</div>
+      <div class="dna-title">${escapeHtml(dna.archetype.title)}</div>
+      <p class="dna-long">${escapeHtml(dna.archetype.long || dna.archetype.desc)}</p>
+      ${dna.ready ? `
+        <div class="dna-stats">
+          <span><b>${dna.finishedCount}</b> terminés</span>
+          <span><b>${dna.totalHours} h</b> lues</span>
+          ${dna.avgRating ? `<span><b>${String(dna.avgRating).replace(".", ",")}/5</b> en moyenne</span>` : ""}
         </div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:0.78rem;color:#CBD5E1;">
-        <span>📚 <b>${dna.finishedCount}</b> terminés</span>
-        <span>•</span>
-        <span>⏱️ <b>${dna.totalHours} h</b> lues</span>
-        ${dna.avgRating ? `<span>•</span><span>⭐ <b>${dna.avgRating}/5</b> moy.</span>` : ""}
-      </div>
-      <button class="btn btn-primary" style="width:100%;margin-top:12px;padding:9px;font-size:0.84rem;" onclick="window.exportReaderDnaStory()">
-        📸 Partager ma carte ADN (Story)
-      </button>
+        <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.exportReaderDnaStory()">${icon("share")} Partager ma carte ADN</button>
+      ` : ""}
     </div>
+
+    ${!dna.ready ? `
+      <div class="card">
+        <div class="card-title">Pour révéler ton archétype</div>
+        ${[
+          ["Livres terminés", dna.progress.books, dna.progress.needBooks, ""],
+          ["Heures de lecture", dna.progress.hours, dna.progress.needHours, " h"]
+        ].map(([label, cur, need, unit]) => `
+          <div class="dna-progress">
+            <div class="dna-progress-head"><span>${label}</span><b>${Math.min(cur, need)}${unit} / ${need}${unit}</b></div>
+            <div class="progress-track" style="height:8px;"><div class="progress-fill" style="width:${Math.min(100, Math.round((cur / need) * 100))}%;"></div></div>
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
+
+    ${dna.traits && dna.traits.length > 0 ? `
+      <div class="card">
+        <div class="card-title">Ce qui te caractérise aussi</div>
+        ${dna.traits.slice(0, 4).map((t) => `
+          <div class="dna-trait">
+            <span class="dna-trait-emoji" aria-hidden="true">${t.emoji}</span>
+            <div>
+              <div class="dna-trait-label">${escapeHtml(t.label)}</div>
+              <div class="dna-trait-detail">${escapeHtml(t.detail)}</div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
+
+    ${dna.portrait && dna.portrait.length > 0 ? `
+      <div class="card">
+        <div class="card-title">Ton portrait en chiffres</div>
+        ${dna.portrait.map((r) => `
+          <div class="dna-row">
+            <span class="dna-row-emoji" aria-hidden="true">${r.emoji}</span>
+            <div>
+              <div class="dna-row-title">${escapeHtml(r.title)}</div>
+              <div class="dna-row-text">${escapeHtml(r.text)}</div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
+
+    ${dna.nextStep ? `
+      <div class="card dna-next">
+        <div class="card-title">Ton prochain défi</div>
+        <p>${escapeHtml(dna.nextStep)}</p>
+      </div>
+    ` : ""}
 
     <div class="card">
       <div style="font-weight:800;font-size:0.95rem;margin-bottom:6px;">🎯 Moteurs de tes coups de cœur</div>

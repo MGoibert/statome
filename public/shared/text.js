@@ -85,6 +85,29 @@
 
   const NON_FRENCH_CHARS_RE = /[åøðþğışőűãõñčďěňřšťůžľĺŕășțąćęłńśźżß¿¡Ѐ-ӿͰ-Ͽ]/i;
 
+  // Mots outils propres à d'autres langues (italien, espagnol, anglais, allemand) et absents du français courant.
+  // Les mots ambigus (« il », « non », « que », « de ») sont volontairement exclus.
+  const FOREIGN_STRONG_RE = /(?<![\p{L}])(?:di|del|della|delle|dei|degli|gli|nel|nella|nell|dello|alla|alle|dal|sul|sulla|per|che|è|sono|più|una|el|los|las|por|para|the|and|of|with|is|for|his|her|from|was|were|that|this|der|die|das|und|ein|eine|mit|für|nicht|ist)(?![\p{L}])/giu;
+  const FOREIGN_WEAK_TITLE_RE = /(?<![\p{L}])(?:e|il)(?![\p{L}])/gu;
+
+  function foreignWordCount(text) {
+    const m = String(text || "").match(FOREIGN_STRONG_RE);
+    return m ? m.length : 0;
+  }
+
+  /**
+   * Le titre est-il (très probablement) celui d'une édition étrangère ?
+   * « Yumi e il pittore di incubi », « Il Manuale del Mago Modesto per sopravvivere… », « The Way of Kings ».
+   */
+  function looksForeignTitle(title = "") {
+    const s = String(title || "");
+    if (NON_FRENCH_CHARS_RE.test(s)) return true;
+    const strong = foreignWordCount(s);
+    const weakMatch = s.match(FOREIGN_WEAK_TITLE_RE);
+    const weak = weakMatch ? weakMatch.length : 0;
+    return strong >= 2 || (strong >= 1 && weak >= 1) || weak >= 2;
+  }
+
   /** Heuristique : le texte est-il un résumé rédigé en français ? */
   function isFrenchSummary(text) {
     const s = String(text || "").trim();
@@ -96,6 +119,9 @@
     const frCount = frMatches ? frMatches.length : 0;
     const enCount = enMatches ? enMatches.length : 0;
     const otherCount = otherMatches ? otherMatches.length : 0;
+    // Un texte italien/espagnol/anglais contient aussi « un », « le », « les » : on compte ses mots propres
+    const foreign = foreignWordCount(s.slice(0, 700));
+    if (foreign >= 3 && foreign > frCount * 0.6) return false;
     if (frCount >= 3 && frCount > enCount * 1.5 && frCount > otherCount * 1.8) return true;
     if (frCount >= 2 && enCount === 0 && otherCount === 0 && /[éèêëàâùûçœ]/i.test(s)) return true;
     return false;
@@ -222,6 +248,8 @@
     formatCleanSummary,
     isFrenchSummary,
     looksFrenchTitle,
+    looksForeignTitle,
+    foreignWordCount,
     normStr,
     authorLastNameToken,
     normalizePrimaryAuthor,

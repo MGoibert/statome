@@ -1,0 +1,132 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { launch, login, wait } from "./helpers.js";
+
+let ctx;
+before(async () => { ctx = await launch(); await login(ctx.page); });
+after(async () => { await ctx.browser.close(); });
+
+test("avis : curseur au pas de 0,25 pour la note globale, et les 5 critères détaillés visibles", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(() => window.openBookDetailModal(window.state.books.find((b) => b.status === "Terminé").id, "eval"));
+  await wait(400);
+  const sliders = await page.$$eval('#modal-content input[type="range"]', (els) =>
+    els.map((e) => ({ id: e.id, step: e.step, visible: e.offsetParent !== null })));
+  assert.equal(sliders.length, 6, JSON.stringify(sliders));
+  assert.ok(sliders.every((s) => s.step === "0.25" && s.visible), JSON.stringify(sliders));
+  assert.equal(sliders[0].id, "ed-rating_global");
+  assert.equal(await page.$(".star-rating"), null, "plus d'étoiles");
+  assert.equal(await page.$("details.rating-details"), null, "critères plus masqués");
+  // Le curseur enregistre bien une valeur au quart de point
+  await page.$eval("#ed-rating_global", (el) => { el.value = "3.75"; el.dispatchEvent(new Event("input")); });
+  assert.match(await page.$eval("#ed-val-rating_global", (el) => el.textContent), /3\.75/);
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => window.closeModal());
+});
+
+test("calendrier : vue mensuelle par défaut", async () => {
+  const { page } = ctx;
+  assert.equal(await page.evaluate(() => window.state.calMode), "month");
+  await page.evaluate(() => { window.switchTab("stats"); window.setStatsSubTab("calendar"); });
+  await wait(400);
+  const active = await page.$eval("#stats-subview-container .btn-primary", (el) => el.textContent.trim());
+  assert.equal(active, "Mois");
+});
+
+test("bibliothèque : plus de doublon PAL du mois / À lire", async () => {
+  const { page } = ctx;
+  await page.evaluate(() => { window.switchTab("library"); window.setLibViewMode("books"); });
+  await wait(300);
+  const pills = await page.$$eval("#lib-pills-box .pill", (els) => els.map((e) => e.textContent.trim()));
+  assert.ok(pills.includes("À lire"));
+  assert.ok(!pills.some((p) => /PAL/.test(p)), `pastille PAL encore présente : ${pills}`);
+  // Un livre planifié pour ce mois fait apparaître la pastille dans « À lire »
+  const month = await page.evaluate(() => {
+    const k = window.STATOME_UTILS.localMonthKey(new Date());
+    const b = window.state.books.find((x) => x.status === "Bibliothèque");
+    b.pal_month = k;
+    window.setLibFilter("À lire");
+    return k;
+  });
+  await wait(300);
+  assert.match(await page.$eval("#lib-results-box", (el) => el.textContent), /Ma PAL du mois \(1\)/, month);
+  await page.evaluate(() => window.toggleLibPalOnly());
+  await wait(200);
+  assert.equal(await page.$$eval("#lib-results-box .lib-card", (els) => els.length), 1);
+});
+
+test("ajout manga : zone des tomes repliée, sans texte d'explication", async () => {
+  const { page } = ctx;
+  await page.evaluate(() => {
+    window.switchTab("add");
+    window.state.addDraft.title = "Frieren";
+    window.state.addDraft.format = "Série Manga / BD / Comics";
+    window.renderAddView && window.renderAddView();
+    window.openManualBookDraft();
+  });
+  await wait(400);
+  const row = await page.$eval("#add-graphic-issues-row", (el) => ({
+    shown: el.style.display !== "none",
+    open: el.querySelector("details").open,
+    text: el.innerText
+  }));
+  assert.equal(row.open, false, "la zone doit être repliée");
+  assert.ok(!/Laissez vide|récupérées automatiquement/.test(row.text), row.text);
+});
+
+test("ADN : archétype détaillé, portrait et prochain défi", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(() => { window.switchTab("stats"); window.setStatsSubTab("dna"); });
+  await wait(500);
+  const txt = await page.$eval("#stats-subview-container", (el) => el.innerText);
+  assert.match(txt, /Ton archétype lecteur/i);
+  assert.match(txt, /Ton portrait en chiffres/i);
+  assert.match(txt, /Ton prochain défi/i);
+  assert.ok(!/NaN|undefined|null/.test(txt), txt.slice(0, 300));
+  assert.deepEqual(errors, []);
+});
+
+test("résumé des stats : anneaux, semaine, couvertures", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(() => { window.switchTab("stats"); window.setStatsSubTab("summary"); });
+  await wait(500);
+  assert.equal(await page.$$eval(".ring-card", (e) => e.length), 2);
+  assert.ok((await page.$$eval(".week-bar", (e) => e.length)) === 7);
+  assert.ok((await page.$$eval(".cover-strip-item", (e) => e.length)) >= 1);
+  assert.deepEqual(errors, []);
+});
+
+test("couvertures manquantes : récupérées automatiquement après la synchronisation", async () => {
+  const { page } = ctx;
+  await page.waitForFunction(() => window.state.books.filter((b) => !b.cover_url).length === 0, { timeout: 60000 });
+  const covers = await page.evaluate(() => window.state.books.map((b) => ({ t: b.title, c: b.cover_url })));
+  assert.ok(covers.every((x) => /^https:\/\//.test(x.c)), JSON.stringify(covers));
+  // La couverture est bien enregistrée côté serveur (elle survit à une nouvelle synchronisation)
+  await page.evaluate(() => window.syncFromServer(false));
+  await wait(800);
+  assert.equal(await page.evaluate(() => window.state.books.filter((b) => !b.cover_url).length), 0);
+});
+
+test("image de couverture introuvable : tuile colorée avec le titre", async () => {
+  const { page } = ctx;
+  await page.evaluate(() => {
+    window.state.books[0].cover_url = "https://is1-ssl.mzstatic.com/image/thumb/introuvable/100x100bb.jpg";
+    window.switchTab("library");
+    window.setLibViewMode("books");
+    window.setLibFilter("Tous");
+  });
+  await page.waitForFunction(() => document.querySelectorAll("#lib-results-box .cover-ph").length > 0, { timeout: 15000 });
+  const label = await page.$eval("#lib-results-box .cover-ph", (el) => el.getAttribute("aria-label"));
+  assert.match(label, /^Couverture de /);
+});
+
+test("serveur de développement : aucun Service Worker ni cache d'anciennes versions", async () => {
+  const { page } = ctx;
+  await page.goto(`${process.env.E2E_URL || "http://localhost:8787"}/`, { waitUntil: "networkidle0" });
+  await wait(2500);
+  const state = await page.evaluate(async () => ({
+    workers: (await navigator.serviceWorker.getRegistrations()).length,
+    caches: (await caches.keys()).length
+  }));
+  assert.deepEqual(state, { workers: 0, caches: 0 });
+});

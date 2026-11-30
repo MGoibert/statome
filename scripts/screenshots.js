@@ -18,7 +18,15 @@ const SCREENS = {
     const serie = window.state.books.find((b) => (b.magazine_issues || []).length > 0);
     if (serie) window.openBookDetailModal(serie.id, "issues");
   },
-  objectifs: () => window.openGoalsModal()
+  objectifs: () => window.openGoalsModal(),
+  manga: () => { window.switchTab("add"); window.setAddMode("search"); window.setQuickAddFormat("Série Manga / BD / Comics"); window.openManualBookDraft(); },
+  radar: async () => {
+    window.switchTab("library");
+    window.setLibViewMode("releases");
+    window.state.radarPrefs = { followed_authors: ["Brandon Sanderson"], muted_authors: [], hidden_keys: [] };
+    window.state.radarData = null;
+    await window.loadReleasesRadar(true);
+  }
 };
 
 const fs = await import("node:fs");

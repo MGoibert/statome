@@ -1272,3 +1272,348 @@ button.sync-badge {
   font-size: 0.78rem;
   padding: 8px 4px;
 }
+
+/* Tuile de couverture générée (titre sur fond coloré) */
+.cover-ph {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 4px;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.cover-ph > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ==========================================
+   Stats : Résumé et ADN
+   ========================================== */
+.card-title {
+  font-weight: 800;
+  font-size: 0.95rem;
+  margin-bottom: 10px;
+}
+
+.card-foot {
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.sum-hero {
+  border-radius: 18px;
+  padding: 16px;
+  margin-bottom: 12px;
+  background: linear-gradient(140deg, rgba(99, 102, 241, 0.42), rgba(14, 165, 233, 0.2) 70%, rgba(236, 72, 153, 0.14));
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  box-shadow: 0 10px 30px rgba(79, 70, 229, 0.18);
+}
+
+.sum-hello {
+  font-size: 0.85rem;
+  color: #c7d2fe;
+  font-weight: 600;
+}
+
+.sum-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.sum-big {
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.sum-sub {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  margin-top: 4px;
+}
+
+.sum-streak {
+  flex-shrink: 0;
+  min-width: 72px;
+  text-align: center;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+}
+
+.sum-flame {
+  display: block;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.sum-streak-val {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #fbbf24;
+}
+
+.sum-streak-unit {
+  font-size: 0.8rem;
+  color: #fcd34d;
+  margin-left: 2px;
+}
+
+.sum-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.sum-chip {
+  font-size: 0.78rem;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+}
+
+.rings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ring-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 8px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.ring-value {
+  font-weight: 800;
+  font-size: 0.95rem;
+  margin-top: 6px;
+}
+
+.ring-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.ring-note {
+  margin: -4px 0 12px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.week-bar-fill {
+  background: linear-gradient(180deg, #a5b4fc, #6366f1);
+}
+
+.week-bar-fill.today {
+  background: linear-gradient(180deg, #7dd3fc, #38bdf8);
+}
+
+.week-bar-label.today {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.cover-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+  scroll-snap-type: x proximity;
+}
+
+.cover-strip-item {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text);
+  scroll-snap-align: start;
+}
+
+.cover-strip-rating {
+  font-size: 0.78rem;
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.highlight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.highlight {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.highlight-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.highlight-value {
+  font-weight: 800;
+  font-size: 0.98rem;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.highlight-sub {
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-book-row {
+  grid-template-columns: 34px minmax(0, 1fr) 70px 40px;
+}
+
+/* ADN */
+.dna-hero {
+  text-align: center;
+  padding: 22px 16px 18px;
+  border-radius: 18px;
+  margin-bottom: 12px;
+  background: linear-gradient(160deg, rgba(139, 92, 246, 0.4), rgba(56, 189, 248, 0.16) 75%);
+  border: 1px solid rgba(167, 139, 250, 0.5);
+}
+
+.dna-eyebrow {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c4b5fd;
+}
+
+.dna-emoji {
+  font-size: 3rem;
+  line-height: 1.1;
+  margin-top: 8px;
+}
+
+.dna-title {
+  font-size: 1.5rem;
+  font-weight: 800;
+  margin-top: 4px;
+}
+
+.dna-long {
+  margin: 10px auto 0;
+  max-width: 34ch;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #e2e8f0;
+}
+
+.dna-stats {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 14px;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.dna-progress {
+  margin-bottom: 12px;
+}
+
+.dna-progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  margin-bottom: 5px;
+}
+
+.dna-trait,
+.dna-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.dna-trait:first-of-type,
+.dna-row:first-of-type {
+  border-top: none;
+}
+
+.dna-trait-emoji,
+.dna-row-emoji {
+  font-size: 1.4rem;
+  line-height: 1.2;
+  width: 30px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.dna-trait-label,
+.dna-row-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.dna-trait-detail,
+.dna-row-text {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.dna-next {
+  border-color: rgba(52, 211, 153, 0.4);
+  background: linear-gradient(140deg, rgba(16, 185, 129, 0.14), var(--bg-card));
+}
+
+.dna-next p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}

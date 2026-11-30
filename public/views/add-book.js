@@ -17,7 +17,7 @@ function renderAddView() {
     .map(
       (r, idx) => `
       <div class="lib-card" onclick="window.applyEnrichedBook(${idx})">
-        ${r.cover_url ? `<img src="${escapeHtml(r.cover_url)}" style="width:48px;height:72px;object-fit:cover;border-radius:6px;flex-shrink:0;" />` : `<div style="width:48px;height:72px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`}
+        ${renderCover({ url: r.cover_url, title: r.title, w: 48, h: 72, radius: 6 })}
         <div style="flex:1;min-width:0;">
           <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.title)}</div>
           <div style="font-size:0.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.author)} • ${r.page_count} p.</div>
@@ -45,16 +45,12 @@ function renderAddView() {
     <div class="card">
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px;">
         <div style="display:flex;gap:12px;align-items:center;min-width:0;">
-          ${d.cover_url
-            ? `<img src="${escapeHtml(d.cover_url)}" style="width:56px;height:84px;object-fit:cover;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,0.4);flex-shrink:0;" />`
-            : `<div style="width:56px;height:84px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.4rem;flex-shrink:0;">${isGraphicDraft ? "🗯️" : (isMagDraft ? "📰" : "📖")}</div>`
-          }
+          ${renderCover({ url: d.cover_url, title: d.title || "Nouveau livre", w: 56, h: 84, radius: 8, shadow: true })}
           <div style="min-width:0;">
-            <div style="font-weight:800;font-size:1rem;">${isGraphicDraft ? "🗯️ Fiche de la série Manga / BD" : (isMagDraft ? "📰 Fiche de la revue" : "📝 Fiche du livre")}</div>
-            <div style="font-size:0.78rem;color:var(--muted);">Vérifiez l'essentiel avant d'ajouter.</div>
+            <div style="font-weight:800;font-size:1.05rem;">${isGraphicDraft ? "Série manga / BD" : (isMagDraft ? "Revue" : "Livre à ajouter")}</div>
           </div>
         </div>
-        <button type="button" class="btn" style="padding:5px 10px;font-size:0.75rem;flex-shrink:0;" onclick="window.resetAddDraft()">↺ Vider</button>
+        <button type="button" class="btn" style="padding:5px 10px;font-size:0.75rem;flex-shrink:0;" onclick="window.resetAddDraft()">Vider</button>
       </div>
 
       <div class="grid-2">
@@ -99,7 +95,7 @@ function renderAddView() {
       </div>
 
       <div id="add-audio-dur-row" style="display:${isAudioDraft ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.35);">
-        <div style="font-size:0.8rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">🎧 Durée totale du livre audio (optionnel)</div>
+        <div style="font-size:0.85rem;font-weight:700;color:var(--primary-light);margin-bottom:6px;">Durée du livre audio (facultatif)</div>
         <div class="grid-2">
           <div>
             <label style="font-size:0.74rem;">Heures</label>
@@ -112,62 +108,57 @@ function renderAddView() {
         </div>
       </div>
 
-      <div id="add-mag-issues-row" style="display:${isMagazineFormat(d.format) ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);">
-        <div style="font-size:0.8rem;font-weight:700;color:#FBBF24;margin-bottom:4px;">📰 Numéros & Hors-Séries à suivre (optionnel)</div>
-        <div class="grid-2">
-          <div>
-            <label style="font-size:0.74rem;margin-top:2px;">Numéros / plages / HS</label>
-            <input id="add-mag-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="Ex: 570-584, HS 12" />
+      <div id="add-mag-issues-row" style="display:${isMagazineFormat(d.format) ? "block" : "none"};margin-top:8px;">
+        <details class="add-volume-box" ${(d.magazine_issues_raw || d.magazine_est_current_num) ? "open" : ""}>
+          <summary>Ajouter des numéros maintenant (facultatif)</summary>
+          <div class="grid-2" style="margin-top:8px;">
+            <div>
+              <label for="add-mag-issues-raw" style="margin-top:2px;">Numéros</label>
+              <input id="add-mag-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="570-584, HS 12" />
+            </div>
+            <div>
+              <label for="add-mag-issues-status" style="margin-top:2px;">Statut</label>
+              <select id="add-mag-issues-status" onchange="window.syncAddDraft()">
+                ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
+              </select>
+            </div>
           </div>
-          <div>
-            <label style="font-size:0.74rem;margin-top:2px;">Statut de ces numéros</label>
-            <select id="add-mag-issues-status" onchange="window.syncAddDraft()">
-              ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
-            </select>
-          </div>
-        </div>
-        <div style="margin-top:6px;">
-          <label style="font-size:0.74rem;margin-top:2px;">📅 Périodicité (alerte nouveau numéro)</label>
+          <label for="add-mag-frequency">Périodicité</label>
           <select id="add-mag-frequency" onchange="window.syncAddDraft()">
             ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(d.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
           </select>
-        </div>
-        ${d.magazine_est_current_num ? `
-          <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(245,158,11,0.35);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <div style="font-size:0.75rem;color:var(--text);">
-              💡 Dernier n° actuel estimé : <b style="color:#FBBF24;">n° ${d.magazine_est_current_num}</b>${d.magazine_est_current_label ? ` <span style="color:var(--muted);">(${escapeHtml(d.magazine_est_current_label)})</span>` : ""}
+          ${d.magazine_est_current_num ? `
+            <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:0.85rem;">
+              <span>Dernier numéro estimé : <b style="color:#FBBF24;">n° ${d.magazine_est_current_num}</b></span>
+              <button type="button" class="btn" style="padding:6px 10px;font-size:0.8rem;" onclick="window.useEstimatedLatestMagIssue(${d.magazine_est_current_num})">Utiliser le n° ${d.magazine_est_current_num}</button>
             </div>
-            <button type="button" class="btn" style="padding:4px 9px;font-size:0.73rem;flex-shrink:0;" onclick="window.useEstimatedLatestMagIssue(${d.magazine_est_current_num})">
-              Utiliser n° ${d.magazine_est_current_num}
-            </button>
-          </div>
-        ` : ""}
+          ` : ""}
+        </details>
       </div>
 
-      <div id="add-graphic-issues-row" style="display:${isGraphicDraft ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(232,121,249,0.1);border:1px solid rgba(232,121,249,0.38);">
-        <div style="font-size:0.8rem;font-weight:700;color:#E879F9;margin-bottom:4px;">🗯️ Vos tomes à ajouter maintenant (optionnel)</div>
-        <div class="grid-2">
-          <div>
-            <label style="font-size:0.74rem;margin-top:2px;">Numéros / plages / HS</label>
-            <input id="add-graphic-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="Ex: 1-30, 31, HS 1" />
+      <div id="add-graphic-issues-row" style="display:${isGraphicDraft ? "block" : "none"};margin-top:8px;">
+        <details class="add-volume-box" ${d.magazine_issues_raw ? "open" : ""}>
+          <summary>Ajouter des tomes maintenant (facultatif)</summary>
+          <div class="grid-2" style="margin-top:8px;">
+            <div>
+              <label for="add-graphic-issues-raw" style="margin-top:2px;">Tomes</label>
+              <input id="add-graphic-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="1-30, HS 1" />
+            </div>
+            <div>
+              <label for="add-graphic-issues-status" style="margin-top:2px;">Statut</label>
+              <select id="add-graphic-issues-status" onchange="window.syncAddDraft();const w=document.getElementById('add-graphic-past-wrap');if(w)w.style.display=this.value==='Terminé'?'flex':'none';">
+                ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
+              </select>
+            </div>
           </div>
-          <div>
-            <label style="font-size:0.74rem;margin-top:2px;">Statut de ces tomes</label>
-            <select id="add-graphic-issues-status" onchange="window.syncAddDraft();const w=document.getElementById('add-graphic-past-wrap');if(w)w.style.display=this.value==='Terminé'?'flex':'none';">
-              ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
-            </select>
-          </div>
-        </div>
-        <label id="add-graphic-past-wrap" style="display:${(d.magazine_issues_status || "À lire") === "Terminé" ? "flex" : "none"};align-items:center;gap:7px;margin-top:8px;cursor:pointer;color:var(--text);font-size:0.76rem;">
-          <input type="checkbox" id="add-graphic-issues-past" ${d.magazine_issues_past ? "checked" : ""} onchange="window.syncAddDraft()" style="width:auto;margin:0;" />
-          <span>📅 Lecture antérieure (ne pas dater d'aujourd'hui)</span>
-        </label>
-        <div style="font-size:0.71rem;color:var(--muted);margin-top:5px;">
-          💡 Laissez vide pour créer la série et ajouter les tomes ensuite, ou saisissez une plage (ex : <code>1-30</code>). Les pages réelles de chaque tome sont récupérées automatiquement.
-        </div>
+          <label id="add-graphic-past-wrap" style="display:${(d.magazine_issues_status || "À lire") === "Terminé" ? "flex" : "none"};align-items:center;gap:7px;margin-top:8px;cursor:pointer;color:var(--text);font-size:0.85rem;">
+            <input type="checkbox" id="add-graphic-issues-past" ${d.magazine_issues_past ? "checked" : ""} onchange="window.syncAddDraft()" style="width:auto;margin:0;" />
+            <span>Lus il y a longtemps (sans date de fin)</span>
+          </label>
+        </details>
       </div>
 
-      <label>📚 Genre principal</label>
+      <label>Genre</label>
       <div class="chips-wrap" style="margin-bottom:6px;">
         ${MAIN_GENRES.map((mg) => {
           const sel = currentGenreList.some((x) => x.toLowerCase() === mg.toLowerCase());
@@ -175,7 +166,7 @@ function renderAddView() {
         }).join("")}
       </div>
 
-      <label>✨ Sous-genres</label>
+      <label>Sous-genres</label>
       <div class="chips-wrap" style="margin-bottom:6px;">
         ${getSubgenresForGenres(d.genres, d.fantasy_subgenres).map((sg) => {
           const sel = (d.fantasy_subgenres || []).includes(sg);
@@ -184,8 +175,8 @@ function renderAddView() {
       </div>
 
       <div>
-        <label>🏷️ Tropes & Tags (séparés par virgules)</label>
-        <input id="add-tags" value="${escapeHtml(d.tags)}" oninput="window.syncAddDraft()" placeholder="Ex: Enemies to Lovers, Huis clos, Magie" />
+        <label for="add-tags">Tropes (séparés par des virgules)</label>
+        <input id="add-tags" value="${escapeHtml(d.tags)}" oninput="window.syncAddDraft()" placeholder="Enemies to Lovers, Huis clos…" />
         ${(typeof location !== "undefined" && /staging/i.test(location.hostname) && d.ai_debug) ? `<div style="font-size:0.7rem;margin-top:3px;color:${d.ai_debug.startsWith("🤖") ? "#34D399" : "var(--muted)"};">${escapeHtml(d.ai_debug)}</div>` : ""}
       </div>
 
@@ -201,7 +192,7 @@ function renderAddView() {
       ` : ""}
 
       <details style="margin-top:12px;background:rgba(15,23,42,0.5);border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
-        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:var(--primary-light);">⚙️ Détails & PAL (Prix, Éditeur, ISBN, Mois PAL...)</summary>
+        <summary style="cursor:pointer;font-size:0.85rem;font-weight:700;color:var(--primary-light);">Plus de détails (prix, éditeur, ISBN, PAL…)</summary>
         <div style="margin-top:8px;">
           <div class="grid-2">
             <div>
@@ -259,7 +250,7 @@ function renderAddView() {
       </details>
 
       <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:14px;" onclick="window.submitNewBook()">
-        💾 Enregistrer dans ma bibliothèque
+        ${icon("check")} Ajouter à ma bibliothèque
       </button>
     </div>
   `;
@@ -1314,10 +1305,7 @@ function renderAutocompleteBox() {
     <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding-top:4px;">
       ${items.map((r, idx) => `
         <div onclick="window.pickAutocompleteSuggestion(${idx})" style="cursor:pointer;display:flex;gap:10px;align-items:center;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.72);border:1px solid var(--border);">
-          ${r.cover_url
-            ? `<img src="${escapeHtml(r.cover_url)}" style="width:36px;height:54px;object-fit:cover;border-radius:5px;flex-shrink:0;" />`
-            : `<div style="width:36px;height:54px;background:#334155;border-radius:5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">📖</div>`
-          }
+          ${renderCover({ url: r.cover_url, title: r.title, w: 36, h: 54, radius: 5 })}
           <div style="flex:1;min-width:0;">
             <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.is_grouped_graphic_series ? "🗯️ " : ""}${escapeHtml(r.title)}</div>
             <div style="font-size:0.75rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">

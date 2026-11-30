@@ -1087,10 +1087,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:start;gap:12px;">
       <div style="display:flex;gap:12px;align-items:center;flex:1;min-width:0;">
-        ${book.cover_url
-          ? `<img src="${escapeHtml(book.cover_url)}" style="width:52px;height:78px;object-fit:cover;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,0.45);flex-shrink:0;" />`
-          : `<div style="width:52px;height:78px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.35rem;flex-shrink:0;">${isMagBook ? "📰" : (isGraphicBook ? "🗯️" : "📖")}</div>`
-        }
+        ${renderCover({ url: book.cover_url, title: book.title, w: 52, h: 78, radius: 8, shadow: true })}
         <div style="flex:1;min-width:0;">
           <h3 style="margin:0;overflow-wrap:anywhere;">${escapeHtml(book.title)}</h3>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted);overflow-wrap:anywhere;margin-top:2px;">

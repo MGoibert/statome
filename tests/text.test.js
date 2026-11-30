@@ -30,3 +30,28 @@ test("résumés : typographie réparée et détection du français", () => {
   assert.equal(T.isFrenchSummary("Dans un monde où la magie a disparu, une jeune femme part à la recherche de son frère."), true);
   assert.equal(T.isFrenchSummary("In a world where magic has vanished, a young woman searches for her brother and the truth."), false);
 });
+
+test("éditions étrangères détectées (titres et résumés)", () => {
+  const foreign = [
+    "Yumi e il pittore di incubi",
+    "Il Manuale del Mago Modesto per sopravvivere nell'Inghilterra medievale",
+    "Yumi and the Nightmare Painter",
+    "The Way of Kings",
+    "El nombre del viento",
+    "Yumi a malíř nočních můr"
+  ];
+  for (const t of foreign) assert.equal(T.looksForeignTitle(t), true, `devrait être étranger : ${t}`);
+  const french = [
+    "Coeur d'acier", "L'Île de Noirebraise", "Ténébreux", "Réalités sur mesure", "Le Nom du vent",
+    "La Passe-miroir", "Harry Potter à l'école des sorciers", "Fourth Wing", "Dune", "Mistborn",
+    "Quand il pleut sur la ville", "Les Sept Maris d'Evelyn Hugo", "Le Seigneur des anneaux"
+  ];
+  for (const t of french) assert.equal(T.looksForeignTitle(t), false, `devrait être accepté : ${t}`);
+});
+
+test("un résumé italien n'est pas pris pour du français", () => {
+  const it = "C'è un mondo immenso in una notte serena fine. È pieno di incubi che prendono vita, forme che strisciano verso le finestre, aprono le porte, scivolano sul pavimento per raggiungere chi dorme.";
+  assert.equal(T.isFrenchSummary(it), false);
+  const fr = "Dans un monde où la magie a disparu, une jeune femme part à la recherche de son frère et découvre un secret que tout le monde cherche à cacher.";
+  assert.equal(T.isFrenchSummary(fr), true);
+});

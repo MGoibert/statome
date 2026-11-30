@@ -125,9 +125,7 @@ function renderReadingView() {
        </select>`
     : "";
 
-  const coverHtml = book.cover_url
-    ? `<img class="book-cover" src="${escapeHtml(book.cover_url)}" alt="Couverture" />`
-    : `<div class="book-cover" aria-hidden="true">${icon("book-open", { size: 28 })}</div>`;
+  const coverHtml = renderCover({ url: book.cover_url, title: book.title, w: 82, h: 122, radius: 10, shadow: true });
 
   const seriesHtml = book.series_name
     ? `<div class="book-series">${escapeHtml(book.series_name)}${book.series_volume ? ` • Tome ${book.series_volume}` : ""}</div>`
