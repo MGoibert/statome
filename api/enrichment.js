@@ -472,8 +472,9 @@ function pickRichestSummary(candidates = []) {
 async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "", maxResults = 6) {
   const data = {};
   const results = [];
-  // "ok" | "quota" (quota dépassé, typique sans clé API) | "error"
+  // "ok" | "quota" (quota dépassé, typique sans clé API) | "error" (+ `detail` : motif renvoyé par Google)
   let status = "ok";
+  let detail = "";
   const cleanQ = String(isbnOrQuery || "").replace(/-/g, "").trim();
   const isIsbn = /^\d{10}(\d{3})?$/.test(cleanQ);
   const qParam = isIsbn ? `isbn:${cleanQ}` : isbnOrQuery;
@@ -483,8 +484,10 @@ async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "", maxResults = 6) {
       let body = null;
       try { body = await r.json(); } catch {}
       if (!r.ok || (body && body.error)) {
-        const msg = String((body && body.error && body.error.message) || "");
+        const err = (body && body.error) || {};
+        const msg = String(err.message || "");
         status = r.status === 429 || /quota/i.test(msg) ? "quota" : "error";
+        detail = String((err.errors && err.errors[0] && err.errors[0].reason) || err.status || r.status || "").slice(0, 60);
         return null;
       }
       return body;
@@ -528,8 +531,9 @@ async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "", maxResults = 6) {
     if (results[0]) Object.assign(data, results[0]);
   } catch {
     status = "error";
+    detail = detail || "network";
   }
-  return { data, results, status };
+  return { data, results, status, detail };
 }
 
 function parseBookLinkUrl(rawInput) {
@@ -837,7 +841,7 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
   ]);
 
   if (gbRes.status === "quota") warnings.push(googleBooksApiKey ? "google_books_quota" : "google_books_no_key");
-  else if (gbRes.status === "error") warnings.push("google_books_error");
+  else if (gbRes.status === "error") warnings.push(`google_books_error:${gbRes.detail || ""}`);
 
   for (const [k, v] of Object.entries(bnfData)) {
     if (k === "original_title" || k === "bnf_subjects" || k === "summary" || k === "collection" || k === "is_magazine") continue;

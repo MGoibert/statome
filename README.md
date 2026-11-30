@@ -68,6 +68,8 @@ Générer un secret : `node -e "console.log(require('crypto').randomBytes(48).to
 npm install          # dépendances de dev uniquement (PGlite, puppeteer-core)
 npm run dev          # http://localhost:8787 — vrai code API + base Postgres en mémoire
                      # compte démo : demo@statome.test / demo-statome-1
+                     # clé Google Books locale (facultative) : GOOGLE_BOOKS_API_KEY=xxxx npm run dev
+                     # ou ligne GOOGLE_BOOKS_API_KEY=xxxx dans un fichier .dev.vars (ignoré par git)
 npm test             # tests API, migrations, logique (aucune donnée réelle touchée)
 npm run e2e          # tests navigateur (avec `npm run dev` lancé à côté)
 npm run check        # contrôle de syntaxe de tous les fichiers JS

@@ -137,3 +137,24 @@ test("note de communauté : nombre d'avis et source conservés, effacés si la n
   b = (await c.call("bootstrap")).books.find((x) => x.id === id);
   assert.deepEqual([b.popularity_score, b.popularity_count, b.popularity_source], [3.5, null, ""]);
 });
+
+test("Google Books : le motif exact de l'erreur remonte (clé restreinte, quota) et rien de dégradé n'est mis en cache", async () => {
+  const realFetch = globalThis.fetch;
+  const cases = [
+    [403, { error: { message: "Requests from referer <empty> are blocked.", errors: [{ reason: "API_KEY_HTTP_REFERRER_BLOCKED" }] } }, /^google_books_error:API_KEY_HTTP_REFERRER_BLOCKED$/],
+    [429, { error: { message: "Quota exceeded for quota metric 'Queries'" } }, /^google_books_(quota|no_key)$/]
+  ];
+  for (const [status, body, expected] of cases) {
+    globalThis.fetch = async (url, init) => String(url).includes("googleapis.com/books")
+      ? new Response(JSON.stringify(body), { status })
+      : realFetch(url, init);
+    try {
+      const r = await c.call("enrich_book", { q: `9780000000${status}`, skip_ai: true });
+      assert.ok(r.warnings.some((w) => expected.test(w)), JSON.stringify(r.warnings));
+      const cached = await neon.query("SELECT COUNT(*) AS n FROM catalog_cache WHERE query_key LIKE $1", [`9780000000${status}%`]);
+      assert.equal(cached[0].n, "0", "un résultat dégradé ne doit pas être mis en cache");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+});

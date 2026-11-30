@@ -596,6 +596,9 @@ window.handleDetectedIsbn = async function (clean) {
   // Nouvelle fiche vierge pour ce code ; le formulaire reste affiché pendant et après la recherche
   window.resetAddDraft();
   state.addDraft.genres = "";
+  // Un code-barres est celui d'une édition papier : on n'hérite pas d'un format choisi pour un livre précédent
+  state.addDraft.format = "Broché";
+  state.quickFormatChoice = null;
   state.addFormManualOpen = true;
   state.lastScannedCode = clean;
   state.addDraft.isbn = clean;
@@ -1770,9 +1773,12 @@ function ensureDraftVisible(queryText = "", warnings = []) {
   // Diagnostic réservé à l'administrateur : pourquoi les sources n'ont rien renvoyé
   const user = getAuthUser();
   if (user && user.admin && Array.isArray(warnings) && warnings.some((w) => w.startsWith("google_books"))) {
+    const errW = warnings.find((w) => w.startsWith("google_books_error"));
     const why = warnings.includes("google_books_no_key")
       ? "aucune clé API configurée (GOOGLE_BOOKS_API_KEY) : le quota anonyme de Google est épuisé"
-      : (warnings.includes("google_books_quota") ? "quota de la clé atteint" : "erreur de Google");
+      : (warnings.includes("google_books_quota")
+        ? "quota de la clé atteint"
+        : `erreur de Google (${(errW || "").split(":")[1] || "motif inconnu"}) : vérifiez la clé et ses restrictions`);
     toast(`Admin : Google Books indisponible, ${why}.`, "error", 9000);
   } else if (!isCode) {
     toast("Aucune information trouvée : vérifiez la fiche et complétez-la.", "info", 5500);

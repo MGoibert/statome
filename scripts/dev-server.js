@@ -16,7 +16,21 @@ import worker from "../worker.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
 const PORT = Number(process.env.PORT || 8787);
+// Clés facultatives pour tester en local avec les vraies sources : variable d'environnement ou fichier .dev.vars
+//   GOOGLE_BOOKS_API_KEY=xxxx npm run dev      ou      .dev.vars :  GOOGLE_BOOKS_API_KEY=xxxx
+function readDevVars() {
+  const out = {};
+  try {
+    for (const line of fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.dev.vars"), "utf8").split("\n")) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*"?([^"\n]*)"?\s*$/);
+      if (m) out[m[1]] = m[2];
+    }
+  } catch {}
+  return out;
+}
+const DEV_VARS = readDevVars();
 const ENV = {
+  GOOGLE_BOOKS_API_KEY: process.env.GOOGLE_BOOKS_API_KEY || DEV_VARS.GOOGLE_BOOKS_API_KEY || "",
   DATABASE_URL: TEST_CONN,
   JWT_SECRET: "dev-only-secret-0123456789abcdef0123456789abcdef",
   SETUP_TOKEN: "dev-setup",
@@ -148,4 +162,7 @@ server.on("error", (err) => {
 await seed();
 server.listen(PORT, () => {
   console.log(`StaTome dev → http://localhost:${PORT}  (demo@statome.test / demo-statome-1)`);
+  console.log(ENV.GOOGLE_BOOKS_API_KEY
+    ? "Google Books : clé détectée."
+    : "Google Books : aucune clé (quota anonyme épuisé, les ISBN récents seront introuvables). Voir README : .dev.vars");
 });

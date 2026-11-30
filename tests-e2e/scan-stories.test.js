@@ -149,6 +149,11 @@ test("scanner : livre trop récent pour les bases → recherche par titre avec l
   await page.waitForFunction(() => /Là où dort la lumière/i.test(window.state.addDraft.title || ""), { timeout: 40000 });
   await wait(1500);
   assert.equal(await page.evaluate(() => window.state.addDraft.isbn), CODE, "le code scanné doit rester sur la fiche");
+  // Les infos viennent de la fiche ebook (Apple Books) mais le livre scanné est un papier
+  const filled = await page.evaluate(() => ({ f: window.state.addDraft.format, a: window.state.addDraft.author, c: window.state.addDraft.cover_url, s: (window.state.addDraft.summary || "").length }));
+  assert.equal(filled.f, "Broché");
+  assert.match(filled.a, /Cadenet/i);
+  assert.match(filled.c, /^https:\/\//);
   assert.equal(await page.$(".scan-notice"), null, "l'encadré disparaît une fois le livre trouvé");
   assert.equal(await page.$eval("#add-title", (el) => el.value).then((v) => /lumière/i.test(v)), true);
   assert.deepEqual(errors, []);
