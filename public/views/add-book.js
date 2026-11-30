@@ -640,7 +640,8 @@ window.handleDetectedIsbn = async function (clean) {
     setSyncStatus(false, "Erreur");
     state.addFormManualOpen = true;
     state.addDraft.isbn = clean;
-    toast("Impossible de récupérer les informations (connexion ?). La fiche reste à compléter à la main.", "error", 5500);
+    const why = e && e.message ? ` (${e.status ? e.status + " : " : ""}${String(e.message).slice(0, 110)})` : "";
+    toast(`Impossible de récupérer les informations${why}. La fiche reste à compléter à la main.`, "error", 7000);
     renderAddView();
     forceSyncDraftToDom();
   } finally {
@@ -1887,13 +1888,13 @@ window.pickAutocompleteSuggestion = async function (idx) {
         (data && data.best && data.best.page_count) || state.addDraft.page_count || null
       );
     }
-  } catch {
+  } catch (e) {
     // L'enrichissement a échoué : on garde la fiche telle que choisie, à compléter à la main
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
-    toast("Informations complémentaires indisponibles : vérifiez la fiche et complétez-la.", "info", 4500);
+    toast(`Informations complémentaires indisponibles${e && e.message ? ` (${e.status ? e.status + " : " : ""}${String(e.message).slice(0, 110)})` : ""} : vérifiez la fiche et complétez-la.`, "info", 7000);
   }
 };
 
