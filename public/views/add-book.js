@@ -109,7 +109,7 @@ function renderAddView() {
         </div>
       </div>
 
-      <div id="add-mag-issues-row" style="display:${d.format === "Magazine / Revue" ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);">
+      <div id="add-mag-issues-row" style="display:${isMagazineFormat(d.format) ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);">
         <div style="font-size:0.8rem;font-weight:700;color:#FBBF24;margin-bottom:4px;">📰 Numéros & Hors-Séries à suivre (optionnel)</div>
         <div class="grid-2">
           <div>
@@ -139,6 +139,29 @@ function renderAddView() {
             </button>
           </div>
         ` : ""}
+      </div>
+
+      <div id="add-graphic-issues-row" style="display:${isGraphicSeriesFormat(d.format) ? "block" : "none"};margin-top:8px;padding:10px;border-radius:10px;background:rgba(232,121,249,0.1);border:1px solid rgba(232,121,249,0.38);">
+        <div style="font-size:0.8rem;font-weight:700;color:#E879F9;margin-bottom:4px;">🗯️ Tomes de la série à enregistrer (optionnel)</div>
+        <div class="grid-2">
+          <div>
+            <label style="font-size:0.74rem;margin-top:2px;">Tomes / plages / HS</label>
+            <input id="add-graphic-issues-raw" value="${escapeHtml(d.magazine_issues_raw || "")}" oninput="window.syncAddDraft()" placeholder="Ex: 1-30, 31, HS 1" />
+          </div>
+          <div>
+            <label style="font-size:0.74rem;margin-top:2px;">Statut de ces tomes</label>
+            <select id="add-graphic-issues-status" onchange="window.syncAddDraft()">
+              ${["À lire", "Terminé", "En cours", "Wishlist"].map((st) => `<option value="${st}" ${(d.magazine_issues_status || "À lire") === st ? "selected" : ""}>${st}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:7px;margin-top:8px;cursor:pointer;color:var(--text);font-size:0.76rem;">
+          <input type="checkbox" id="add-graphic-issues-past" ${d.magazine_issues_past ? "checked" : ""} onchange="window.syncAddDraft()" style="width:auto;margin:0;" />
+          <span>📅 Lecture antérieure (ne pas dater d'aujourd'hui pour les tomes « Terminé »)</span>
+        </label>
+        <div style="font-size:0.71rem;color:var(--muted);margin-top:5px;">
+          💡 Le nombre de pages réel de chaque tome est récupéré automatiquement (BnF / Goodreads) avec « Pages » ci-dessus en secours.
+        </div>
       </div>
 
       <label>📚 Genre principal</label>
@@ -325,6 +348,7 @@ function renderAddView() {
             { fmt: "Broché", label: "📖 Papier" },
             { fmt: "Numérique (E-book)", label: "📱 Liseuse" },
             { fmt: "Livre Audio", label: "🎧 Audio" },
+            { fmt: "Série Manga / BD / Comics", label: "🗯️ Série BD/Manga" },
             { fmt: "Magazine / Revue", label: "📰 Revue" }
           ].map((opt) => {
             const isSel = (opt.fmt === "Broché" && ["Broché", "Poche", "Relié / Collector", "Relié"].includes(d.format)) ||
@@ -377,6 +401,7 @@ window.resetAddDraft = function () {
     cover_url: "",
     summary: "",
     magazine_issues_raw: "",
+    magazine_issues_past: false,
     magazine_est_current_num: null,
     magazine_est_current_label: ""
   };
@@ -407,9 +432,16 @@ window.syncAddDraft = function () {
   state.addDraft.format = g("add-format", state.addDraft.format);
   state.addDraft.audio_duration_hours = g("add-audio-h", state.addDraft.audio_duration_hours);
   state.addDraft.audio_duration_mins = g("add-audio-m", state.addDraft.audio_duration_mins);
-  state.addDraft.magazine_issues_raw = g("add-mag-issues-raw", state.addDraft.magazine_issues_raw);
-  state.addDraft.magazine_issues_status = g("add-mag-issues-status", state.addDraft.magazine_issues_status || "À lire");
-  state.addDraft.magazine_frequency = g("add-mag-frequency", state.addDraft.magazine_frequency || "");
+  if (isGraphicSeriesFormat(state.addDraft.format)) {
+    state.addDraft.magazine_issues_raw = g("add-graphic-issues-raw", state.addDraft.magazine_issues_raw);
+    state.addDraft.magazine_issues_status = g("add-graphic-issues-status", state.addDraft.magazine_issues_status || "À lire");
+    const pastEl = document.getElementById("add-graphic-issues-past");
+    if (pastEl) state.addDraft.magazine_issues_past = Boolean(pastEl.checked);
+  } else {
+    state.addDraft.magazine_issues_raw = g("add-mag-issues-raw", state.addDraft.magazine_issues_raw);
+    state.addDraft.magazine_issues_status = g("add-mag-issues-status", state.addDraft.magazine_issues_status || "À lire");
+    state.addDraft.magazine_frequency = g("add-mag-frequency", state.addDraft.magazine_frequency || "");
+  }
   state.addDraft.publisher = g("add-publisher", state.addDraft.publisher);
   state.addDraft.author_country = g("add-country", state.addDraft.author_country);
   state.addDraft.isbn = g("add-isbn", state.addDraft.isbn);
@@ -492,8 +524,14 @@ function forceSyncDraftToDom() {
   setVal("add-format", d.format);
   setVal("add-mag-issues-raw", d.magazine_issues_raw);
   setVal("add-mag-frequency", d.magazine_frequency || "");
+  setVal("add-graphic-issues-raw", d.magazine_issues_raw);
+  setVal("add-graphic-issues-status", d.magazine_issues_status || "À lire");
+  const pastChk = document.getElementById("add-graphic-issues-past");
+  if (pastChk) pastChk.checked = Boolean(d.magazine_issues_past);
   const magRow = document.getElementById("add-mag-issues-row");
-  if (magRow) magRow.style.display = d.format === "Magazine / Revue" ? "block" : "none";
+  if (magRow) magRow.style.display = isMagazineFormat(d.format) ? "block" : "none";
+  const graphicRow = document.getElementById("add-graphic-issues-row");
+  if (graphicRow) graphicRow.style.display = isGraphicSeriesFormat(d.format) ? "block" : "none";
   setVal("add-publisher", d.publisher);
   setVal("add-country", d.author_country);
   setVal("add-isbn", d.isbn);
@@ -518,15 +556,23 @@ window.handleDetectedIsbn = async function (clean) {
   try {
     const data = await apiCall("enrich_book", { q: clean });
     if (data && data.best) {
-      // Si c'est un magazine déjà présent dans la bibliothèque, ouvrir directement son gestionnaire de numéros !
-      if (data.best.format === "Magazine / Revue" && data.best.title) {
-        const normT = data.best.title.toLowerCase().trim();
-        const existingMag = state.books.find(
-          (b) => b.format === "Magazine / Revue" && ((b.title || "").toLowerCase().trim() === normT || (b.isbn && b.isbn === clean))
+      // Si c'est une revue ou une série Manga/BD déjà présente dans la bibliothèque, ouvrir directement son gestionnaire !
+      if (isIssueTrackedFormat(data.best.format) && data.best.title) {
+        const normT = normalizeDupTitle(data.best.title);
+        const existingSeries = state.books.find(
+          (b) =>
+            isIssueTrackedFormat(b.format) &&
+            (normalizeDupTitle(b.title) === normT ||
+              normalizeDupTitle(b.series_name) === normT ||
+              (b.isbn && b.isbn === clean))
         );
-        if (existingMag) {
+        if (existingSeries) {
           setSyncStatus(false, "Synchronisé");
-          window.openBookDetailModal(existingMag.id, "issues");
+          window.openDuplicateExistingBook(
+            existingSeries.id,
+            data.best.detected_issue_number || "",
+            data.best.page_count || null
+          );
           return;
         }
       }
@@ -559,7 +605,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=61");
+    await loadScriptOnce("/zbar-wasm.js?v=62");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
@@ -1107,10 +1153,21 @@ let extAutocompleteSeq = 0;
 window.setQuickAddFormat = function (fmt) {
   state.quickFormatChoice = fmt;
   state.addDraft.format = fmt;
-  if (fmt === "Magazine / Revue" && (!state.addDraft.genres || state.addDraft.genres === "Fantasy")) {
+  if (isMagazineFormat(fmt) && (!state.addDraft.genres || state.addDraft.genres === "Fantasy")) {
     state.addDraft.genres = "Presse & Magazines";
     const gEl = document.getElementById("add-genres");
     if (gEl) gEl.value = "Presse & Magazines";
+  } else if (isGraphicSeriesFormat(fmt)) {
+    if (!state.addDraft.genres || state.addDraft.genres === "Fantasy") {
+      state.addDraft.genres = "Manga / BD & Graphique";
+      const gEl = document.getElementById("add-genres");
+      if (gEl) gEl.value = "Manga / BD & Graphique";
+    }
+    if (!state.addDraft.title && Number(state.addDraft.page_count) === 320) {
+      state.addDraft.page_count = 192;
+      const pEl = document.getElementById("add-pages");
+      if (pEl) pEl.value = 192;
+    }
   }
   const sel = document.getElementById("add-format");
   if (sel) sel.value = fmt;
@@ -1118,6 +1175,8 @@ window.setQuickAddFormat = function (fmt) {
   if (audioRow) audioRow.style.display = isAudioFormat(fmt) ? "block" : "none";
   const magRow = document.getElementById("add-mag-issues-row");
   if (magRow) magRow.style.display = isMagazineFormat(fmt) ? "block" : "none";
+  const graphicRow = document.getElementById("add-graphic-issues-row");
+  if (graphicRow) graphicRow.style.display = isGraphicSeriesFormat(fmt) ? "block" : "none";
   document.querySelectorAll(".quick-fmt-pill").forEach((btn) => {
     const bFmt = btn.getAttribute("data-fmt");
     btn.classList.toggle("active", bFmt === fmt);
@@ -1127,11 +1186,13 @@ window.setQuickAddFormat = function (fmt) {
 window.onAddFormatChange = function () {
   window.syncAddDraft();
   const fmt = state.addDraft.format;
-  state.quickFormatChoice = (isEbookFormat(fmt) || isAudioFormat(fmt) || isMagazineFormat(fmt)) ? fmt : null;
+  state.quickFormatChoice = (isEbookFormat(fmt) || isAudioFormat(fmt) || isIssueTrackedFormat(fmt)) ? fmt : null;
   const audioRow = document.getElementById("add-audio-dur-row");
   if (audioRow) audioRow.style.display = isAudioFormat(fmt) ? "block" : "none";
   const magRow = document.getElementById("add-mag-issues-row");
   if (magRow) magRow.style.display = isMagazineFormat(fmt) ? "block" : "none";
+  const graphicRow = document.getElementById("add-graphic-issues-row");
+  if (graphicRow) graphicRow.style.display = isGraphicSeriesFormat(fmt) ? "block" : "none";
   document.querySelectorAll(".quick-fmt-pill").forEach((btn) => {
     const bFmt = btn.getAttribute("data-fmt");
     const isSel =
@@ -1432,21 +1493,25 @@ function findExistingLibraryDuplicate(title, isbn, seriesName = "", seriesVolume
   }) || null;
 }
 
-window.openDuplicateExistingBook = function (bookId, detectedIssue) {
+window.openDuplicateExistingBook = function (bookId, detectedIssue, detectedPages = null) {
   window.closeModal();
   const b = state.books.find((x) => x.id === Number(bookId));
   if (!b) return;
-  const isMag = b.format === "Magazine / Revue";
-  window.openBookDetailModal(b.id, isMag ? "issues" : "info");
-  if (isMag && detectedIssue) {
+  const isTracked = isIssueTrackedFormat(b.format);
+  window.openBookDetailModal(b.id, isTracked ? "issues" : "info");
+  if (isTracked && detectedIssue) {
     const numInp = document.getElementById("mag-add-num");
     const hsChk = document.getElementById("mag-add-hs");
+    const pagesInp = document.getElementById("mag-add-pages");
     const rawN = String(detectedIssue);
     if (/^hs\b/i.test(rawN)) {
       if (hsChk) hsChk.checked = true;
       if (numInp) numInp.value = rawN.replace(/^hs\s*/i, "").trim();
     } else if (numInp) {
       numInp.value = rawN;
+    }
+    if (pagesInp && detectedPages && Number(detectedPages) > 0) {
+      pagesInp.value = Number(detectedPages);
     }
   }
 };
@@ -1456,12 +1521,15 @@ window.allowDuplicateAddOnce = function (normTitle) {
   window.closeModal();
 };
 
-function showDuplicateBookPopup(existing, detectedIssueNumber = "") {
+function showDuplicateBookPopup(existing, detectedIssueNumber = "", detectedPages = null) {
   if (!existing) return;
-  const isMag = existing.format === "Magazine / Revue";
+  const isMag = isMagazineFormat(existing.format);
+  const isGraphic = isGraphicSeriesFormat(existing.format);
+  const isTracked = isMag || isGraphic;
   const issueCount = Array.isArray(existing.magazine_issues) ? existing.magazine_issues.length : 0;
-  const safeIssue = escapeHtml(String(detectedIssueNumber || "")).replace(/'/g, "\\'");
-  const safeNorm = escapeHtml(normalizeDupTitle(existing.title)).replace(/'/g, "\\'");
+  const safeIssue = escapeJsAttr(String(detectedIssueNumber || ""));
+  const safeNorm = escapeJsAttr(normalizeDupTitle(existing.title));
+  const pagesArg = detectedPages && Number(detectedPages) > 0 ? Number(detectedPages) : "null";
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
       <h3 style="margin:0;color:#FBBF24;">⚠️ Déjà dans votre bibliothèque</h3>
@@ -1471,19 +1539,23 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "") {
       <div style="font-weight:700;font-size:0.95rem;">${escapeHtml(existing.title)}</div>
       <div style="font-size:0.8rem;color:var(--muted);margin-top:2px;">
         ${escapeHtml(existing.author || "")} • ${escapeHtml(existing.format || "")} • <b>${escapeHtml(existing.status || "")}</b>
-        ${isMag ? ` • 📰 ${issueCount} numéro(s)` : ""}
+        ${isMag ? ` • 📰 ${issueCount} numéro(s)` : (isGraphic ? ` • 🗯️ ${issueCount} tome(s)` : "")}
       </div>
     </div>
     <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;">
-      ${isMag
+      ${isGraphic
         ? (detectedIssueNumber
-          ? `Voulez-vous ouvrir la fiche existante pour y ajouter le numéro <b>${escapeHtml(detectedIssueNumber)}</b>, ou créer quand même une nouvelle fiche ?`
-          : "Cette revue existe déjà. Voulez-vous ouvrir sa fiche pour gérer ses numéros, ou créer quand même un doublon ?")
-        : "Ce livre est déjà enregistré. Voulez-vous ouvrir sa fiche existante ou continuer l'ajout malgré tout ?"}
+          ? `Cette série est déjà dans votre bibliothèque ! Voulez-vous ouvrir sa fiche pour ajouter le tome <b>${escapeHtml(detectedIssueNumber)}</b>${detectedPages ? ` (${Number(detectedPages)} p.)` : ""} ?`
+          : "Cette série Manga / BD existe déjà. Voulez-vous ouvrir sa fiche pour gérer ses tomes ?")
+        : (isMag
+          ? (detectedIssueNumber
+            ? `Voulez-vous ouvrir la fiche existante pour y ajouter le numéro <b>${escapeHtml(detectedIssueNumber)}</b>, ou créer quand même une nouvelle fiche ?`
+            : "Cette revue existe déjà. Voulez-vous ouvrir sa fiche pour gérer ses numéros, ou créer quand même un doublon ?")
+          : "Ce livre est déjà enregistré. Voulez-vous ouvrir sa fiche existante ou continuer l'ajout malgré tout ?")}
     </div>
     <div style="display:flex;flex-direction:column;gap:8px;">
-      <button type="button" class="btn btn-primary" onclick="window.openDuplicateExistingBook(${existing.id}, '${safeIssue}')">
-        ${isMag ? "📰 Ouvrir la fiche de la revue" : "📖 Ouvrir la fiche existante"}
+      <button type="button" class="btn btn-primary" onclick="window.openDuplicateExistingBook(${existing.id}, '${safeIssue}', ${pagesArg})">
+        ${isGraphic ? "🗯️ Ouvrir la série & ajouter ce tome" : (isMag ? "📰 Ouvrir la fiche de la revue" : "📖 Ouvrir la fiche existante")}
       </button>
       <button type="button" class="btn" onclick="window.allowDuplicateAddOnce('${safeNorm}')">
         ➕ Ajouter quand même (créer une nouvelle entrée)
@@ -1554,7 +1626,11 @@ window.pickAutocompleteSuggestion = async function (idx) {
       state.addDraft.series_volume
     );
     if (existingDup) {
-      showDuplicateBookPopup(existingDup, (data && data.best && data.best.detected_issue_number) || "");
+      showDuplicateBookPopup(
+        existingDup,
+        (data && data.best && data.best.detected_issue_number) || "",
+        (data && data.best && data.best.page_count) || state.addDraft.page_count || null
+      );
     }
   } catch {
     setAddEnrichBanner("");
@@ -1637,7 +1713,11 @@ window.runExternalSearch = async function () {
       state.addDraft.series_volume
     );
     if (existingDup) {
-      showDuplicateBookPopup(existingDup, (data && data.best && data.best.detected_issue_number) || "");
+      showDuplicateBookPopup(
+        existingDup,
+        (data && data.best && data.best.detected_issue_number) || "",
+        (data && data.best && data.best.page_count) || state.addDraft.page_count || null
+      );
     }
   } catch (e) {
     setAddEnrichBanner("");
@@ -1678,27 +1758,37 @@ window.submitNewBook = async function () {
   const audioM = Math.max(0, Number(d.audio_duration_mins || 0));
   const audioTotalMin = (isAudioFormat(d.format) && (audioH > 0 || audioM > 0)) ? Math.round(audioH * 60 + audioM) : null;
 
-  // Parser les numéros / plages / HS saisis à l'ajout d'une revue (ex: "570-584, 590, HS 12")
+  // Parser les numéros / tomes / plages / HS saisis à l'ajout d'une revue ou série Manga/BD (ex: "1-30, 31, HS 1")
+  const isMagDraft = isMagazineFormat(d.format);
+  const isGraphicDraft = isGraphicSeriesFormat(d.format);
   let initialMagIssues = null;
-  if (d.format === "Magazine / Revue" && String(d.magazine_issues_raw || "").trim()) {
+  if ((isMagDraft || isGraphicDraft) && String(d.magazine_issues_raw || "").trim()) {
     const rawParts = String(d.magazine_issues_raw).split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
     const issStatus = d.magazine_issues_status || "À lire";
     const parsedList = [];
     const seenIss = new Set();
     const todayIso = localDateKey(new Date());
+    const defaultTomePages = Math.max(1, Number(d.page_count || (isGraphicDraft ? 192 : 100)));
+    const omitFinishDate = isGraphicDraft && Boolean(d.magazine_issues_past);
     const pushIss = (numStr, isHs) => {
       const k = `${isHs ? "HS" : "N"}:${numStr}`;
       if (seenIss.has(k)) return;
       seenIss.add(k);
-      parsedList.push({
+      const baseItem = {
         id: `${Date.now()}-${parsedList.length}-${Math.random().toString(36).slice(2, 5)}`,
         number: numStr,
         is_hs: isHs,
         title: "",
         status: issStatus,
         rating: null,
-        finished_at: issStatus === "Terminé" ? todayIso : null
-      });
+        finished_at: issStatus === "Terminé" ? (omitFinishDate ? null : todayIso) : null
+      };
+      if (isGraphicDraft) {
+        baseItem.page_count = defaultTomePages;
+        baseItem.current_page = issStatus === "Terminé" ? defaultTomePages : 0;
+        baseItem.cover_url = "";
+      }
+      parsedList.push(baseItem);
     };
     for (const part of rawParts) {
       const rangeM = part.match(/^(\d+)\s*[-àa]\s*(\d+)$/i);
@@ -1712,15 +1802,53 @@ window.submitNewBook = async function () {
         const num = part.replace(/^hs\s*/i, "").trim() || part;
         pushIss(num, true);
       } else {
-        pushIss(part.replace(/^n°\s*/i, "").trim(), false);
+        pushIss(part.replace(/^(?:n°|t\.?|tome)\s*/i, "").trim(), false);
       }
     }
     if (parsedList.length > 0) initialMagIssues = parsedList;
   }
 
-  let magRefNum = d.format === "Magazine / Revue" && d.magazine_ref_number ? Number(d.magazine_ref_number) : null;
-  let magRefDate = d.format === "Magazine / Revue" && d.magazine_ref_date ? String(d.magazine_ref_date) : null;
-  if (d.format === "Magazine / Revue" && d.magazine_frequency && !magRefNum) {
+  // Pour une Série Manga / BD / Comics avec tomes saisis, enrichir automatiquement les vrais nombres de pages par tome (BnF / Goodreads)
+  if (isGraphicDraft && initialMagIssues && initialMagIssues.length > 0) {
+    try {
+      setSyncStatus(true, "Pages réelles des tomes...");
+      const volLookup = await Promise.race([
+        apiCall("saga_volumes", {
+          series_name: d.series_name.trim() || d.title.trim(),
+          author: d.author.trim()
+        }).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2800))
+      ]);
+      const extVols = (volLookup && Array.isArray(volLookup.volumes)) ? volLookup.volumes : [];
+      if (extVols.length > 0) {
+        const byNum = new Map();
+        for (const ev of extVols) {
+          if (ev.series_volume !== null && ev.series_volume !== undefined) {
+            byNum.set(String(Number(ev.series_volume)), ev);
+          }
+        }
+        for (const iss of initialMagIssues) {
+          if (iss.is_hs) continue;
+          const nKey = String(Number(String(iss.number || "").replace(",", ".")));
+          const ev = byNum.get(nKey);
+          if (!ev) continue;
+          if (ev.page_count && Number(ev.page_count) > 10) {
+            iss.page_count = Number(ev.page_count);
+            if (iss.status === "Terminé") iss.current_page = iss.page_count;
+          }
+          if (ev.cover_url && !iss.cover_url) iss.cover_url = ev.cover_url;
+          const cleanSub = String(ev.title || "").trim();
+          if (cleanSub && normStr(cleanSub) !== normStr(d.title) && !iss.title) {
+            iss.title = cleanSub;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  let magRefNum = isMagDraft && d.magazine_ref_number ? Number(d.magazine_ref_number) : null;
+  let magRefDate = isMagDraft && d.magazine_ref_date ? String(d.magazine_ref_date) : null;
+  if (isMagDraft && d.magazine_frequency && !magRefNum) {
     setSyncStatus(true, "Recherche du dernier numéro...");
     const anchor = await fetchLatestMagazineAnchorClient(d.title.trim());
     if (anchor) {
@@ -1729,22 +1857,24 @@ window.submitNewBook = async function () {
     }
   }
 
+  const resolvedSeriesName = d.series_name.trim() || (isGraphicDraft ? d.title.trim() : null);
+
   const payload = {
     isbn: d.isbn.trim() || null,
     title: d.title.trim(),
     author: d.author.trim() || "Auteur inconnu",
     author_country: d.author_country.trim() || "France",
-    series_name: d.series_name.trim() || null,
-    series_volume: d.series_volume !== "" && Number(d.series_volume) > 0 ? Number(d.series_volume) : null,
+    series_name: resolvedSeriesName,
+    series_volume: !isGraphicDraft && d.series_volume !== "" && Number(d.series_volume) > 0 ? Number(d.series_volume) : null,
     publisher: d.publisher.trim() || null,
     publication_year: d.publication_year ? Number(d.publication_year) : null,
-    page_count: Math.max(1, Number(d.page_count || 300)),
+    page_count: Math.max(1, Number(d.page_count || (isGraphicDraft ? 192 : 300))),
     chapter_count: d.chapter_count && Number(d.chapter_count) > 0 ? Number(d.chapter_count) : null,
     price: d.price !== "" && Number(d.price) > 0 ? Number(d.price) : null,
     format: d.format || "Broché",
     audio_duration_minutes: audioTotalMin,
     magazine_issues: initialMagIssues,
-    magazine_frequency: d.format === "Magazine / Revue" ? (d.magazine_frequency || null) : null,
+    magazine_frequency: isMagDraft ? (d.magazine_frequency || null) : null,
     magazine_last_release_date: magRefDate,
     magazine_ref_number: magRefNum,
     genres: d.genres.split(",").map((s) => s.trim()).filter(Boolean),
@@ -1753,7 +1883,11 @@ window.submitNewBook = async function () {
     popularity_score: d.popularity_score !== "" && Number(d.popularity_score) > 0 ? Number(d.popularity_score) : null,
     cover_url: d.cover_url.trim() || null,
     summary: (d.summary || "").trim() || null,
-    status: (initialMagIssues && initialMagIssues.some((i) => i.status === "En cours")) ? "En cours" : (d.status || "Bibliothèque"),
+    status: (initialMagIssues && initialMagIssues.some((i) => i.status === "En cours"))
+      ? "En cours"
+      : (isGraphicDraft && initialMagIssues && initialMagIssues.length > 0 && initialMagIssues.every((i) => i.status === "Terminé")
+        ? "Terminé"
+        : (d.status || "Bibliothèque")),
     pal_month,
     pal_year
   };

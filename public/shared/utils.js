@@ -117,6 +117,21 @@
     return String(fmt || "") === "Magazine / Revue";
   }
 
+  function isGraphicSeriesFormat(fmt) {
+    return String(fmt || "") === "Série Manga / BD / Comics";
+  }
+
+  function isIssueTrackedFormat(fmt) {
+    return isMagazineFormat(fmt) || isGraphicSeriesFormat(fmt);
+  }
+
+  function isGraphicOrMangaBook(b) {
+    if (!b) return false;
+    if (isGraphicSeriesFormat(b.format)) return true;
+    const gs = Array.isArray(b.genres) ? b.genres : [];
+    return gs.some((g) => /manga|bd|graphique|comics/i.test(String(g || "")));
+  }
+
   function decodeHtmlEntitiesClient(str) {
     return String(str || "")
       .replace(/&nbsp;|&#160;|&#xa0;/gi, " ")
@@ -427,8 +442,38 @@
       if (tNorm.length >= 2) ownedTitleKeys.add(tNorm);
       if (fullNorm.length >= 2) ownedTitleKeys.add(fullNorm);
 
-      const sName = String(b.series_name || "").trim();
+      const isGraphicSeries = isGraphicSeriesFormat(b.format);
+      const sName = String(b.series_name || (isGraphicSeries ? b.title : "") || "").trim();
       const sNorm = normStr(sName);
+      if (isGraphicSeries && sNorm.length >= 2) {
+        if (!ownedSagaVols.has(sNorm)) ownedSagaVols.set(sNorm, new Set());
+        const issues = Array.isArray(b.magazine_issues) ? b.magazine_issues : [];
+        let maxOwnedVol = 0;
+        let hasActiveIssue = false;
+        for (const iss of issues) {
+          if (iss.is_hs) continue;
+          const n = parseFloat(String(iss.number || "").replace(",", "."));
+          if (!isNaN(n) && n > 0) {
+            ownedSagaVols.get(sNorm).add(n);
+            if (n > maxOwnedVol) maxOwnedVol = n;
+          }
+          if (iss.status === "En cours" || iss.status === "Terminé") hasActiveIssue = true;
+        }
+        if (hasActiveIssue || b.status === "En cours" || b.status === "Terminé") {
+          const cur = sagaStats.get(sNorm) || {
+            name: sName,
+            norm: sNorm,
+            author: normalizePrimaryAuthorClient(b.author || ""),
+            maxVol: 0,
+            activeScore: 0
+          };
+          if (maxOwnedVol > cur.maxVol) cur.maxVol = maxOwnedVol;
+          cur.activeScore += (b.status === "En cours" || issues.some((i) => i.status === "En cours")) ? 5 : 3;
+          sagaStats.set(sNorm, cur);
+        }
+        continue;
+      }
+
       const vol = b.series_volume !== null && b.series_volume !== undefined ? Number(b.series_volume) : null;
       if (sNorm.length >= 2) {
         if (!ownedSagaVols.has(sNorm)) ownedSagaVols.set(sNorm, new Set());
@@ -669,6 +714,9 @@
     isAudioFormat,
     isEbookFormat,
     isMagazineFormat,
+    isGraphicSeriesFormat,
+    isIssueTrackedFormat,
+    isGraphicOrMangaBook,
     cleanFrenchSummary,
     isFrenchSummaryText,
     normalizePrimaryAuthorClient,

@@ -32,6 +32,9 @@ const {
   isAudioFormat,
   isEbookFormat,
   isMagazineFormat,
+  isGraphicSeriesFormat,
+  isIssueTrackedFormat,
+  isGraphicOrMangaBook,
   cleanFrenchSummary,
   isFrenchSummaryText,
   normalizePrimaryAuthorClient,
@@ -93,6 +96,7 @@ let state = {
     audio_duration_mins: "",
     magazine_issues_raw: "",
     magazine_issues_status: "À lire",
+    magazine_issues_past: false,
     magazine_frequency: "",
     magazine_est_current_num: null,
     magazine_est_current_label: "",
@@ -195,11 +199,11 @@ function loadLocalCache() {
           config: normalizeGoalsConfig(parsed.goals)
         };
       }
-      if (c.radarPrefs && typeof c.radarPrefs === "object") {
+      if (parsed.radarPrefs && typeof parsed.radarPrefs === "object") {
         state.radarPrefs = {
-          followed_authors: Array.isArray(c.radarPrefs.followed_authors) ? c.radarPrefs.followed_authors : [],
-          muted_authors: Array.isArray(c.radarPrefs.muted_authors) ? c.radarPrefs.muted_authors : [],
-          hidden_keys: Array.isArray(c.radarPrefs.hidden_keys) ? c.radarPrefs.hidden_keys : []
+          followed_authors: Array.isArray(parsed.radarPrefs.followed_authors) ? parsed.radarPrefs.followed_authors : [],
+          muted_authors: Array.isArray(parsed.radarPrefs.muted_authors) ? parsed.radarPrefs.muted_authors : [],
+          hidden_keys: Array.isArray(parsed.radarPrefs.hidden_keys) ? parsed.radarPrefs.hidden_keys : []
         };
       }
     }
@@ -385,13 +389,73 @@ window.syncFromServer = async function (manual = false) {
   }
 };
 
+function expandBooksForStats(booksList = state.books) {
+  const out = [];
+  for (const b of booksList || []) {
+    if (!b || isMagazineFormat(b.format)) continue;
+    if (isGraphicSeriesFormat(b.format)) {
+      const issues = Array.isArray(b.magazine_issues) ? b.magazine_issues : [];
+      if (issues.length > 0) {
+        for (const iss of issues) {
+          const numStr = String(iss.number || "").trim();
+          const parsedVol = !iss.is_hs ? parseFloat(numStr.replace(",", ".")) : NaN;
+          const issStatus = iss.status === "À lire" ? "Bibliothèque" : normalizeBookStatus(iss.status || "Bibliothèque");
+          const lbl = iss.is_hs ? `HS ${numStr}` : `T.${numStr}`;
+          out.push({
+            ...b,
+            id: `${b.id}_v_${iss.id}`,
+            parent_book_id: b.id,
+            is_expanded_tome: true,
+            title: `${b.title} — ${lbl}${iss.title ? ` : ${iss.title}` : ""}`,
+            series_name: b.series_name || b.title,
+            series_volume: !isNaN(parsedVol) ? parsedVol : null,
+            page_count: Math.max(1, Number(iss.page_count || b.page_count || 192)),
+            current_page: Number(iss.current_page || 0),
+            status: issStatus,
+            finished_at: iss.finished_at || null,
+            rating_global: iss.rating ? Number(iss.rating) : (b.rating_global ? Number(b.rating_global) : null),
+            cover_url: iss.cover_url || b.cover_url || ""
+          });
+        }
+        continue;
+      }
+    }
+    out.push(b);
+  }
+  return out;
+}
+window.expandBooksForStats = expandBooksForStats;
+
+function getActiveGraphicTome(book) {
+  if (!book || !isGraphicSeriesFormat(book.format)) return null;
+  const issues = Array.isArray(book.magazine_issues) ? book.magazine_issues : [];
+  if (issues.length === 0) return null;
+  const sortAsc = (a, b) => {
+    const na = parseFloat(String(a.number || "").replace(",", "."));
+    const nb = parseFloat(String(b.number || "").replace(",", "."));
+    if (!isNaN(na) && !isNaN(nb)) return na - nb;
+    return String(a.number || "").localeCompare(String(b.number || ""));
+  };
+  const reading = issues.filter((i) => i.status === "En cours").sort(sortAsc);
+  if (reading.length > 0) return reading[0];
+  const todo = issues.filter((i) => i.status === "À lire").sort(sortAsc);
+  if (todo.length > 0) return todo[0];
+  return null;
+}
+window.getActiveGraphicTome = getActiveGraphicTome;
+
 function computeSpeeds(bookId = null) {
   const audioBookIds = new Set(
-    state.books.filter((b) => /audio/i.test(b.format || "")).map((b) => Number(b.id))
+    state.books.filter((b) => isAudioFormat(b.format)).map((b) => Number(b.id))
   );
-  const visualSessions = state.sessions.filter((s) => !audioBookIds.has(Number(s.book_id)));
-  const focusAll = visualSessions.filter((s) => s.is_focused !== false);
-  const chillAll = visualSessions.filter((s) => s.is_focused === false);
+  const excludedFromGlobalSpeedIds = new Set(
+    state.books
+      .filter((b) => isAudioFormat(b.format) || isMagazineFormat(b.format) || isGraphicOrMangaBook(b))
+      .map((b) => Number(b.id))
+  );
+  const novelSessions = state.sessions.filter((s) => !excludedFromGlobalSpeedIds.has(Number(s.book_id)));
+  const focusAll = novelSessions.filter((s) => s.is_focused !== false);
+  const chillAll = novelSessions.filter((s) => s.is_focused === false);
 
   const calc = (arr) => {
     const mins = arr.reduce((acc, s) => acc + Number(s.duration_minutes || 0), 0);
@@ -404,7 +468,10 @@ function computeSpeeds(bookId = null) {
 
   let bookFocusSpeed = 0;
   if (bookId && !audioBookIds.has(Number(bookId))) {
-    bookFocusSpeed = calc(focusAll.filter((s) => Number(s.book_id) === Number(bookId)));
+    const thisBookFocus = state.sessions.filter(
+      (s) => Number(s.book_id) === Number(bookId) && s.is_focused !== false
+    );
+    bookFocusSpeed = calc(thisBookFocus);
   }
 
   return {
@@ -863,7 +930,7 @@ function evaluateGoalItem(item) {
 
   let current = 0;
   if (item.metric === "books") {
-    current = state.books.filter((b) => b.status === "Terminé" && b.format !== "Magazine / Revue" && inPeriod(b.finished_at)).length;
+    current = expandBooksForStats(state.books).filter((b) => b.status === "Terminé" && inPeriod(b.finished_at)).length;
   } else {
     for (const s of state.sessions) {
       if (!inPeriod(s.start_time)) continue;
@@ -936,7 +1003,7 @@ function evaluateGoalItem(item) {
 
 function evaluateChallenge(ch) {
   const curYear = String(new Date().getFullYear());
-  const yearBooks = state.books.filter((b) => {
+  const yearBooks = expandBooksForStats(state.books).filter((b) => {
     if (b.status === "Terminé" && b.finished_at && String(b.finished_at).startsWith(curYear)) return true;
     return false;
   });

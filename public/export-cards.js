@@ -26,7 +26,16 @@
   // ==========================================
   window.computeReaderDna = function () {
     const rawBooks = (window.state && window.state.books) || [];
-    const books = rawBooks.filter((b) => b.format !== "Magazine / Revue");
+    const utils = window.STATOME_UTILS || {};
+    const isExcludedFromNovelSpeed = (b) => Boolean(
+      !b ||
+      (utils.isAudioFormat ? utils.isAudioFormat(b.format) : /audio/i.test(b.format || "")) ||
+      (utils.isMagazineFormat ? utils.isMagazineFormat(b.format) : b.format === "Magazine / Revue") ||
+      (utils.isGraphicOrMangaBook ? utils.isGraphicOrMangaBook(b) : b.format === "Série Manga / BD / Comics")
+    );
+    const books = window.expandBooksForStats
+      ? window.expandBooksForStats(rawBooks)
+      : rawBooks.filter((b) => b.format !== "Magazine / Revue");
     const sessions = (window.state && window.state.sessions) || [];
     const notes = (window.state && window.state.notes) || [];
 
@@ -101,7 +110,7 @@
 
     for (const s of sessions) {
       const b = booksById[Number(s.book_id)];
-      if (!b || /audio/i.test(b.format || "")) continue;
+      if (isExcludedFromNovelSpeed(b)) continue;
       const totP = Number(b.page_count || 0);
       const dur = Number(s.duration_minutes || 0);
       const pRead = Number(s.pages_read || 0);
@@ -154,7 +163,7 @@
       const slotIdx = h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)));
       slots[slotIdx].mins += dur;
       const b = booksById[Number(s.book_id)];
-      if (!b || !/audio/i.test(b.format || "")) {
+      if (!isExcludedFromNovelSpeed(b)) {
         slots[slotIdx].pages += Number(s.pages_read || 0);
         slots[slotIdx].visMins += dur;
       }
@@ -810,7 +819,10 @@
 
     showExportLoading(`Carrousel 4 slides — ${periodLabel}`);
 
-    const books = ((window.state && window.state.books) || []).filter((b) => b.format !== "Magazine / Revue");
+    const rawWrapBooks = (window.state && window.state.books) || [];
+    const books = window.expandBooksForStats
+      ? window.expandBooksForStats(rawWrapBooks)
+      : rawWrapBooks.filter((b) => b.format !== "Magazine / Revue");
     const sessions = (window.state && window.state.sessions) || [];
     const booksById = {};
     books.forEach((b) => { booksById[Number(b.id)] = b; });

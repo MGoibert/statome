@@ -28,7 +28,7 @@ function getFilteredBooksForStats() {
   const now = new Date();
   const curMonth = localMonthKey(now);
   const curYear = now.getFullYear();
-  const nonMagBooks = state.books.filter((b) => b.format !== "Magazine / Revue");
+  const nonMagBooks = expandBooksForStats(state.books);
 
   if (state.statsScope === "read") {
     const readBooks = nonMagBooks.filter((b) => normalizeBookStatus(b.status) === "Terminé");
@@ -540,14 +540,21 @@ function renderStatsRhythmTab() {
     { displayModeBar: false, responsive: true }
   );
 
-  // Plot 2: Weekday vs Weekend
+  // Plot 2: Weekday vs Weekend (vitesse calculée sur les romans uniquement, hors audio/manga/BD/revues)
+  const excludedSpdIds = new Set(
+    state.books
+      .filter((b) => isAudioFormat(b.format) || isMagazineFormat(b.format) || isGraphicOrMangaBook(b))
+      .map((b) => Number(b.id))
+  );
   const wkSessions = state.sessions.filter((s) => !s.is_weekend);
   const weSessions = state.sessions.filter((s) => s.is_weekend);
+  const wkNovelSessions = wkSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
+  const weNovelSessions = weSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
   const avg = (arr, field) => (arr.length > 0 ? Math.round((arr.reduce((a, s) => a + Number(s[field] || 0), 0) / arr.length) * 10) / 10 : 0);
 
   const cats = ["Semaine (Lun-Ven)", "Week-end (Sam-Dim)"];
   const durMeans = [avg(wkSessions, "duration_minutes"), avg(weSessions, "duration_minutes")];
-  const spdMeans = [avg(wkSessions, "pages_per_hour"), avg(weSessions, "pages_per_hour")];
+  const spdMeans = [avg(wkNovelSessions, "pages_per_hour"), avg(weNovelSessions, "pages_per_hour")];
 
   Plotly.newPlot(
     "plot-weekday-weekend",

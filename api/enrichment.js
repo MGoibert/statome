@@ -1247,6 +1247,39 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     if (resolvedFreq) result.magazine_frequency = resolvedFreq;
   }
 
+  if (!looksLikeMagazine && !parsedLink.detectedFormat && (result.genres || []).includes("Manga / BD & Graphique")) {
+    const rawGraphicTitle = String(result.title || cleanInput || "").trim();
+    const volProbe = `${rawGraphicTitle} ${cleanInput || ""}`;
+    const hsM = volProbe.match(/\b(?:hors[- ]?s[ée]rie|hs|tome\s*0)\s*(?:n[°o.]?\s*)?(\d+)\b/i);
+    const numM =
+      rawGraphicTitle.match(/(?:\btome|\bvol(?:ume)?\.?|\bn[°o.]|#)\s*(\d+(?:[.,]\d+)?)\b/i) ||
+      String(cleanInput || "").match(/(?:\btome|\bvol(?:ume)?\.?|\bn[°o.]|#)\s*(\d+(?:[.,]\d+)?)\b/i) ||
+      rawGraphicTitle.match(/\s+(\d{1,3})(?:\s*[-:,–—].*)?$/);
+    const detectedVol = hsM
+      ? `HS ${hsM[1]}`
+      : (result.series_volume !== null && result.series_volume !== undefined && Number(result.series_volume) > 0
+        ? String(result.series_volume)
+        : (numM ? numM[1].replace(",", ".") : ""));
+    if (detectedVol) {
+      result.format = "Série Manga / BD / Comics";
+      result.detected_format = "Série Manga / BD / Comics";
+      result.detected_issue_number = detectedVol;
+      const baseGraphicTitle = (result.series_name && result.series_name.trim().length >= 2)
+        ? result.series_name.trim()
+        : rawGraphicTitle
+            .replace(/\s*[-:,–—]?\s*\b(?:hors[- ]?s[ée]rie|hs)\s*(?:n[°o.]?\s*)?\d+.*$/i, "")
+            .replace(/\s*[-:,–—]?\s*(?:\btome|\bvol(?:ume)?\.?|\bn[°o.]|#)\s*\d+(?:[.,]\d+)?.*$/i, "")
+            .replace(/\s+\d{1,3}(?:\s*[-:,–—].*)?$/, "")
+            .replace(/\s*[-:,–—]\s*$/, "")
+            .trim();
+      if (baseGraphicTitle.length >= 2) {
+        result.title = baseGraphicTitle;
+        result.series_name = baseGraphicTitle;
+        result.series_volume = null;
+      }
+    }
+  }
+
   if (parsedLink.detectedFormat) {
     result.format = parsedLink.detectedFormat;
     result.detected_format = parsedLink.detectedFormat;

@@ -382,8 +382,10 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     state.editModalGenres = Array.isArray(book.genres) ? [...book.genres] : [];
     state.editModalSubgenres = Array.isArray(book.fantasy_subgenres) ? [...book.fantasy_subgenres] : [];
   }
-  const isMagBook = book.format === "Magazine / Revue";
-  if (subTab === "issues" && !isMagBook) subTab = "info";
+  const isMagBook = isMagazineFormat(book.format);
+  const isGraphicBook = isGraphicSeriesFormat(book.format);
+  const hasIssuesTab = isMagBook || isGraphicBook;
+  if (subTab === "issues" && !hasIssuesTab) subTab = "info";
   state.bookModalTab = subTab;
   const magIssues = Array.isArray(book.magazine_issues) ? book.magazine_issues : [];
 
@@ -394,7 +396,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
 
   let tabBody = "";
 
-  if (subTab === "issues" && isMagBook) {
+  if (subTab === "issues" && hasIssuesTab) {
     const fVal = state.magIssueFilter || "Tous";
     const statusEmoji = { "Terminé": "✅", "En cours": "📖", "À lire": "📚", "Wishlist": "💫" };
     const statusCol = { "Terminé": "#34D399", "En cours": "#38BDF8", "À lire": "#818CF8", "Wishlist": "#F472B6" };
@@ -414,144 +416,180 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
 
     const renderPill = (iss) => {
       const col = statusCol[iss.status] || "#818CF8";
-      const em = statusEmoji[iss.status] || "📰";
-      const lbl = iss.is_hs ? `HS ${iss.number}` : `#${iss.number}`;
+      const em = statusEmoji[iss.status] || (isGraphicBook ? "🗯️" : "📰");
+      const lbl = iss.is_hs ? `HS ${iss.number}` : (isGraphicBook ? `T.${iss.number}` : `#${iss.number}`);
+      const pTag = isGraphicBook && Number(iss.page_count || 0) > 0
+        ? `<span style="font-weight:500;color:var(--muted);font-size:0.7rem;">${Number(iss.page_count)}p</span>`
+        : "";
       return `
-        <button type="button" onclick="window.openMagIssueEditor(${book.id}, '${escapeHtml(String(iss.id)).replace(/'/g, "\\'")}')" style="cursor:pointer;padding:6px 10px;border-radius:10px;border:1px solid ${col}66;background:${col}1A;color:var(--text);font-size:0.78rem;font-weight:700;display:inline-flex;align-items:center;gap:5px;max-width:100%;">
+        <button type="button" onclick="window.openMagIssueEditor(${book.id}, '${escapeJsAttr(String(iss.id))}')" style="cursor:pointer;padding:6px 10px;border-radius:10px;border:1px solid ${col}66;background:${col}1A;color:var(--text);font-size:0.78rem;font-weight:700;display:inline-flex;align-items:center;gap:5px;max-width:100%;">
           <span>${em} ${escapeHtml(lbl)}</span>
+          ${pTag}
           ${iss.title ? `<span style="font-weight:500;color:var(--muted);font-size:0.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px;">${escapeHtml(iss.title)}</span>` : ""}
           ${iss.rating ? `<span style="color:#FBBF24;font-size:0.72rem;">★${iss.rating}</span>` : ""}
         </button>
       `;
     };
 
-    if (book.magazine_frequency && !book.magazine_ref_number && !magAnchorProbedIds[book.id]) {
-      magAnchorProbedIds[book.id] = true;
-      fetchLatestMagazineAnchorClient(book.title).then(async (anchor) => {
-        if (!anchor) return;
-        const target = state.books.find((x) => x.id === book.id);
-        if (!target || target.magazine_ref_number) return;
-        const refVal = isMonthlyGranularityFreq(target.magazine_frequency || "") ? anchor.refMonth : anchor.refDateIso;
-        target.magazine_ref_number = anchor.refNumber;
-        target.magazine_last_release_date = refVal;
-        await apiCall("update_book", {
-          book_id: target.id,
-          data: { magazine_ref_number: anchor.refNumber, magazine_last_release_date: refVal }
-        }).catch(() => {});
-        if (state.bookModalId === target.id && state.bookModalTab === "issues") {
-          window.openBookDetailModal(target.id, "issues");
-        }
-      });
-    }
-
-    const magRel = computeMagazineReleaseStatus(book);
-    const isMonthMode = isMonthlyGranularityFreq(book.magazine_frequency || "");
-    let releaseBannerHtml = "";
-    if (magRel.status === "suspect") {
-      const nextLbl = `n° ${magRel.currentEstNum}`;
-      releaseBannerHtml = `
-        <div style="background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.5);border-radius:10px;padding:10px;margin-bottom:8px;">
-          <div style="font-weight:700;font-size:0.84rem;color:#FB7185;">⚠️ Numéro incohérent détecté (n° ${magRel.suspectNumber})</div>
-          <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">
-            Le numéro actuel estimé est <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}). Le <b>n° ${magRel.suspectNumber}</b> ne semble pas encore paru (cliquez sur sa pastille ci-dessous pour le modifier ou le supprimer).
+    let topSectionHtml = "";
+    if (isGraphicBook) {
+      const doneIssues = magIssues.filter((i) => i.status === "Terminé");
+      const totalReadPages = doneIssues.reduce((acc, i) => acc + Number(i.page_count || book.page_count || 192), 0);
+      topSectionHtml = `
+        <div style="background:rgba(232,121,249,0.1);border:1px solid rgba(232,121,249,0.35);border-radius:10px;padding:10px;margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:700;font-size:0.84rem;color:#E879F9;">🗯️ Suivi de la série</div>
+              <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">
+                <b>${doneIssues.length}/${magIssues.length}</b> tome(s) lu(s)${totalReadPages > 0 ? ` • <b>${totalReadPages.toLocaleString("fr-FR")} p.</b> lues` : ""}
+              </div>
+            </div>
+            <button type="button" id="graphic-enrich-btn" class="btn" style="padding:6px 10px;font-size:0.74rem;color:#E879F9;border-color:rgba(232,121,249,0.45);" onclick="window.enrichGraphicSeriesVolumes(${book.id})">
+              🔎 Pages & tomes parus
+            </button>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-            <button type="button" class="btn btn-primary" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'À lire')">➕ Ajouter ${escapeHtml(nextLbl)}</button>
-            <button type="button" class="btn" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'Wishlist')">💫 Wishlist</button>
-          </div>
+          <div id="graphic-discovered-vols-slot" style="margin-top:6px;"></div>
         </div>
       `;
-    } else if (magRel.status === "due") {
-      const nextLbl = magRel.nextNumber ? `n° ${magRel.nextNumber}` : "nouveau numéro";
-      let dueWhen = "";
-      if (magRel.hasAnchor) {
-        dueWhen = `Actuel estimé : <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}) • Votre dernier en liste : ${magRel.lastNumber !== null ? `<b>n° ${magRel.lastNumber}</b>` : "<i>aucun</i>"}.`;
-      } else {
-        dueWhen = magRel.mode === "month"
-          ? `Attendu : <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`
-          : `Attendu depuis le <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`;
+    } else {
+      if (book.magazine_frequency && !book.magazine_ref_number && !magAnchorProbedIds[book.id]) {
+        magAnchorProbedIds[book.id] = true;
+        fetchLatestMagazineAnchorClient(book.title).then(async (anchor) => {
+          if (!anchor) return;
+          const target = state.books.find((x) => x.id === book.id);
+          if (!target || target.magazine_ref_number) return;
+          const refVal = isMonthlyGranularityFreq(target.magazine_frequency || "") ? anchor.refMonth : anchor.refDateIso;
+          target.magazine_ref_number = anchor.refNumber;
+          target.magazine_last_release_date = refVal;
+          await apiCall("update_book", {
+            book_id: target.id,
+            data: { magazine_ref_number: anchor.refNumber, magazine_last_release_date: refVal }
+          }).catch(() => {});
+          if (state.bookModalId === target.id && state.bookModalTab === "issues") {
+            window.openBookDetailModal(target.id, "issues");
+          }
+        });
       }
-      releaseBannerHtml = `
-        <div style="background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.5);border-radius:10px;padding:10px;margin-bottom:8px;">
-          <div style="font-weight:700;font-size:0.84rem;color:#FBBF24;">🔔 ${magRel.hasAnchor ? `Pas à jour (${escapeHtml(nextLbl)} probablement sorti)` : `Nouveau numéro probablement sorti (${escapeHtml(nextLbl)})`}</div>
-          <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">${dueWhen}</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-            <button type="button" class="btn btn-primary" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'À lire')">➕ Ajouter ${escapeHtml(nextLbl)}</button>
-            <button type="button" class="btn" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'Wishlist')">💫 Wishlist</button>
+
+      const magRel = computeMagazineReleaseStatus(book);
+      const isMonthMode = isMonthlyGranularityFreq(book.magazine_frequency || "");
+      let releaseBannerHtml = "";
+      if (magRel.status === "suspect") {
+        const nextLbl = `n° ${magRel.currentEstNum}`;
+        releaseBannerHtml = `
+          <div style="background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.5);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <div style="font-weight:700;font-size:0.84rem;color:#FB7185;">⚠️ Numéro incohérent détecté (n° ${magRel.suspectNumber})</div>
+            <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">
+              Le numéro actuel estimé est <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}). Le <b>n° ${magRel.suspectNumber}</b> ne semble pas encore paru (cliquez sur sa pastille ci-dessous pour le modifier ou le supprimer).
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="btn btn-primary" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'À lire')">➕ Ajouter ${escapeHtml(nextLbl)}</button>
+              <button type="button" class="btn" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'Wishlist')">💫 Wishlist</button>
+            </div>
+          </div>
+        `;
+      } else if (magRel.status === "due") {
+        const nextLbl = magRel.nextNumber ? `n° ${magRel.nextNumber}` : "nouveau numéro";
+        let dueWhen = "";
+        if (magRel.hasAnchor) {
+          dueWhen = `Actuel estimé : <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}) • Votre dernier en liste : ${magRel.lastNumber !== null ? `<b>n° ${magRel.lastNumber}</b>` : "<i>aucun</i>"}.`;
+        } else {
+          dueWhen = magRel.mode === "month"
+            ? `Attendu : <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`
+            : `Attendu depuis le <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`;
+        }
+        releaseBannerHtml = `
+          <div style="background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.5);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <div style="font-weight:700;font-size:0.84rem;color:#FBBF24;">🔔 ${magRel.hasAnchor ? `Pas à jour (${escapeHtml(nextLbl)} probablement sorti)` : `Nouveau numéro probablement sorti (${escapeHtml(nextLbl)})`}</div>
+            <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">${dueWhen}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="btn btn-primary" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'À lire')">➕ Ajouter ${escapeHtml(nextLbl)}</button>
+              <button type="button" class="btn" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'Wishlist')">💫 Wishlist</button>
+            </div>
+          </div>
+        `;
+      } else if (magRel.status === "up_to_date") {
+        const nextLbl = magRel.nextNumber ? `n° ${magRel.nextNumber}` : "prochain numéro";
+        const nextWhen = magRel.mode === "month"
+          ? `Prochain (${escapeHtml(nextLbl)}) attendu : <b>${escapeHtml(magRel.nextLabel)}</b>`
+          : `Prochain (${escapeHtml(nextLbl)}) estimé le <b>${escapeHtml(magRel.nextLabel)}</b>`;
+        releaseBannerHtml = `
+          <div style="background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="font-weight:700;font-size:0.82rem;color:#34D399;">✅ À jour${magRel.lastNumber ? ` (n° ${magRel.lastNumber})` : ""}</div>
+            <div style="font-size:0.74rem;color:var(--muted);">${nextWhen}</div>
+          </div>
+        `;
+      } else if (magRel.status === "needs_date") {
+        releaseBannerHtml = `
+          <div style="background:rgba(129,140,248,0.12);border:1px solid rgba(129,140,248,0.35);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:0.75rem;color:var(--muted);">
+            <div>📅 Indiquez un numéro repère et ${isMonthMode ? "son mois" : "sa date"} de parution ci-dessous pour activer l'alerte.</div>
+            ${magRel.lastNumber !== null ? `<button type="button" class="btn" style="margin-top:6px;padding:5px 10px;font-size:0.74rem;" onclick="window.markLatestIssueAsCurrent(${book.id})">✅ Le n° ${magRel.lastNumber} est celui de ${isMonthMode ? "ce mois-ci" : "cette semaine"}</button>` : ""}
+          </div>
+        `;
+      }
+
+      const curYmMatch = String(book.magazine_last_release_date || "").match(/^(\d{4})-(\d{2})/);
+      const selYear = curYmMatch ? parseInt(curYmMatch[1], 10) : new Date().getFullYear();
+      const selMonth = curYmMatch ? parseInt(curYmMatch[2], 10) : 0;
+      const nowYear = new Date().getFullYear();
+      const yearOpts = [];
+      for (let y = nowYear + 1; y >= Math.min(2015, selYear); y--) yearOpts.push(y);
+
+      const lastReleaseControlHtml = !book.magazine_frequency ? "" : (isMonthMode ? `
+        <div style="margin-top:8px;">
+          <label style="margin-top:0;font-size:0.72rem;">Repère connu (N° + Mois de parution)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="number" id="mag-ref-num" value="${book.magazine_ref_number || ""}" placeholder="N°" style="width:72px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})" />
+            <select id="mag-last-month" style="flex:1;min-width:0;" onchange="window.updateMagazineSchedule(${book.id})">
+              <option value="">-- Mois --</option>
+              ${FRENCH_MONTHS.map((mName, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${selMonth === i + 1 ? "selected" : ""}>${mName}</option>`).join("")}
+            </select>
+            <select id="mag-last-year" style="width:78px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})">
+              ${yearOpts.map((y) => `<option value="${y}" ${selYear === y ? "selected" : ""}>${y}</option>`).join("")}
+            </select>
           </div>
         </div>
-      `;
-    } else if (magRel.status === "up_to_date") {
-      const nextLbl = magRel.nextNumber ? `n° ${magRel.nextNumber}` : "prochain numéro";
-      const nextWhen = magRel.mode === "month"
-        ? `Prochain (${escapeHtml(nextLbl)}) attendu : <b>${escapeHtml(magRel.nextLabel)}</b>`
-        : `Prochain (${escapeHtml(nextLbl)}) estimé le <b>${escapeHtml(magRel.nextLabel)}</b>`;
-      releaseBannerHtml = `
-        <div style="background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <div style="font-weight:700;font-size:0.82rem;color:#34D399;">✅ À jour${magRel.lastNumber ? ` (n° ${magRel.lastNumber})` : ""}</div>
-          <div style="font-size:0.74rem;color:var(--muted);">${nextWhen}</div>
+      ` : `
+        <div style="margin-top:8px;">
+          <label style="margin-top:0;font-size:0.72rem;">Repère connu (N° + Date de sortie)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="number" id="mag-ref-num" value="${book.magazine_ref_number || ""}" placeholder="N°" style="width:76px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})" />
+            <input type="date" id="mag-last-date" style="flex:1;min-width:0;" value="${escapeHtml(/^\d{4}-\d{2}-\d{2}$/.test(book.magazine_last_release_date || "") ? book.magazine_last_release_date : "")}" onchange="window.updateMagazineSchedule(${book.id})" />
+          </div>
         </div>
-      `;
-    } else if (magRel.status === "needs_date") {
-      releaseBannerHtml = `
-        <div style="background:rgba(129,140,248,0.12);border:1px solid rgba(129,140,248,0.35);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:0.75rem;color:var(--muted);">
-          <div>📅 Indiquez un numéro repère et ${isMonthMode ? "son mois" : "sa date"} de parution ci-dessous pour activer l'alerte.</div>
-          ${magRel.lastNumber !== null ? `<button type="button" class="btn" style="margin-top:6px;padding:5px 10px;font-size:0.74rem;" onclick="window.markLatestIssueAsCurrent(${book.id})">✅ Le n° ${magRel.lastNumber} est celui de ${isMonthMode ? "ce mois-ci" : "cette semaine"}</button>` : ""}
+      `);
+
+      topSectionHtml = `
+        <div style="background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;">
+          <div style="font-weight:700;font-size:0.82rem;color:var(--primary-light);margin-bottom:6px;">📅 Suivi des parutions</div>
+          ${releaseBannerHtml}
+          <div>
+            <label style="margin-top:0;font-size:0.72rem;">Périodicité</label>
+            <select id="mag-freq-select" onchange="window.updateMagazineSchedule(${book.id})">
+              ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(book.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
+            </select>
+          </div>
+          ${lastReleaseControlHtml}
         </div>
       `;
     }
-
-    const curYmMatch = String(book.magazine_last_release_date || "").match(/^(\d{4})-(\d{2})/);
-    const selYear = curYmMatch ? parseInt(curYmMatch[1], 10) : new Date().getFullYear();
-    const selMonth = curYmMatch ? parseInt(curYmMatch[2], 10) : 0;
-    const nowYear = new Date().getFullYear();
-    const yearOpts = [];
-    for (let y = nowYear + 1; y >= Math.min(2015, selYear); y--) yearOpts.push(y);
-
-    const lastReleaseControlHtml = !book.magazine_frequency ? "" : (isMonthMode ? `
-      <div style="margin-top:8px;">
-        <label style="margin-top:0;font-size:0.72rem;">Repère connu (N° + Mois de parution)</label>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <input type="number" id="mag-ref-num" value="${book.magazine_ref_number || ""}" placeholder="N°" style="width:72px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})" />
-          <select id="mag-last-month" style="flex:1;min-width:0;" onchange="window.updateMagazineSchedule(${book.id})">
-            <option value="">-- Mois --</option>
-            ${FRENCH_MONTHS.map((mName, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${selMonth === i + 1 ? "selected" : ""}>${mName}</option>`).join("")}
-          </select>
-          <select id="mag-last-year" style="width:78px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})">
-            ${yearOpts.map((y) => `<option value="${y}" ${selYear === y ? "selected" : ""}>${y}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-    ` : `
-      <div style="margin-top:8px;">
-        <label style="margin-top:0;font-size:0.72rem;">Repère connu (N° + Date de sortie)</label>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <input type="number" id="mag-ref-num" value="${book.magazine_ref_number || ""}" placeholder="N°" style="width:76px;flex-shrink:0;" onchange="window.updateMagazineSchedule(${book.id})" />
-          <input type="date" id="mag-last-date" style="flex:1;min-width:0;" value="${escapeHtml(/^\d{4}-\d{2}-\d{2}$/.test(book.magazine_last_release_date || "") ? book.magazine_last_release_date : "")}" onchange="window.updateMagazineSchedule(${book.id})" />
-        </div>
-      </div>
-    `);
 
     tabBody = `
-      <div style="background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;">
-        <div style="font-weight:700;font-size:0.82rem;color:var(--primary-light);margin-bottom:6px;">📅 Suivi des parutions</div>
-        ${releaseBannerHtml}
-        <div>
-          <label style="margin-top:0;font-size:0.72rem;">Périodicité</label>
-          <select id="mag-freq-select" onchange="window.updateMagazineSchedule(${book.id})">
-            ${MAGAZINE_FREQUENCIES.map((f) => `<option value="${f.value}" ${(book.magazine_frequency || "") === f.value ? "selected" : ""}>${f.label}</option>`).join("")}
-          </select>
-        </div>
-        ${lastReleaseControlHtml}
-      </div>
+      ${topSectionHtml}
 
       <div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;">
-        <div style="font-weight:700;font-size:0.84rem;color:var(--primary-light);margin-bottom:6px;">➕ Ajouter un numéro</div>
+        <div style="font-weight:700;font-size:0.84rem;color:var(--primary-light);margin-bottom:6px;">${isGraphicBook ? "➕ Ajouter un tome" : "➕ Ajouter un numéro"}</div>
         <div class="grid-3">
           <div>
-            <label style="margin-top:0;font-size:0.72rem;">N° *</label>
-            <input id="mag-add-num" placeholder="Ex: 584" />
+            <label style="margin-top:0;font-size:0.72rem;">${isGraphicBook ? "Tome N° *" : "N° *"}</label>
+            <input id="mag-add-num" placeholder="${isGraphicBook ? "Ex: 12" : "Ex: 584"}" />
           </div>
+          ${isGraphicBook ? `
+            <div>
+              <label style="margin-top:0;font-size:0.72rem;">Pages</label>
+              <input type="number" id="mag-add-pages" min="1" value="${book.page_count || 192}" />
+            </div>
+          ` : ""}
           <div>
             <label style="margin-top:0;font-size:0.72rem;">Statut</label>
             <select id="mag-add-status">
@@ -561,28 +599,36 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
               <option value="Wishlist">💫 Wishlist</option>
             </select>
           </div>
-          <div style="display:flex;align-items:flex-end;">
-            <label style="display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:0.76rem;cursor:pointer;">
-              <input type="checkbox" id="mag-add-hs" style="width:auto;margin:0;" />
-              <span>⭐ Hors-Série</span>
-            </label>
-          </div>
+          ${!isGraphicBook ? `
+            <div style="display:flex;align-items:flex-end;">
+              <label style="display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:0.76rem;cursor:pointer;">
+                <input type="checkbox" id="mag-add-hs" style="width:auto;margin:0;" />
+                <span>⭐ Hors-Série</span>
+              </label>
+            </div>
+          ` : ""}
         </div>
+        ${isGraphicBook ? `
+          <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:0.75rem;cursor:pointer;">
+            <input type="checkbox" id="mag-add-hs" style="width:auto;margin:0;" />
+            <span>⭐ Hors-Série / Tome 0 / Spin-off</span>
+          </label>
+        ` : ""}
         <div style="display:flex;gap:8px;margin-top:8px;">
-          <input id="mag-add-title" placeholder="Titre / Mois (optionnel, ex: Nov. 2026)" style="flex:1;" />
+          <input id="mag-add-title" placeholder="${isGraphicBook ? "Sous-titre du tome (optionnel)" : "Titre / Mois (optionnel, ex: Nov. 2026)"}" style="flex:1;" />
           <button class="btn btn-primary" style="padding:8px 14px;font-size:0.82rem;flex-shrink:0;" onclick="window.addMagazineIssue(${book.id})">+ Ajouter</button>
         </div>
 
         <details style="margin-top:8px;font-size:0.76rem;color:var(--muted);">
-          <summary style="cursor:pointer;color:var(--primary-light);font-weight:600;">⚡ Ajouter plusieurs numéros d'un coup (plage)</summary>
+          <summary style="cursor:pointer;color:var(--primary-light);font-weight:600;">⚡ ${isGraphicBook ? "Ajouter plusieurs tomes d'un coup (plage)" : "Ajouter plusieurs numéros d'un coup (plage)"}</summary>
           <div class="grid-3" style="margin-top:6px;">
             <div>
-              <label style="margin-top:0;font-size:0.7rem;">Du n°</label>
-              <input type="number" id="mag-range-from" placeholder="570" />
+              <label style="margin-top:0;font-size:0.7rem;">${isGraphicBook ? "Du tome" : "Du n°"}</label>
+              <input type="number" id="mag-range-from" placeholder="${isGraphicBook ? "1" : "570"}" />
             </div>
             <div>
-              <label style="margin-top:0;font-size:0.7rem;">Au n°</label>
-              <input type="number" id="mag-range-to" placeholder="584" />
+              <label style="margin-top:0;font-size:0.7rem;">${isGraphicBook ? "Au tome" : "Au n°"}</label>
+              <input type="number" id="mag-range-to" placeholder="${isGraphicBook ? "30" : "584"}" />
             </div>
             <div>
               <label style="margin-top:0;font-size:0.7rem;">Statut</label>
@@ -593,6 +639,12 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
               </select>
             </div>
           </div>
+          ${isGraphicBook ? `
+            <label style="display:flex;align-items:center;gap:6px;margin-top:7px;cursor:pointer;color:var(--text);font-size:0.75rem;">
+              <input type="checkbox" id="mag-range-past" checked style="width:auto;margin:0;" />
+              <span>📅 Lecture antérieure (ne pas dater d'aujourd'hui si « Terminé »)</span>
+            </label>
+          ` : ""}
           <button class="btn" style="width:100%;margin-top:8px;padding:7px;font-size:0.78rem;" onclick="window.addMagazineIssueRange(${book.id})">➕ Ajouter la plage</button>
         </details>
       </div>
@@ -606,7 +658,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       <div id="mag-issue-editor-slot"></div>
 
       ${regIssues.length > 0 ? `
-        <div style="font-size:0.75rem;color:var(--muted);font-weight:700;margin:4px 0 6px;">📰 Numéros (${regIssues.length})</div>
+        <div style="font-size:0.75rem;color:var(--muted);font-weight:700;margin:4px 0 6px;">${isGraphicBook ? `📚 Tomes (${regIssues.length})` : `📰 Numéros (${regIssues.length})`}</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
           ${regIssues.map(renderPill).join("")}
         </div>
@@ -621,7 +673,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
 
       ${regIssues.length === 0 && hsIssues.length === 0 ? `
         <div style="text-align:center;color:var(--muted);font-size:0.82rem;padding:18px 8px;">
-          Aucun numéro dans ce filtre. Ajoutez votre premier numéro ci-dessus !
+          ${isGraphicBook ? "Aucun tome dans ce filtre. Ajoutez votre premier tome ou une plage ci-dessus !" : "Aucun numéro dans ce filtre. Ajoutez votre premier numéro ci-dessus !"}
         </div>
       ` : ""}
     `;
@@ -988,10 +1040,14 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     `;
   }
 
-  const headerAudio = /audio/i.test(book.format || "") && Number(book.audio_duration_minutes || 0) > 0;
+  const headerAudio = isAudioFormat(book.format) && Number(book.audio_duration_minutes || 0) > 0;
   const headerMetaParts = [
-    isMagBook ? "📰 Revue" : (headerAudio ? `🎧 ${formatAudioHM(book.audio_duration_minutes)}` : `📏 ${book.page_count || 1} p.`),
-    !isMagBook ? escapeHtml(book.format || "Broché") : "",
+    isMagBook
+      ? "📰 Revue"
+      : (isGraphicBook
+        ? `🗯️ Série BD/Manga (${magIssues.length} tome${magIssues.length > 1 ? "s" : ""})`
+        : (headerAudio ? `🎧 ${formatAudioHM(book.audio_duration_minutes)}` : `📏 ${book.page_count || 1} p.`)),
+    !hasIssuesTab ? escapeHtml(book.format || "Broché") : "",
     book.publisher ? escapeHtml(book.publisher) : "",
     book.popularity_score ? `⭐ ${book.popularity_score}` : "",
     book.rating_global ? `<b style="color:#FBBF24;">★ ${book.rating_global}/5</b>` : ""
@@ -1005,12 +1061,12 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       <div style="display:flex;gap:12px;align-items:center;flex:1;min-width:0;">
         ${book.cover_url
           ? `<img src="${escapeHtml(book.cover_url)}" style="width:52px;height:78px;object-fit:cover;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,0.45);flex-shrink:0;" />`
-          : `<div style="width:52px;height:78px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.35rem;flex-shrink:0;">${isMagBook ? "📰" : "📖"}</div>`
+          : `<div style="width:52px;height:78px;background:#334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.35rem;flex-shrink:0;">${isMagBook ? "📰" : (isGraphicBook ? "🗯️" : "📖")}</div>`
         }
         <div style="flex:1;min-width:0;">
           <h3 style="margin:0;overflow-wrap:anywhere;">${escapeHtml(book.title)}</h3>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted);overflow-wrap:anywhere;margin-top:2px;">
-            <span>${escapeHtml(book.author)}${!isMagBook && book.series_name ? ` • <span style="color:var(--primary-light);font-weight:600;">${escapeHtml(book.series_name)}${book.series_volume ? ` #${book.series_volume}` : ""}</span>` : ""}</span>
+            <span>${escapeHtml(book.author)}${!hasIssuesTab && book.series_name ? ` • <span style="color:var(--primary-light);font-weight:600;">${escapeHtml(book.series_name)}${book.series_volume ? ` #${book.series_volume}` : ""}</span>` : ""}</span>
             ${canFollowHeader ? `
               <button type="button" id="modal-follow-author-btn" class="meta-tag" style="cursor:pointer;padding:2px 8px;font-size:0.69rem;${isAuthFollowed ? "color:#34D399;border-color:rgba(52,211,153,0.5);background:rgba(16,185,129,0.16);" : "color:var(--primary-light);border-color:rgba(129,140,248,0.45);background:rgba(99,102,241,0.14);"}" onclick="window.toggleModalFollowAuthor(${book.id})">
                 ${isAuthFollowed ? "🔔 Suivi ✓" : "🔔 Suivre l'auteur"}
@@ -1024,7 +1080,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     </div>
 
     <div class="pills-row" style="margin:10px 0 8px;">
-      ${isMagBook ? `<button class="pill ${subTab === "issues" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'issues')">📰 Numéros (${magIssues.length})</button>` : ""}
+      ${hasIssuesTab ? `<button class="pill ${subTab === "issues" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'issues')">${isGraphicBook ? `📚 Tomes (${magIssues.length})` : `📰 Numéros (${magIssues.length})`}</button>` : ""}
       <button class="pill ${subTab === "info" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'info')">📋 Fiche</button>
       <button class="pill ${subTab === "eval" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'eval')">⭐ Évaluation</button>
       <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">📜 Notes (${bookNotes.length + bookSessions.length})</button>
@@ -1346,21 +1402,22 @@ window.quickAddExpectedMagazineIssue = async function (bookId, status) {
 window.addMagazineIssue = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
+  const isGraphic = isGraphicSeriesFormat(book.format);
   const num = (document.getElementById("mag-add-num")?.value || "").trim();
-  if (!num) return alert("Veuillez saisir un numéro (ex: 584).");
+  if (!num) return alert(isGraphic ? "Veuillez saisir un numéro de tome (ex: 12)." : "Veuillez saisir un numéro (ex: 584).");
   const is_hs = Boolean(document.getElementById("mag-add-hs")?.checked);
   const status = document.getElementById("mag-add-status")?.value || "À lire";
   const title = (document.getElementById("mag-add-title")?.value || "").trim();
   const parsedNum = parseInt(num, 10);
-  const prevRel = computeMagazineReleaseStatus(book);
-  if (!is_hs && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum + 5) {
+  const prevRel = isGraphic ? { active: false } : computeMagazineReleaseStatus(book);
+  if (!isGraphic && !is_hs && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum + 5) {
     if (!confirm(`Le numéro ${parsedNum} semble bien supérieur au numéro actuel estimé (n° ${prevRel.currentEstNum}). Voulez-vous quand même l'ajouter ?`)) {
       return;
     }
   }
   const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
   const todayIso = localDateKey(new Date());
-  issues.push({
+  const newItem = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     number: num,
     is_hs,
@@ -1368,9 +1425,16 @@ window.addMagazineIssue = async function (bookId) {
     status,
     rating: null,
     finished_at: status === "Terminé" ? todayIso : null
-  });
+  };
+  if (isGraphic) {
+    const pagesVal = Math.max(1, Number(document.getElementById("mag-add-pages")?.value || book.page_count || 192));
+    newItem.page_count = pagesVal;
+    newItem.current_page = status === "Terminé" ? pagesVal : 0;
+    newItem.cover_url = "";
+  }
+  issues.push(newItem);
   const extraPatch = {};
-  if (!is_hs && book.magazine_frequency && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum && parsedNum <= prevRel.currentEstNum + 2) {
+  if (!isGraphic && !is_hs && book.magazine_frequency && !isNaN(parsedNum) && prevRel.hasAnchor && parsedNum > prevRel.currentEstNum && parsedNum <= prevRel.currentEstNum + 2) {
     extraPatch.magazine_ref_number = parsedNum;
     extraPatch.magazine_last_release_date = isMonthlyGranularityFreq(book.magazine_frequency) ? localMonthKey(new Date()) : todayIso;
   }
@@ -1380,26 +1444,184 @@ window.addMagazineIssue = async function (bookId) {
 window.addMagazineIssueRange = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
+  const isGraphic = isGraphicSeriesFormat(book.format);
   const from = parseInt(document.getElementById("mag-range-from")?.value || "", 10);
   const to = parseInt(document.getElementById("mag-range-to")?.value || "", 10);
   const status = document.getElementById("mag-range-status")?.value || "Terminé";
+  const omitFinishDate = isGraphic && Boolean(document.getElementById("mag-range-past")?.checked);
   if (isNaN(from) || isNaN(to) || to < from || to - from > 200) {
-    return alert("Saisissez une plage valide (max 200 numéros à la fois).");
+    return alert("Saisissez une plage valide (max 200 tomes/numéros à la fois).");
   }
   const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
   const existingNums = new Set(issues.filter((i) => !i.is_hs).map((i) => String(i.number)));
+  const defaultPages = Math.max(1, Number(book.page_count || 192));
+  const todayIso = localDateKey(new Date());
+  const addedItems = [];
   for (let n = from; n <= to; n++) {
     if (existingNums.has(String(n))) continue;
-    issues.push({
+    const it = {
       id: `${Date.now()}-${n}-${Math.random().toString(36).slice(2, 5)}`,
       number: String(n),
       is_hs: false,
       title: "",
       status,
       rating: null,
-      finished_at: status === "Terminé" ? localDateKey(new Date()) : null
-    });
+      finished_at: status === "Terminé" ? (omitFinishDate ? null : todayIso) : null
+    };
+    if (isGraphic) {
+      it.page_count = defaultPages;
+      it.current_page = status === "Terminé" ? defaultPages : 0;
+      it.cover_url = "";
+    }
+    issues.push(it);
+    addedItems.push(it);
   }
+  if (isGraphic && addedItems.length > 0) {
+    try {
+      setSyncStatus(true, "Pages réelles des tomes...");
+      const volLookup = await Promise.race([
+        apiCall("saga_volumes", { series_name: book.series_name || book.title, author: book.author || "" }).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2800))
+      ]);
+      const extVols = (volLookup && Array.isArray(volLookup.volumes)) ? volLookup.volumes : [];
+      const byNum = new Map();
+      for (const ev of extVols) {
+        if (ev.series_volume !== null && ev.series_volume !== undefined) {
+          byNum.set(String(Number(ev.series_volume)), ev);
+        }
+      }
+      for (const it of addedItems) {
+        const ev = byNum.get(String(Number(it.number)));
+        if (!ev) continue;
+        if (ev.page_count && Number(ev.page_count) > 10) {
+          it.page_count = Number(ev.page_count);
+          if (it.status === "Terminé") it.current_page = it.page_count;
+        }
+        if (ev.cover_url && !it.cover_url) it.cover_url = ev.cover_url;
+        const cleanSub = String(ev.title || "").trim();
+        if (cleanSub && normStr(cleanSub) !== normStr(book.title) && !it.title) {
+          it.title = cleanSub;
+        }
+      }
+    } catch {}
+  }
+  await persistMagIssues(bookId, issues);
+};
+
+let lastDiscoveredGraphicVols = [];
+
+window.enrichGraphicSeriesVolumes = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  const slot = document.getElementById("graphic-discovered-vols-slot");
+  const btn = document.getElementById("graphic-enrich-btn");
+  if (!book || !slot) return;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Recherche BnF / Goodreads…";
+  }
+  try {
+    const res = await apiCall("saga_volumes", {
+      series_name: book.series_name || book.title,
+      author: book.author || ""
+    });
+    const extVols = (res && Array.isArray(res.volumes)) ? res.volumes : [];
+    const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
+    const byNum = new Map();
+    for (const ev of extVols) {
+      if (ev.series_volume !== null && ev.series_volume !== undefined) {
+        byNum.set(String(Number(ev.series_volume)), ev);
+      }
+    }
+    let updatedCount = 0;
+    const ownedNums = new Set();
+    for (const iss of issues) {
+      if (iss.is_hs) continue;
+      const nKey = String(Number(String(iss.number || "").replace(",", ".")));
+      ownedNums.add(nKey);
+      const ev = byNum.get(nKey);
+      if (!ev) continue;
+      let changed = false;
+      if (ev.page_count && Number(ev.page_count) > 10 && Number(iss.page_count || 0) !== Number(ev.page_count)) {
+        iss.page_count = Number(ev.page_count);
+        if (iss.status === "Terminé") iss.current_page = iss.page_count;
+        changed = true;
+      }
+      if (ev.cover_url && !iss.cover_url) {
+        iss.cover_url = ev.cover_url;
+        changed = true;
+      }
+      const cleanSub = String(ev.title || "").trim();
+      if (cleanSub && normStr(cleanSub) !== normStr(book.title) && !iss.title) {
+        iss.title = cleanSub;
+        changed = true;
+      }
+      if (changed) updatedCount++;
+    }
+    if (updatedCount > 0) {
+      book.magazine_issues = issues;
+      saveLocalCache();
+      await apiCall("update_book", { book_id: book.id, data: { magazine_issues: issues } }).catch(() => {});
+    }
+    const missing = extVols
+      .filter((ev) => ev.series_volume !== null && ev.series_volume !== undefined && !ownedNums.has(String(Number(ev.series_volume))))
+      .sort((a, b) => Number(a.series_volume) - Number(b.series_volume));
+    lastDiscoveredGraphicVols = missing;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔎 Pages & tomes parus";
+    }
+    if (updatedCount === 0 && missing.length === 0) {
+      slot.innerHTML = `<div style="font-size:0.74rem;color:var(--muted);">Aucun nouveau tome ou pagination supplémentaire trouvé pour cette série.</div>`;
+      return;
+    }
+    slot.innerHTML = `
+      ${updatedCount > 0 ? `<div style="font-size:0.74rem;color:#34D399;margin-bottom:6px;">✅ ${updatedCount} tome(s) enrichi(s) avec leur nombre de pages réel !</div>` : ""}
+      ${missing.length > 0 ? `
+        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:5px;">🆕 <b>${missing.length}</b> tome(s) paru(s) non encore dans votre liste :</div>
+        <div style="display:grid;gap:5px;max-height:190px;overflow-y:auto;">
+          ${missing.slice(0, 12).map((ev, i) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;background:rgba(15,23,42,0.7);border:1px solid var(--border);font-size:0.75rem;">
+              <div style="min-width:0;overflow:hidden;">
+                <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">T.${ev.series_volume}${ev.title && normStr(ev.title) !== normStr(book.title) ? ` — ${escapeHtml(ev.title)}` : ""}</div>
+                <div style="font-size:0.69rem;color:var(--muted);">${ev.page_count ? `${ev.page_count} p.` : `${book.page_count || 192} p. (est.)`}${ev.publication_year ? ` • ${ev.publication_year}` : ""}</div>
+              </div>
+              <div style="display:flex;gap:4px;flex-shrink:0;">
+                <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem;" onclick="window.quickAddDiscoveredGraphicTome(${book.id}, ${i}, 'À lire')">+ À lire</button>
+                <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem;color:#E879F9;" onclick="window.quickAddDiscoveredGraphicTome(${book.id}, ${i}, 'Wishlist')">💫</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+    `;
+  } catch {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔎 Pages & tomes parus";
+    }
+    slot.innerHTML = `<div style="font-size:0.74rem;color:#FCA5A5;">Impossible de joindre BnF / Goodreads pour le moment.</div>`;
+  }
+};
+
+window.quickAddDiscoveredGraphicTome = async function (bookId, idx, status = "À lire") {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  const ev = lastDiscoveredGraphicVols[idx];
+  if (!book || !ev) return;
+  const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
+  const pCount = ev.page_count && Number(ev.page_count) > 10 ? Number(ev.page_count) : Math.max(1, Number(book.page_count || 192));
+  const cleanSub = String(ev.title || "").trim();
+  issues.push({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    number: String(ev.series_volume),
+    is_hs: false,
+    title: cleanSub && normStr(cleanSub) !== normStr(book.title) ? cleanSub : "",
+    page_count: pCount,
+    current_page: 0,
+    cover_url: ev.cover_url || "",
+    status,
+    rating: null,
+    finished_at: null
+  });
   await persistMagIssues(bookId, issues);
 };
 
@@ -1409,11 +1631,12 @@ window.openMagIssueEditor = function (bookId, issueId) {
   if (!book || !slot) return;
   const iss = (book.magazine_issues || []).find((i) => String(i.id) === String(issueId));
   if (!iss) return;
-  const safeId = escapeHtml(String(iss.id)).replace(/'/g, "\\'");
+  const isGraphic = isGraphicSeriesFormat(book.format);
+  const safeId = escapeJsAttr(String(iss.id));
   slot.innerHTML = `
     <div style="background:rgba(99,102,241,0.14);border:1px solid rgba(129,140,248,0.45);border-radius:10px;padding:10px;margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <b style="font-size:0.86rem;">${iss.is_hs ? `⭐ Hors-Série ${escapeHtml(iss.number)}` : `📰 Numéro #${escapeHtml(iss.number)}`}</b>
+        <b style="font-size:0.86rem;">${iss.is_hs ? `⭐ Hors-Série ${escapeHtml(iss.number)}` : (isGraphic ? `🗯️ Tome ${escapeHtml(iss.number)}` : `📰 Numéro #${escapeHtml(iss.number)}`)}</b>
         <button class="btn" style="padding:2px 8px;font-size:0.74rem;" onclick="document.getElementById('mag-issue-editor-slot').innerHTML=''">✕</button>
       </div>
       <div class="grid-2">
@@ -1428,7 +1651,19 @@ window.openMagIssueEditor = function (bookId, issueId) {
           <input type="number" step="0.25" min="0" max="5" id="mag-ed-rating" value="${iss.rating ?? ""}" placeholder="Ex: 4.5" />
         </div>
       </div>
-      <label style="font-size:0.72rem;">Titre / Mois</label>
+      ${isGraphic ? `
+        <div class="grid-2" style="margin-top:6px;">
+          <div>
+            <label style="margin-top:0;font-size:0.72rem;">Pages du tome</label>
+            <input type="number" min="1" id="mag-ed-pages" value="${Number(iss.page_count || book.page_count || 192)}" />
+          </div>
+          <div>
+            <label style="margin-top:0;font-size:0.72rem;">Date de fin (vide = antérieure)</label>
+            <input type="date" id="mag-ed-finished" value="${escapeHtml(iss.finished_at || "")}" />
+          </div>
+        </div>
+      ` : ""}
+      <label style="font-size:0.72rem;">${isGraphic ? "Sous-titre du tome" : "Titre / Mois"}</label>
       <input id="mag-ed-title" value="${escapeHtml(iss.title || "")}" placeholder="Optionnel" />
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
         <button class="btn btn-primary" style="padding:7px;font-size:0.8rem;" onclick="window.saveMagIssueEdit(${book.id}, '${safeId}')">💾 Enregistrer</button>
@@ -1441,19 +1676,35 @@ window.openMagIssueEditor = function (bookId, issueId) {
 window.saveMagIssueEdit = async function (bookId, issueId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
+  const isGraphic = isGraphicSeriesFormat(book.format);
   const issues = (book.magazine_issues || []).map((i) => {
     if (String(i.id) !== String(issueId)) return i;
     const status = document.getElementById("mag-ed-status")?.value || i.status;
     const rRaw = document.getElementById("mag-ed-rating")?.value;
     const rating = rRaw !== "" && Number(rRaw) > 0 ? Math.min(5, Number(rRaw)) : null;
     const title = (document.getElementById("mag-ed-title")?.value || "").trim();
-    return {
+    const updated = {
       ...i,
       status,
       rating,
-      title,
-      finished_at: status === "Terminé" ? (i.finished_at || localDateKey(new Date())) : null
+      title
     };
+    if (isGraphic) {
+      const pEl = document.getElementById("mag-ed-pages");
+      const finEl = document.getElementById("mag-ed-finished");
+      const pVal = pEl ? Math.max(1, Number(pEl.value || book.page_count || 192)) : Number(i.page_count || book.page_count || 192);
+      updated.page_count = pVal;
+      if (status === "Terminé") {
+        updated.current_page = pVal;
+        const explicitFin = finEl ? finEl.value.trim() : "";
+        updated.finished_at = explicitFin || (i.status === "Terminé" ? (i.finished_at || null) : localDateKey(new Date()));
+      } else {
+        updated.finished_at = null;
+      }
+    } else {
+      updated.finished_at = status === "Terminé" ? (i.finished_at || localDateKey(new Date())) : null;
+    }
+    return updated;
   });
   await persistMagIssues(bookId, issues);
 };

@@ -22,6 +22,7 @@
     "Relié / Collector",
     "Numérique (E-book)",
     "Livre Audio",
+    "Série Manga / BD / Comics",
     "Magazine / Revue"
   ];
 

@@ -47,10 +47,15 @@ function renderReadingView() {
   }
 
   const book = currentBooks.find((b) => b.id === Number(state.selectedBookId)) || currentBooks[0];
-  const curP = Number(book.current_page || 0);
-  const totP = Math.max(Number(book.page_count || 1), 1);
+  const isGraphicSeries = isGraphicSeriesFormat(book.format);
+  const activeGraphicTome = isGraphicSeries ? getActiveGraphicTome(book) : null;
+  const curP = activeGraphicTome ? Number(activeGraphicTome.current_page || 0) : Number(book.current_page || 0);
+  const totP = activeGraphicTome
+    ? Math.max(Number(activeGraphicTome.page_count || book.page_count || 192), 1)
+    : Math.max(Number(book.page_count || 1), 1);
   const isAudio = isAudioFormat(book.format);
   const isEbook = isEbookFormat(book.format);
+  const isGraphicBook = isGraphicOrMangaBook(book);
   const audioTotal = Number(book.audio_duration_minutes || 0);
   const audioCur = Number(book.audio_current_minutes || 0);
   const useAudioTracking = isAudio && audioTotal > 0;
@@ -111,12 +116,32 @@ function renderReadingView() {
   const rereadBadgeHtml = Array.isArray(book.read_history) && book.read_history.length > 0
     ? `<div style="margin-top:4px;"><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:0.7rem;font-weight:700;background:rgba(56,189,248,0.16);color:#38BDF8;border:1px solid rgba(56,189,248,0.4);">🔁 Relecture #${book.read_history.length + 1}</span></div>`
     : "";
-  const activeMagIssues = book.format === "Magazine / Revue"
+  const activeMagIssues = isMagazineFormat(book.format)
     ? (book.magazine_issues || []).filter((iss) => iss.status === "En cours")
     : [];
   const magIssueBadgeHtml = activeMagIssues.length > 0
     ? `<div style="margin-top:4px;"><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:0.7rem;font-weight:700;background:rgba(245,158,11,0.16);color:#FBBF24;border:1px solid rgba(245,158,11,0.4);">📰 En cours : ${activeMagIssues.map((i) => (i.is_hs ? `HS ${i.number}` : `n° ${i.number}`)).join(", ")}</span></div>`
     : "";
+
+  let graphicTomeBannerHtml = "";
+  if (isGraphicSeries && activeGraphicTome) {
+    const tLbl = activeGraphicTome.is_hs ? `HS ${activeGraphicTome.number}` : `Tome ${activeGraphicTome.number}`;
+    const otherTodo = (book.magazine_issues || [])
+      .filter((i) => i.id !== activeGraphicTome.id && i.status === "À lire")
+      .sort((a, b) => parseFloat(String(a.number || "9999")) - parseFloat(String(b.number || "9999")));
+    const nextTome = otherTodo[0] || null;
+    const nextLbl = nextTome ? ` → ${nextTome.is_hs ? `HS ${nextTome.number}` : `T.${nextTome.number}`}` : "";
+    graphicTomeBannerHtml = `
+      <div style="margin-top:5px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+        <span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:0.7rem;font-weight:700;background:rgba(232,121,249,0.16);color:#E879F9;border:1px solid rgba(232,121,249,0.45);">
+          🗯️ ${escapeHtml(tLbl)}${activeGraphicTome.title ? ` : ${escapeHtml(activeGraphicTome.title)}` : ""} (${totP} p.)
+        </span>
+        <button type="button" class="btn btn-success" style="padding:3px 9px;font-size:0.71rem;" onclick="window.finishActiveGraphicTome(${book.id})">
+          ✅ ${escapeHtml(tLbl)} terminé${escapeHtml(nextLbl)}
+        </button>
+      </div>
+    `;
+  }
 
   // Rappel discret des notes/personnages des tomes précédents (uniquement si tome > 1 et notes existantes)
   let prevSagaNotesHtml = "";
@@ -257,6 +282,7 @@ function renderReadingView() {
           ${seriesHtml}
           ${rereadBadgeHtml}
           ${magIssueBadgeHtml}
+          ${graphicTomeBannerHtml}
           <div class="progress-row">
             ${progressRowLeft}
             <span style="color:var(--primary-light); font-weight:700;">${pct}%</span>
@@ -283,9 +309,11 @@ function renderReadingView() {
         </button>
       </div>
       <div class="mode-hint">
-        ${isFoc
-          ? "🎯 Lecture concentrée : compte dans votre vitesse de référence (pages/h)"
-          : "🛋️ Transports, TV, interruptions : compte vos pages sans fausser votre vitesse Focus"}
+        ${isGraphicBook
+          ? "🗯️ Manga / BD / Comics : vos pages et votre temps comptent dans vos objectifs et stats sans fausser votre vitesse roman (p/h)."
+          : (isFoc
+            ? "🎯 Lecture concentrée : compte dans votre vitesse de référence (pages/h)"
+            : "🛋️ Transports, TV, interruptions : compte vos pages sans fausser votre vitesse Focus")}
       </div>
     ` : `
       <div class="mode-hint" style="margin-bottom:10px;">
@@ -320,9 +348,9 @@ function renderReadingView() {
         <span class="icon">🏁</span>
         <span>Terminé</span>
       </button>
-      <button class="zen-btn" onclick="window.openBookDetailModal(${book.id}, 'info')">
-        <span class="icon">⚙️</span>
-        <span>Fiche (${bookSessions.length + bookNotes.length})</span>
+      <button class="zen-btn" onclick="window.openBookDetailModal(${book.id}, '${isGraphicSeries || isMagazineFormat(book.format) ? "issues" : "info"}')">
+        <span class="icon">${isGraphicSeries ? "📚" : "⚙️"}</span>
+        <span>${isGraphicSeries ? `Tomes (${(book.magazine_issues || []).length})` : `Fiche (${bookSessions.length + bookNotes.length})`}</span>
       </button>
     </div>
   `;
@@ -401,7 +429,10 @@ window.resetTimer = function () {
 window.fillEndOfBookInput = function (context, bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  const totP = Math.max(1, Number(book.page_count || 1));
+  const activeTome = isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
+  const totP = activeTome
+    ? Math.max(1, Number(activeTome.page_count || book.page_count || 192))
+    : Math.max(1, Number(book.page_count || 1));
   const audioTotal = Number(book.audio_duration_minutes || 0);
   if (context === "timer") {
     const pctEl = document.getElementById("val-new-pct");
@@ -453,9 +484,56 @@ window.updateValPctPreview = function (bookId) {
   }
 };
 
+window.finishActiveGraphicTome = async function (bookId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book || !isGraphicSeriesFormat(book.format)) return;
+  const active = getActiveGraphicTome(book);
+  if (!active) {
+    window.openBookDetailModal(book.id, "issues");
+    return;
+  }
+  const todayIso = localDateKey(new Date());
+  const issues = (book.magazine_issues || []).map((i) => ({ ...i }));
+  const target = issues.find((i) => String(i.id) === String(active.id));
+  if (target) {
+    target.status = "Terminé";
+    target.finished_at = todayIso;
+    target.current_page = Number(target.page_count || book.page_count || 192);
+  }
+  const nextCandidates = issues
+    .filter((i) => i.status === "À lire")
+    .sort((a, b) => parseFloat(String(a.number || "9999")) - parseFloat(String(b.number || "9999")));
+  const nextTome = nextCandidates[0] || null;
+  const patch = { magazine_issues: issues };
+  if (nextTome) {
+    nextTome.status = "En cours";
+    nextTome.current_page = 0;
+    patch.status = "En cours";
+    patch.current_page = 0;
+    if (Number(nextTome.page_count || 0) > 0) patch.page_count = Number(nextTome.page_count);
+    book.current_page = 0;
+  } else {
+    patch.current_page = Number(book.page_count || 192);
+  }
+  book.magazine_issues = issues;
+  saveLocalCache();
+  renderReadingView();
+  setSyncStatus(true, "Mise à jour du tome...");
+  try {
+    await apiCall("update_book", { book_id: book.id, data: patch });
+    await window.syncFromServer();
+  } catch (e) {
+    setSyncStatus(false, "Erreur");
+    alert("Erreur lors de la sauvegarde : " + e.message);
+  }
+};
+
 window.confirmTimerSession = async function (bookId, startPage) {
   const book = state.books.find((b) => b.id === Number(bookId));
-  const totP = Math.max(1, Number((book && book.page_count) || 1));
+  const activeTome = book && isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
+  const totP = activeTome
+    ? Math.max(1, Number(activeTome.page_count || book.page_count || 192))
+    : Math.max(1, Number((book && book.page_count) || 1));
   const audioTotal = Number((book && book.audio_duration_minutes) || 0);
   const useAudioTracking = Boolean(book && isAudioFormat(book.format) && audioTotal > 0);
 
@@ -489,7 +567,12 @@ window.confirmTimerSession = async function (bookId, startPage) {
   const isFocused = book && isAudioFormat(book.format) ? false : (state.timer.isFocused !== false);
 
   if (book) {
-    if (endPage > book.current_page) book.current_page = endPage;
+    if (activeTome) {
+      activeTome.current_page = endPage;
+      book.current_page = endPage;
+    } else if (endPage > book.current_page) {
+      book.current_page = endPage;
+    }
     if (audioEndMinutes !== null && audioEndMinutes > Number(book.audio_current_minutes || 0)) {
       book.audio_current_minutes = audioEndMinutes;
     }
@@ -524,9 +607,16 @@ window.confirmTimerSession = async function (bookId, startPage) {
       is_focused: isFocused,
       audio_end_minutes: audioEndMinutes
     });
+    if (activeTome && book) {
+      if (endPage >= totP) {
+        await window.finishActiveGraphicTome(bookId);
+        return;
+      }
+      await apiCall("update_book", { book_id: bookId, data: { magazine_issues: book.magazine_issues } }).catch(() => {});
+    }
     await window.syncFromServer();
     const reachedEnd = useAudioTracking ? (audioEndMinutes !== null && audioEndMinutes >= audioTotal) : (endPage >= totP);
-    if (reachedEnd && book && book.status === "En cours") {
+    if (reachedEnd && book && book.status === "En cours" && !isGraphicSeriesFormat(book.format)) {
       window.openFinishBookModal(bookId);
     }
   } catch (err) {

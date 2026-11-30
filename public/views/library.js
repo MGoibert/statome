@@ -10,7 +10,12 @@ function renderSagasResultsHtml(resultsEl) {
   const subTarget = state.libSubgenre && state.libSubgenre !== "Tous" ? state.libSubgenre.toLowerCase() : "";
 
   const sagaMap = {};
+  const graphicSeriesCards = [];
   for (const b of state.books) {
+    if (isGraphicSeriesFormat(b.format)) {
+      graphicSeriesCards.push(b);
+      continue;
+    }
     const sName = (b.series_name || "").trim();
     if (!sName) continue;
     const key = sName.toLowerCase();
@@ -39,8 +44,51 @@ function renderSagasResultsHtml(resultsEl) {
       if (!volSet.has(v)) missingVols.push(v);
     }
 
-    return { ...sg, finished, total: sg.books.length, inProgress, avgRating, author, notesCount, missingVols };
+    return { ...sg, isGraphic: false, finished, total: sg.books.length, inProgress, avgRating, author, notesCount, missingVols };
   });
+
+  // Ajouter les séries Manga / BD / Comics (1 seule fiche-série avec ses tomes) dans l'onglet Sagas
+  for (const gb of graphicSeriesCards) {
+    const issues = Array.isArray(gb.magazine_issues) ? gb.magazine_issues : [];
+    const sortedIssues = [...issues].sort((a, b) => {
+      if (Boolean(a.is_hs) !== Boolean(b.is_hs)) return a.is_hs ? 1 : -1;
+      const na = parseFloat(String(a.number || "").replace(",", "."));
+      const nb = parseFloat(String(b.number || "").replace(",", "."));
+      if (!isNaN(na) && !isNaN(nb)) return na - nb;
+      return String(a.number || "").localeCompare(String(b.number || ""));
+    });
+    const finished = sortedIssues.filter((i) => i.status === "Terminé").length;
+    const inProgress = gb.status === "En cours" || sortedIssues.some((i) => i.status === "En cours");
+    const rated = sortedIssues.map((i) => Number(i.rating || 0)).filter((r) => r > 0);
+    const avgRating = rated.length > 0
+      ? rated.reduce((a, b) => a + b, 0) / rated.length
+      : (Number(gb.rating_global || 0) > 0 ? Number(gb.rating_global) : null);
+    const intVols = sortedIssues
+      .filter((i) => !i.is_hs)
+      .map((i) => Number(String(i.number || "").replace(",", ".")))
+      .filter((v) => Number.isInteger(v) && v >= 1 && v <= 250);
+    const maxVol = intVols.length > 0 ? Math.max(...intVols) : 0;
+    const volSet = new Set(intVols);
+    const missingVols = [];
+    for (let v = 1; v < maxVol; v++) {
+      if (!volSet.has(v)) missingVols.push(v);
+    }
+    const notesCount = state.notes.filter((n) => Number(n.book_id) === gb.id).length;
+    sagas.push({
+      name: (gb.series_name || gb.title || "").trim(),
+      isGraphic: true,
+      graphicBook: gb,
+      graphicIssues: sortedIssues,
+      books: [gb],
+      finished,
+      total: sortedIssues.length,
+      inProgress,
+      avgRating,
+      author: gb.author || "",
+      notesCount,
+      missingVols
+    });
+  }
 
   if (subTarget) {
     sagas = sagas.filter((sg) =>
@@ -74,36 +122,63 @@ function renderSagasResultsHtml(resultsEl) {
 
   const html = sagas
     .map((sg) => {
-      const pct = Math.round((sg.finished / Math.max(1, sg.total)) * 100);
+      const pct = sg.total > 0 ? Math.round((sg.finished / Math.max(1, sg.total)) * 100) : 0;
       const cover = sg.books.find((b) => b.cover_url)?.cover_url || "";
-      const safeName = escapeHtml(sg.name).replace(/'/g, "\\'");
+      const safeName = escapeJsAttr(sg.name);
+      const headerClick = sg.isGraphic
+        ? `window.openBookDetailModal(${sg.graphicBook.id}, 'issues')`
+        : `window.openSagaDetailModal('${safeName}')`;
+
+      let pillsHtml = "";
+      if (sg.isGraphic) {
+        const gIssues = sg.graphicIssues || [];
+        const shownIssues = gIssues.length > 14 ? gIssues.slice(-12) : gIssues;
+        const hiddenCount = Math.max(0, gIssues.length - shownIssues.length);
+        pillsHtml = `
+          ${hiddenCount > 0 ? `<button class="btn" style="padding:3px 8px;font-size:0.72rem;color:var(--muted);" onclick="window.openBookDetailModal(${sg.graphicBook.id}, 'issues')">+${hiddenCount} tome(s)…</button>` : ""}
+          ${shownIssues.map((iss) => {
+            const normSt = iss.status === "À lire" ? "Bibliothèque" : normalizeBookStatus(iss.status);
+            const col = STATUS_COLORS[normSt] || "#818CF8";
+            const lbl = iss.is_hs ? `HS ${iss.number}` : `T.${iss.number}`;
+            return `<button class="btn" style="padding:3px 8px;font-size:0.73rem;border-color:${col}66;background:${col}18;color:var(--text);" onclick="window.openBookDetailModal(${sg.graphicBook.id}, 'issues')">${statusEmoji[normSt] || "📖"} ${escapeHtml(lbl)}</button>`;
+          }).join("")}
+          ${gIssues.length === 0 ? `<button class="btn" style="padding:3px 9px;font-size:0.73rem;color:#E879F9;border-color:rgba(232,121,249,0.45);" onclick="window.openBookDetailModal(${sg.graphicBook.id}, 'issues')">➕ Ajouter des tomes</button>` : ""}
+        `;
+      } else {
+        pillsHtml = sg.books.map((b) => {
+          const col = STATUS_COLORS[b.status] || "#64748B";
+          const volLbl = b.series_volume ? `T.${b.series_volume}` : b.title.slice(0, 12);
+          return `<button class="btn" style="padding:3px 8px;font-size:0.73rem;border-color:${col}66;background:${col}18;color:var(--text);" onclick="window.openBookDetailModal(${b.id}, 'info')">${statusEmoji[b.status] || "📖"} ${escapeHtml(volLbl)}</button>`;
+        }).join("");
+      }
+
+      const missingLabel = sg.missingVols.length > 6
+        ? `${sg.missingVols.slice(0, 5).map((v) => "T." + v).join(", ")}… (+${sg.missingVols.length - 5})`
+        : sg.missingVols.map((v) => "T." + v).join(", ");
+
       return `
         <div class="card" style="padding:12px;margin-bottom:10px;border-color:${sg.inProgress ? "rgba(99,102,241,0.5)" : "var(--border)"};">
-          <div style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;" onclick="window.openSagaDetailModal('${safeName}')">
+          <div style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;" onclick="${headerClick}">
             ${cover
               ? `<img src="${escapeHtml(cover)}" style="width:46px;height:68px;object-fit:cover;border-radius:6px;flex-shrink:0;" />`
-              : `<div style="width:46px;height:68px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0;">🐉</div>`
+              : `<div style="width:46px;height:68px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0;">${sg.isGraphic ? "🗯️" : "🐉"}</div>`
             }
             <div style="flex:1;min-width:0;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <div style="font-weight:800;font-size:0.96rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(sg.name)}</div>
+                <div style="font-weight:800;font-size:0.96rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sg.isGraphic ? "🗯️ " : ""}${escapeHtml(sg.name)}</div>
                 ${sg.avgRating ? `<span style="color:#FBBF24;font-size:0.78rem;font-weight:700;flex-shrink:0;">⭐ ${sg.avgRating.toFixed(2).replace(/\.?0+$/, "")}</span>` : ""}
               </div>
               <div style="font-size:0.78rem;color:var(--muted);margin-bottom:5px;display:flex;justify-content:space-between;gap:6px;">
-                <span>${escapeHtml(sg.author)} • <b>${sg.finished}/${sg.total}</b> lu(s)</span>
-                <span style="color:var(--primary-light);font-weight:600;flex-shrink:0;">Toute la saga ▸</span>
+                <span>${escapeHtml(sg.author)} • <b>${sg.finished}/${sg.total}</b> tome(s) lu(s)</span>
+                <span style="color:var(--primary-light);font-weight:600;flex-shrink:0;">${sg.isGraphic ? "Gérer les tomes ▸" : "Toute la saga ▸"}</span>
               </div>
-              <div class="progress-track" style="height:5px;"><div class="progress-fill" style="width:${pct}%;background:${pct === 100 ? "#10B981" : "var(--primary)"};"></div></div>
-              ${sg.missingVols.length > 0 ? `<div style="font-size:0.71rem;color:#FBBF24;margin-top:4px;">⚠️ Tome(s) manquant(s) : ${sg.missingVols.map((v) => "T." + v).join(", ")}</div>` : ""}
+              <div class="progress-track" style="height:5px;"><div class="progress-fill" style="width:${pct}%;background:${pct === 100 && sg.total > 0 ? "#10B981" : "var(--primary)"};"></div></div>
+              ${sg.missingVols.length > 0 ? `<div style="font-size:0.71rem;color:#FBBF24;margin-top:4px;">⚠️ Tome(s) manquant(s) : ${missingLabel}</div>` : ""}
             </div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;align-items:center;">
-            ${sg.books.map((b) => {
-              const col = STATUS_COLORS[b.status] || "#64748B";
-              const volLbl = b.series_volume ? `T.${b.series_volume}` : b.title.slice(0, 12);
-              return `<button class="btn" style="padding:3px 8px;font-size:0.73rem;border-color:${col}66;background:${col}18;color:var(--text);" onclick="window.openBookDetailModal(${b.id}, 'info')">${statusEmoji[b.status] || "📖"} ${escapeHtml(volLbl)}</button>`;
-            }).join("")}
-            ${sg.notesCount > 0 ? `<button class="btn" style="padding:3px 8px;font-size:0.73rem;color:#E879F9;border-color:rgba(232,121,249,0.4);margin-left:auto;" onclick="window.openSagaNotesModal('${safeName}', 9999)">🧠 Notes (${sg.notesCount})</button>` : ""}
+            ${pillsHtml}
+            ${sg.notesCount > 0 ? `<button class="btn" style="padding:3px 8px;font-size:0.73rem;color:#E879F9;border-color:rgba(232,121,249,0.4);margin-left:auto;" onclick="${sg.isGraphic ? `window.openBookDetailModal(${sg.graphicBook.id}, 'notes')` : `window.openSagaNotesModal('${safeName}', 9999)`}">🧠 Notes (${sg.notesCount})</button>` : ""}
           </div>
         </div>
       `;
@@ -912,10 +987,11 @@ function renderLibraryResultsOnly() {
       const loanLine = (b.loaned_to || "").trim()
         ? `<div style="font-size:0.71rem;color:#FBBF24;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🤝 Prêté à ${escapeHtml(b.loaned_to)}${b.loaned_at ? ` (${b.loaned_at.split("-").reverse().slice(0, 2).join("/")})` : ""}</div>`
         : "";
-      const isMag = b.format === "Magazine / Revue";
+      const isMag = isMagazineFormat(b.format);
+      const isGraphic = isGraphicSeriesFormat(b.format);
       const magIssues = Array.isArray(b.magazine_issues) ? b.magazine_issues : [];
       const magDone = magIssues.filter((i) => i.status === "Terminé").length;
-      const magInProg = magIssues.filter((i) => i.status === "En cours").length;
+      const magInProg = magIssues.filter((i) => i.status === "En cours");
       const magHs = magIssues.filter((i) => i.is_hs).length;
       const magRel = isMag ? computeMagazineReleaseStatus(b) : { active: false };
       const magRelBadge = magRel.status === "suspect"
@@ -925,15 +1001,20 @@ function renderLibraryResultsOnly() {
           : (magRel.status === "up_to_date"
             ? `<span class="status-badge" style="background:rgba(52,211,153,0.16);color:#34D399;border:1px solid rgba(52,211,153,0.45);margin-left:4px;">✅ À jour</span>`
             : ""));
+      const graphicInProgLbl = magInProg.length > 0
+        ? ` • ${magInProg[0].is_hs ? `HS ${magInProg[0].number}` : `T.${magInProg[0].number}`} en cours`
+        : "";
       const footer = isMag
-        ? `<div style="font-size:0.72rem;color:#FBBF24;margin-top:4px;">📰 ${magIssues.length} numéro(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${magInProg ? ` • ${magInProg} en cours` : ""}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer"}</div>`
-        : (st === "En cours"
-          ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
-             <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${curP} / ${totP} p. (${pct}%)</div>`
-          : `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">${totP} p.${b.pal_month ? ` • 🎯 PAL ${formatMonthYearFrench(b.pal_month)}` : ""}</div>`);
+        ? `<div style="font-size:0.72rem;color:#FBBF24;margin-top:4px;">📰 ${magIssues.length} numéro(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${magInProg.length ? ` • ${magInProg.length} en cours` : ""}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer"}</div>`
+        : (isGraphic
+          ? `<div style="font-size:0.72rem;color:#E879F9;margin-top:4px;">🗯️ ${magIssues.length} tome(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${graphicInProgLbl}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer les tomes"}</div>`
+          : (st === "En cours"
+            ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
+               <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${curP} / ${totP} p. (${pct}%)</div>`
+            : `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">${totP} p.${b.pal_month ? ` • 🎯 PAL ${formatMonthYearFrench(b.pal_month)}` : ""}</div>`));
 
       return `
-        <div class="lib-card" onclick="window.openBookDetailModal(${b.id}, '${isMag ? "issues" : "info"}')">
+        <div class="lib-card" onclick="window.openBookDetailModal(${b.id}, '${isMag || isGraphic ? "issues" : "info"}')">
           ${cover}
           <div style="flex:1;min-width:0;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;gap:4px;">
@@ -975,7 +1056,11 @@ function renderLibraryView() {
   const isReleases = state.libViewMode === "releases";
   const hasLoaned = state.books.some((b) => Boolean((b.loaned_to || "").trim()));
   const pills = ["Tous", "En cours", "À lire", "PAL du mois", ...(hasLoaned ? ["🤝 Prêtés"] : []), "Terminé", "Wishlist", "DNF"];
-  const sagaCount = new Set(state.books.map((b) => (b.series_name || "").trim().toLowerCase()).filter(Boolean)).size;
+  const sagaCount = new Set(
+    state.books
+      .map((b) => (isGraphicSeriesFormat(b.format) ? (b.series_name || b.title || "") : (b.series_name || "")).trim().toLowerCase())
+      .filter(Boolean)
+  ).size;
   const activeAdvCount =
     (state.libSort !== "recent" ? 1 : 0) +
     (state.libGenre !== "Tous" ? 1 : 0) +
