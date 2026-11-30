@@ -1,65 +1,95 @@
-# 📖 StaTome — Application Mobile-First de Suivi & Analyse de Lecture
+# 📖 StaTome — Suivi & analyse de lecture
 
-**StaTome** (*by TomeFab*) est une Progressive Web App (PWA) rapide, privée et sans publicité conçue comme un véritable « Strava de la lecture ».
+**StaTome** (*by TomeFab*) est une Progressive Web App mobile-first, privée et sans publicité : le « Strava de la lecture ».
 
 ---
 
-## 🏗️ Architecture Technique
+## 🏗️ Architecture
 
-Stack 100 % serverless, légère et sans framework lourd :
+Stack serverless, sans framework ni dépendance d'exécution :
 
-- **Hébergement & API** : **Cloudflare Workers** (`worker.js` sert à la fois les assets statiques PWA et l'API `/api`).
-- **Base de données** : **Neon PostgreSQL** interrogée directement en HTTP SQL sans dépendance externe (`api/db.js`).
-- **Classification littéraire IA** : **Cloudflare Workers AI** (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) avec taxonomie unifiée (10 genres, 93 sous-genres, 71 tropes) et cache partagé inter-utilisateurs (`catalog_cache`).
-- **Scanner code-barres vidéo** : **ZBar C++ WebAssembly** (`zbar.wasm`, chargé à la demande) + `BarcodeDetector` natif (EAN-13 livres, ISSN `977...` et codes kiosque FR `378...`).
-- **Front-end Local-First** : Vanilla JS + CSS moderne + Service Worker Cache-First (`public/sw.js`).
+- **Hébergement & API** : un **Cloudflare Worker** (`worker.js`) sert les fichiers de `public/` et l'API `/api`.
+- **Base de données** : **Neon PostgreSQL** via son API HTTP (`api/db.js`), schéma versionné par migrations (`api/migrations.js`, documenté dans `schema.sql`).
+- **Classification IA** : **Workers AI** (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) sur la taxonomie partagée (`public/shared/taxonomy.js`), avec repli local et quota par utilisateur.
+- **Métadonnées** : BnF (SRU UNIMARC), Google Books, OpenLibrary et Apple Books FR. Pas de scraping.
+- **Résumés éditeur** : récupérés à la demande, affichés avec leur source, gardés uniquement dans un cache local de l'appareil (jamais stockés côté serveur).
+- **Scanner** : ZBar WebAssembly (`zbar.wasm`, chargé à la demande) + `BarcodeDetector` natif.
+- **Front** : JavaScript sans build, Service Worker (cache des assets versionnés, réseau d'abord pour le HTML) et **file d'attente hors-ligne** des écritures de suivi.
 
 ```plaintext
 app_suivi_lecture/
-├── worker.js                   # Point d'entrée Cloudflare Worker (/api, /api/cover-proxy & static assets)
-├── wrangler.toml               # Configuration Cloudflare Workers + binding Workers AI (prod & previews)
-├── inject-env.js               # Injection des variables d'environnement au build CI (prod vs staging)
-├── build-env.js                # Constantes d'environnement générées au build (vides par défaut dans Git)
+├── worker.js               # Point d'entrée : /api, proxy de couvertures, cron de maintenance
+├── wrangler.toml           # Config Cloudflare (assets, Workers AI, cron)
+├── inject-env.js           # Build CI : variables par branche + tampon de version des assets
+├── schema.sql              # Schéma complet GÉNÉRÉ (npm run schema)
 ├── api/
-│   ├── index.js                # Routeur principal API (CRUD livres, sessions, notes, sagas & cache)
-│   ├── db.js                   # Client Neon HTTP SQL, migrations douces & normalisation des lignes
-│   ├── auth.js                 # Auth Scrypt + HMAC timing-safe, reset email Resend & admin Bêta
-│   ├── enrichment.js           # Cascade métadonnées : BnF SRU UNIMARC, Goodreads, OpenLibrary, Google Books
-│   └── ai-classifier.js        # Classification Llama 3.3 70B + Plan B local aligné sur shared/taxonomy.js
-└── public/
-    ├── index.html              # Shell HTML PWA mobile-first
-    ├── styles.css              # Design system sombre (Midnight Slate & Indigo)
-    ├── sw.js                   # Service Worker (Cache-First sur assets versionnés, Network-First sur HTML)
-    ├── shared/
-    │   ├── taxonomy.js         # Source unique de vérité (Genres, Sous-genres, Tropes, Statuts, Formats)
-    │   └── utils.js            # Échappement XSS, dates locales, formats, normalisation & chargement dynamique
-    ├── app.js                  # Noyau central (État global, Cache Local-First, Sync Neon, Vitesses & Objectifs)
-    ├── views/
-    │   ├── reading.js          # Vue 1 : Mode Lecture Zen & Chronomètre Focus / Détente
-    │   ├── library.js          # Vue 2 : Bibliothèque, Sagas, Piocheur PAL & Radar des Sorties VF
-    │   ├── add-book.js         # Vue 3 : Scanner ZBar WASM, Recherche rapide & Ajout compact
-    │   ├── stats.js            # Vue 4 : Statistiques analytiques & Graphiques Plotly lazy
-    │   ├── book-modal.js       # Vue 5 : Fiche Livre épurée, Résumé FR, Évaluation 6 critères & Revues
-    │   └── account-auth.js     # Vue 6 : Authentification, Mon Compte, Retours Bêta, Exports CSV/JSON & Admin
-    ├── export-cards.js         # Analyseur ADN Lecteur & générateur de Stories HD 1080×1920
-    ├── csv-import.js           # Import CSV 1-clic (Goodreads, StoryGraph, Babelio & générique)
-    ├── zbar-wasm.js / zbar.wasm # Décodeur code-barres C++ compilé en WebAssembly (chargé à la demande)
-    └── manifest.json / logo.png # Manifeste et icône d'installation PWA (iOS & Android)
+│   ├── index.js            # Routeur (bibliothèque, sessions, notes, tomes, sauvegardes…)
+│   ├── auth.js             # Sessions révocables, rate limiting, mots de passe, administration
+│   ├── db.js               # Client Neon HTTP, transactions, migrations, tomes (book_volumes)
+│   ├── migrations.js       # Migrations SQL numérotées (ne jamais modifier une migration publiée)
+│   ├── enrichment.js       # Cascade de métadonnées & résumés à la demande
+│   └── ai-classifier.js    # Classification Llama + repli local
+├── public/
+│   ├── index.html, styles.css, sw.js, manifest.json, _headers (en-têtes de sécurité)
+│   ├── app.js              # Noyau : état, synchro, file hors-ligne, vitesses, objectifs
+│   ├── shared/
+│   │   ├── taxonomy.js     # Genres, sous-genres, tropes, statuts (navigateur + Worker)
+│   │   ├── text.js         # Outils texte communs (séries, résumés, normalisation) (navigateur + Worker)
+│   │   ├── utils.js        # Utilitaires navigateur (XSS, dates, Apple Books FR)
+│   │   └── ui.js           # Icônes SVG, toasts, boîtes de dialogue
+│   ├── views/              # reading, library, add-book, stats, book-modal, account-auth
+│   ├── export-cards.js     # ADN lecteur & stories 1080×1920
+│   └── csv-import.js       # Import Goodreads / StoryGraph / Babelio / générique
+├── scripts/                # dev-server, screenshots, stamp-version, dump-schema, check-syntax
+├── tests/                  # Tests API & logique (PGlite derrière un faux endpoint Neon)
+├── tests-e2e/              # Tests navigateur (Chrome installé, puppeteer-core)
+└── branding/               # Logos sources (non déployés)
 ```
 
 ---
 
-## 🔄 Workflow de Déploiement (`staging` → `main`)
+## ⚙️ Configuration du Worker
 
-1. **Développement & recette** sur la branche **`staging`** → déployée automatiquement par Cloudflare Workers Builds sur l'environnement de prévisualisation (`staging-statome`, isolé sur sa base `PREVIEW_DATABASE_URL`).
-2. **Mise en production** uniquement après validation sur `staging` : fusion fast-forward de `staging` vers **`main`** puis retour immédiat sur `staging`.
-3. **Cache PWA** : à chaque modification d'un fichier dans `public/`, incrémenter le numéro `?v=XX` dans `public/index.html` et `CACHE_NAME` / `STATIC_ASSETS` dans `public/sw.js` (et l'appel lazy `zbar-wasm.js?v=XX` dans `public/app.js`).
+| Variable | Obligatoire | Rôle |
+| --- | --- | --- |
+| `DATABASE_URL` / `PREVIEW_DATABASE_URL` | oui | Bases Neon production / preview (choisie au build selon la branche) |
+| `JWT_SECRET` | **oui** | Secret de signature des sessions (32 caractères min.). À créer en **secret** Cloudflare. Le changer déconnecte tout le monde. |
+| `SETUP_TOKEN` | non | Uniquement pour créer le compte propriétaire sur une base vide. |
+| `GOOGLE_BOOKS_API_KEY` | recommandé | Métadonnées, tomes de séries et résumés Google Books. |
+| `RESEND_API_KEY`, `RESEND_FROM` | non | Emails « mot de passe oublié » (expéditeur sur votre domaine). |
+
+Générer un secret : `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 
 ---
 
-## ✨ Fonctionnalités Principales
+## 🧪 Développement local
 
-- **Mode Lecture Zen** : chronomètre persistant *Focus* vs *Détente*, suivi pages / `%` liseuse / `h:min` livre audio, vitesse réelle (`p/h`), temps restant estimé et planificateur de date cible.
-- **Ajout ultra-rapide** : scan vidéo ISBN/ISSN, recherche par titre ou lien (Amazon, Audible, Kobo, Fnac, Goodreads), classification automatique genre/sous-genres/tropes par Llama 3.3 70B, détection des doublons.
-- **Bibliothèque & Sagas** : switch `Mes Livres` / `Mes Sagas` (tomes manquants + rappel des notes des tomes précédents), tri multi-critères, filtres Genre / Sous-genre / Trope, suivi des prêts, mode relecture, Piocheur de PAL et gestionnaire dédié de **Magazines & Revues** (numéros, Hors-Séries, alertes de parution).
-- **Statistiques & Exports Story** : calendriers en couvertures (Semainier, Mensuel, Annuel), **ADN Lecteur**, graphiques Plotly chargés à la demande, évaluation sur 6 critères (Radar) et exports PNG 1080×1920 prêts à partager.
+```bash
+npm install          # dépendances de dev uniquement (PGlite, puppeteer-core)
+npm run dev          # http://localhost:8787 — vrai code API + base Postgres en mémoire
+                     # compte démo : demo@statome.test / demo-statome-1
+npm test             # tests API, migrations, logique (aucune donnée réelle touchée)
+npm run e2e          # tests navigateur (avec `npm run dev` lancé à côté)
+npm run check        # contrôle de syntaxe de tous les fichiers JS
+npm run schema       # régénère schema.sql après une nouvelle migration
+node scripts/screenshots.js out/   # captures mobiles des écrans principaux
+```
+
+---
+
+## 🔄 Déploiement (`staging` → `main`)
+
+1. **Développement & recette** sur `staging`, déployée automatiquement par Cloudflare Workers Builds sur la preview (base `PREVIEW_DATABASE_URL`).
+2. **Mise en production** après validation : fusion fast-forward de `staging` vers `main`.
+3. **Migrations** : appliquées automatiquement au premier appel API après déploiement (transaction + verrou ; idempotentes).
+4. **Cache PWA** : automatique. Le build remplace `?v=dev` et le nom du cache du Service Worker par le hash du commit. Plus rien à incrémenter à la main.
+
+---
+
+## ✨ Fonctionnalités
+
+- **Lecture** : chrono persistant Focus / Détente, pages / % liseuse / h:min audio, vitesse réelle, temps restant, date cible, sessions manuelles datées. Fonctionne hors-ligne : les sessions sont envoyées au retour du réseau.
+- **Ajout rapide** : scan ISBN/ISSN, recherche par titre ou lien (Amazon, Audible, Kobo, Fnac…), classification automatique, détection des doublons, import CSV.
+- **Bibliothèque** : livres, sagas (tomes manquants), radar des sorties, piocheur de PAL, prêts, relectures ; **séries manga/BD et magazines** suivis tome par tome / numéro par numéro.
+- **Stats** : résumé, calendriers en couvertures, ADN lecteur, rythme, genres, notes (radar 6 critères), stories partageables.
+- **Compte** : export CSV/JSON, restauration de sauvegarde, sessions révocables, suppression complète du compte.

@@ -8,7 +8,8 @@
     "test": "node --test tests/",
     "check": "node scripts/check-syntax.js",
     "dev": "node scripts/dev-server.js",
-    "e2e": "node --test --test-concurrency=1 tests-e2e/"
+    "e2e": "node --test --test-concurrency=1 tests-e2e/",
+    "schema": "node scripts/dump-schema.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.2.17",

@@ -59,8 +59,23 @@
 
 - [ ] **Nom de domaine dédié** (ex. `statome.app` ou `app.tomefab.io`) relié au Worker Cloudflare.
 - [ ] **Offre Freemium / Premium + paiement Stripe**
-  - *Gratuit* : bibliothèque (ex. jusqu'à 20–30 livres ou fonctions essentielles) + scan + suivi de lecture.
+  - *Gratuit* : bibliothèque illimitée + scan + suivi de lecture + stats de base (recommandation de l'audit : ne pas plafonner le nombre de livres).
   - *Premium* : livres illimités, statistiques avancées complètes, export CSV, cartes bilan partageables, relectures & prêts.
+
+---
+
+## 🛠️ Fait suite à l'audit du 30/11/2026 (branche `staging`)
+
+- [x] Sécurité : sessions révocables, rôle admin lu en base, proxy de couvertures restreint, rate limiting, en-têtes de sécurité.
+- [x] Fiabilité : file d'attente hors-ligne, migrations SQL versionnées (`schema.sql`), tests automatisés (API, migrations, navigateur).
+- [x] Sources : fin du scraping Goodreads, résumés affichés à la demande avec leur source.
+- [x] Mangas / BD / magazines : table `book_volumes` (un tome ou numéro par ligne).
+- [x] Interface : icônes SVG, Stats « Résumé », fiche et compte simplifiés, restauration de sauvegarde JSON.
+- [ ] Paiement (Lemon Squeezy + webhook) et offre Gratuit / Premium appliquée côté serveur.
+- [ ] Inscription libre avec vérification d'email + Cloudflare Turnstile.
+- [ ] Sauvegarde automatique de Neon (GitHub Actions) et suivi des erreurs (Sentry ou Workers Logs).
+- [ ] Pages légales dans l'app (CGU, CGV, confidentialité, mentions légales).
+- [ ] Rappels (email hebdomadaire), dimension sociale légère, thème clair, anglais.
 
 ---
 
