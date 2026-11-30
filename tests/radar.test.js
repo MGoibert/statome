@@ -53,3 +53,33 @@ test("suggestions d'auteurs : une couverture est toujours proposée, jamais un t
     globalThis.fetch = realFetch;
   }
 });
+
+test("note de communauté : sources combinées, éditions étrangères et livres homonymes ignorés", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("itunes.apple.com")) {
+      return Response.json({ results: [
+        { trackName: "Dune", artistName: "Frank Herbert", averageUserRating: 4.5, userRatingCount: 700 },
+        { trackName: "Dune (édition collector)", artistName: "Frank Herbert", averageUserRating: 4.5, userRatingCount: 30 },
+        { trackName: "Il Mondo di Dune", artistName: "Frank Herbert", averageUserRating: 1, userRatingCount: 5000 },
+        { trackName: "Dune", artistName: "Quelqu'un d'autre", averageUserRating: 2, userRatingCount: 9000 }
+      ] });
+    }
+    if (u.includes("openlibrary.org") && u.includes("isbn=")) return Response.json({ docs: [{ title: "Dune", ratings_average: 4.32, ratings_count: 300 }] });
+    if (u.includes("openlibrary.org")) return Response.json({ docs: [{ title: "Dune Messiah", author_name: ["Frank Herbert"], ratings_average: 3.9, ratings_count: 999 }] });
+    return new Response("", { status: 404 });
+  };
+  try {
+    const r = await U.fetchCommunityRatingClient("Dune", "Frank Herbert", "9782266320481");
+    assert.equal(r.source, "Apple Books + Open Library");
+    assert.equal(r.count, 1000);
+    assert.equal(r.value, 4.45);
+    // sans ISBN, « Dune Messiah » ne doit pas être pris pour « Dune » (le titre doit correspondre)
+    const r2 = await U.fetchCommunityRatingClient("Dune", "Frank Herbert", "");
+    assert.equal(r2.source, "Apple Books", JSON.stringify(r2));
+    assert.equal(r2.count, 700);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

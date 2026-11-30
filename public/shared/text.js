@@ -105,7 +105,9 @@
     const strong = foreignWordCount(s);
     const weakMatch = s.match(FOREIGN_WEAK_TITLE_RE);
     const weak = weakMatch ? weakMatch.length : 0;
-    return strong >= 2 || (strong >= 1 && weak >= 1) || weak >= 2;
+    // « Il » en début de titre est aussi du français (« Il était une fois ») : on ne le compte qu'avec un mot étranger
+    const weakAny = (s.match(/(?<![\p{L}])(?:e|il)(?![\p{L}])/giu) || []).length;
+    return strong >= 2 || (strong >= 1 && weakAny >= 1) || weak >= 2;
   }
 
   /** Heuristique : le texte est-il un résumé rédigé en français ? */
@@ -240,7 +242,45 @@
     return cleaned.replace(/^[-:;.,\s]+|[-:;.,\s]+$/g, "") || String(rawTitle).trim();
   }
 
+  // Nombre minimal d'avis pour qu'une note de communauté soit jugée fiable (une note à 5/5 sur 3 avis n'en est pas une)
+  const MIN_RATING_VOTES = { "Apple Books": 20, "Open Library": 30 };
+
+  /**
+   * Combine des notes de communauté `{ value, count, source }` en une seule, pondérée par le nombre d'avis.
+   * Renvoie `{ value, count, source }` (source = « Apple Books + Open Library ») ou null.
+   */
+  function combineCommunityRatings(list) {
+    const valid = (Array.isArray(list) ? list : []).filter((r) =>
+      r && Number(r.value) > 0 && Number(r.value) <= 5 && Number(r.count) >= (MIN_RATING_VOTES[r.source] || 20));
+    if (valid.length === 0) return null;
+    const count = valid.reduce((a, r) => a + Number(r.count), 0);
+    const value = valid.reduce((a, r) => a + Number(r.value) * Number(r.count), 0) / count;
+    return {
+      value: Math.round(value * 100) / 100,
+      count: Math.round(count),
+      source: Array.from(new Set(valid.map((r) => r.source))).join(" + ")
+    };
+  }
+
+  /**
+   * Deux titres désignent-ils le même livre ? Identiques, ou le candidat ajoute un simple sous-titre
+   * (« Dune : le roman » ≈ « Dune »). « Dune Messiah » n'est PAS « Dune » : une suite n'est pas le même livre.
+   */
+  function titlesMatch(candidate, wanted) {
+    const c = cleanTitleBare(candidate || "");
+    const w = cleanTitleBare(wanted || "");
+    const nc = normStr(c);
+    const nw = normStr(w);
+    if (!nc || !nw) return false;
+    if (nc === nw) return true;
+    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`^${esc}\\s*[:\\-–—(]`, "i").test(String(candidate || "").trim());
+  }
+
   root.STATOME_TEXT = {
+    titlesMatch,
+    combineCommunityRatings,
+    MIN_RATING_VOTES,
     NON_FRENCH_CHARS_RE,
     decodeHtmlEntities,
     unescapeHtml,

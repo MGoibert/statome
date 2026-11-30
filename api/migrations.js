@@ -267,6 +267,15 @@ export const MIGRATIONS = [
       // Session de lecture rattachée à un tome précis (séries manga/BD)
       "ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS volume_key TEXT"
     ]
+  },
+  {
+    version: 7,
+    name: "community_rating_provenance",
+    statements: [
+      // Note de communauté : nombre d'avis et source (Apple Books, Open Library…), pour l'afficher honnêtement
+      "ALTER TABLE books ADD COLUMN IF NOT EXISTS popularity_count INTEGER",
+      "ALTER TABLE books ADD COLUMN IF NOT EXISTS popularity_source TEXT"
+    ]
   }
 ];
 

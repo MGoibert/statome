@@ -1,4 +1,4 @@
--- StaTome — schéma PostgreSQL complet (version 6)
+-- StaTome — schéma PostgreSQL complet (version 7)
 -- Fichier GÉNÉRÉ par `npm run schema` à partir de api/migrations.js : ne pas modifier à la main.
 -- Les migrations s'appliquent automatiquement au démarrage du Worker (api/db.js → ensureSchema).
 
@@ -127,6 +127,8 @@ CREATE TABLE books (
   magazine_last_release_date text,
   magazine_ref_number integer,
   summary text,
+  popularity_count integer,
+  popularity_source text,
   CONSTRAINT fk_books_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT books_pkey PRIMARY KEY (id)
 );

@@ -43,7 +43,8 @@ const {
   authorOrderAgnosticKeyClient,
   searchAppleAuthorsClient,
   fetchAppleFrenchSummaryClient,
-  computeAppleReleasesRadarClient
+  computeAppleReleasesRadarClient,
+  fetchCommunityRatingClient
 } = window.STATOME_UTILS;
 
 let state = {
@@ -615,7 +616,10 @@ window.syncFromServer = async function (manual = false) {
     setSyncStatus(false, "Synchronisé");
     showAppShell(true);
     renderCurrentTab();
-    setTimeout(backfillMissingCovers, 1500);
+    setTimeout(async () => {
+      await backfillMissingCovers();
+      await backfillCommunityRatings();
+    }, 1500);
   } catch (err) {
     if (err.authRequired) {
       localStorage.removeItem(AUTH_TOKEN_KEY);
@@ -659,14 +663,16 @@ async function findCoverForBook(book) {
   const wantTitle = normStr(bare);
   const authTok = T.authorLastNameToken(author);
   const unknownAuthor = !authTok || /inconnu|collectif|redaction/.test(normStr(author));
-  const ok = items.filter((it) => {
-    if (!it.cover_url || T.looksForeignTitle(it.title)) return false;
-    const t = normStr(T.cleanTitleBare(it.title));
-    const titleOk = t.includes(wantTitle) || wantTitle.includes(t);
-    const authorOk = unknownAuthor || normStr(it.author).includes(authTok);
-    return titleOk && authorOk;
+  // Une couverture se trompe sans gravité : titre identique d'abord, puis titre contenu (même auteur obligatoire)
+  const wantNorm = normStr(bare);
+  const candidates = items.filter((it) =>
+    it.cover_url && !T.looksForeignTitle(it.title) && (unknownAuthor || normStr(it.author).includes(authTok)));
+  const exact = candidates.find((it) => T.titlesMatch(it.title, bare));
+  const loose = candidates.find((it) => {
+    const n = normStr(T.cleanTitleBare(it.title));
+    return n.includes(wantNorm) || wantNorm.includes(n);
   });
-  return ok.length > 0 ? ok[0].cover_url : "";
+  return (exact || loose || {}).cover_url || "";
 }
 
 async function backfillMissingCovers() {
@@ -702,6 +708,50 @@ async function backfillMissingCovers() {
   }
 }
 window.backfillMissingCovers = backfillMissingCovers;
+
+// ==========================================
+// NOTES DE COMMUNAUTÉ MANQUANTES (Apple Books FR + Open Library)
+// ==========================================
+const RATING_TRIES_KEY = "statome_rating_tries_v1";
+const RATING_RETRY_MS = 30 * 86400000;
+let ratingBackfillRunning = false;
+
+async function backfillCommunityRatings() {
+  if (ratingBackfillRunning || !navigator.onLine || !getAuthToken()) return;
+  let tries = {};
+  try { tries = JSON.parse(localStorage.getItem(RATING_TRIES_KEY) || "{}") || {}; } catch {}
+  const now = Date.now();
+  const todo = state.books
+    .filter((b) => !(Number(b.popularity_score) > 0) && b.title && !isMagazineFormat(b.format) && !(tries[b.id] && now - tries[b.id] < RATING_RETRY_MS))
+    .slice(0, 10);
+  if (todo.length === 0) return;
+  ratingBackfillRunning = true;
+  let found = 0;
+  try {
+    for (let i = 0; i < todo.length; i += 2) {
+      await Promise.all(todo.slice(i, i + 2).map(async (b) => {
+        tries[b.id] = Date.now();
+        try {
+          const r = await fetchCommunityRatingClient(b.title, b.author, b.isbn);
+          if (!r) return;
+          b.popularity_score = r.value;
+          b.popularity_count = r.count;
+          b.popularity_source = r.source;
+          found++;
+          await apiCall("update_book", { book_id: b.id, data: { popularity_score: r.value, popularity_count: r.count, popularity_source: r.source } });
+        } catch {}
+      }));
+    }
+  } finally {
+    ratingBackfillRunning = false;
+    try { localStorage.setItem(RATING_TRIES_KEY, JSON.stringify(tries)); } catch {}
+  }
+  if (found > 0) {
+    saveLocalCache();
+    if (!document.querySelector("dialog[open]") && ["library", "stats"].includes(state.activeTab)) renderCurrentTab();
+  }
+}
+window.backfillCommunityRatings = backfillCommunityRatings;
 
 function expandBooksForStats(booksList = state.books) {
   const out = [];

@@ -29,7 +29,7 @@ test("calendrier : vue mensuelle par défaut", async () => {
   assert.equal(await page.evaluate(() => window.state.calMode), "month");
   await page.evaluate(() => { window.switchTab("stats"); window.setStatsSubTab("calendar"); });
   await wait(400);
-  const active = await page.$eval("#stats-subview-container .btn-primary", (el) => el.textContent.trim());
+  const active = await page.$eval("#stats-subview-container .card .grid-3 .btn-primary", (el) => el.textContent.trim());
   assert.equal(active, "Mois");
 });
 

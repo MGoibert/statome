@@ -128,3 +128,12 @@ test("revues : les titres courants sont proposés même si la BnF ne les renvoie
   const fluide = await fetchQuickAutocomplete("fluide", "Magazine / Revue");
   assert.equal(fluide[0].title, "Fluide Glacial");
 });
+
+test("note de communauté : nombre d'avis et source conservés, effacés si la note est modifiée à la main", async () => {
+  const id = (await c.call("add_book", { title: "Avec note", page_count: 100, popularity_score: 4.43, popularity_count: 1000, popularity_source: "Apple Books + Open Library" })).id;
+  let b = (await c.call("bootstrap")).books.find((x) => x.id === id);
+  assert.deepEqual([b.popularity_score, b.popularity_count, b.popularity_source], [4.43, 1000, "Apple Books + Open Library"]);
+  await c.call("update_book", { book_id: id, data: { popularity_score: 3.5, popularity_count: null, popularity_source: null } });
+  b = (await c.call("bootstrap")).books.find((x) => x.id === id);
+  assert.deepEqual([b.popularity_score, b.popularity_count, b.popularity_source], [3.5, null, ""]);
+});

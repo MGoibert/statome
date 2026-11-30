@@ -972,8 +972,8 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
               <input id="m-ed-country" value="${escapeHtml(book.author_country || "")}" />
             </div>
             <div>
-              <label>Note comm. (/5)</label>
-              <input type="number" step="0.05" id="m-ed-pop" value="${book.popularity_score ?? ""}" />
+              <label>Note communauté (/5)</label>
+              <input type="number" step="0.05" id="m-ed-pop" value="${book.popularity_score ?? ""}" data-initial="${book.popularity_score ?? ""}" />
             </div>
           </div>
 
@@ -1077,7 +1077,9 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
         : (headerAudio ? `🎧 ${formatAudioHM(book.audio_duration_minutes)}` : `📏 ${book.page_count || 1} p.`)),
     !hasIssuesTab ? escapeHtml(book.format || "Broché") : "",
     book.publisher ? escapeHtml(book.publisher) : "",
-    book.popularity_score ? `⭐ ${book.popularity_score}` : "",
+    book.popularity_score
+      ? `<span title="${escapeHtml(book.popularity_source ? `Note de communauté : ${book.popularity_source}${book.popularity_count ? `, ${Number(book.popularity_count).toLocaleString("fr-FR")} avis` : ""}` : "Note de communauté")}">⭐ ${String(book.popularity_score).replace(".", ",")} communauté${book.popularity_count ? ` (${Number(book.popularity_count).toLocaleString("fr-FR")} avis)` : ""}</span>`
+      : "",
     book.rating_global ? `<b style="color:#FBBF24;">★ ${book.rating_global}/5</b>` : ""
   ].filter(Boolean).join(" • ");
 
@@ -1941,6 +1943,8 @@ window.saveBookEdits = async function (bookId) {
     finished_at: finishedVal,
     author_country: g("m-ed-country").trim(),
     popularity_score: g("m-ed-pop") !== "" ? Number(g("m-ed-pop")) : null,
+    // Une note saisie à la main n'a plus ni source ni nombre d'avis
+    ...(g("m-ed-pop") !== (document.getElementById("m-ed-pop")?.dataset.initial ?? "") ? { popularity_count: null, popularity_source: null } : {}),
     genres: Array.isArray(state.editModalGenres) ? state.editModalGenres : [],
     tags: g("m-ed-tags").split(",").map((s) => s.trim()).filter(Boolean),
     fantasy_subgenre: Array.isArray(state.editModalSubgenres) ? state.editModalSubgenres : [],

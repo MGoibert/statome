@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { installFakeNeon, TEST_CONN } from "../tests/helpers/fake-neon.js";
 import { handleApiRequest } from "../api/index.js";
+import worker from "../worker.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
 const PORT = Number(process.env.PORT || 8787);
@@ -83,6 +84,17 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/__offline") {
     offline = url.searchParams.get("on") === "1";
     res.end(`offline=${offline}`);
+    return;
+  }
+  // Proxy de couvertures : le vrai code du Worker (liste d'hôtes, types d'images, taille)
+  if (url.pathname === "/api/cover-proxy") {
+    const proxied = await worker.fetch(
+      new Request(`http://localhost:${PORT}${req.url}`, { headers: { "sec-fetch-site": "same-origin" } }),
+      { ...ENV, ASSETS: null },
+      { waitUntil() {} }
+    );
+    res.writeHead(proxied.status, Object.fromEntries(proxied.headers));
+    res.end(Buffer.from(await proxied.arrayBuffer()));
     return;
   }
   if (url.pathname.startsWith("/api")) {

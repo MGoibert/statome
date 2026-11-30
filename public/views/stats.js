@@ -275,6 +275,11 @@ function renderStatsSummaryTab() {
       </div>
     </div>
 
+    <div class="story-bar">
+      <button class="btn btn-primary" onclick="window.exportWrapUpStory('month')">${icon("share")} Story du mois</button>
+      <button class="btn btn-primary" onclick="window.exportWrapUpStory('year')">${icon("share")} Story de l'année</button>
+    </div>
+
     <div class="rings">
       ${ringHtml(bookPct, "#A78BFA", `${finishedYear.length}${goalBooks ? ` / ${goalBooks}` : ""}`, `Livres ${now.getFullYear()}`)}
       ${ringHtml(minPct, "#34D399", `${today.minutes} / ${goalMin} min`, "Aujourd'hui")}
@@ -339,10 +344,6 @@ function renderStatsSummaryTab() {
       </div>
     ` : ""}
 
-    <div class="grid-2" style="margin-bottom:12px;">
-      <button class="btn" onclick="window.exportWrapUpStory('month')">${icon("share")} Bilan du mois</button>
-      <button class="btn" onclick="window.exportWrapUpStory('year')">${icon("share")} Bilan ${now.getFullYear()}</button>
-    </div>
   `;
 }
 
@@ -351,9 +352,17 @@ function renderStatsSummaryTab() {
 // ------------------------------------------
 const toDateKey = localDateKey;
 
+// Couverture et titre à jour d'un livre lu : on lit la bibliothèque (et non la copie figée dans la session)
+let calBookIndex = new Map();
+function calBookInfo(s) {
+  const b = calBookIndex.get(Number(s.book_id));
+  return { title: (b && b.title) || s.book_title || "", cover: (b && b.cover_url) || s.book_cover || "" };
+}
+
 function renderStatsCalendarTab() {
   const box = document.getElementById("stats-subview-container");
   const mode = state.calMode;
+  calBookIndex = new Map((state.books || []).map((b) => [Number(b.id), b]));
 
   let bodyHtml = "";
   const todayKey = toDateKey(new Date());
@@ -386,7 +395,7 @@ function renderStatsCalendarTab() {
       const booksMap = {};
       daySessions.forEach((s) => {
         if (!booksMap[s.book_id]) {
-          booksMap[s.book_id] = { title: s.book_title, cover: s.book_cover, pages: 0 };
+          booksMap[s.book_id] = { ...calBookInfo(s), pages: 0 };
         }
         booksMap[s.book_id].pages += Number(s.pages_read || 0);
       });
@@ -397,10 +406,7 @@ function renderStatsCalendarTab() {
       const bgCol = isActive ? "rgba(30,41,59,0.9)" : "rgba(15,23,42,0.4)";
 
       const coversHtml = booksList.length > 0
-        ? booksList.map((b) => b.cover
-            ? `<img src="${escapeHtml(b.cover)}" title="${escapeHtml(b.title)} (+${b.pages}p)" style="width:42px;height:62px;object-fit:cover;border-radius:4px;margin:2px auto;display:block;box-shadow:0 2px 5px rgba(0,0,0,0.5);" />`
-            : `<div style="font-size:0.68rem;background:#334155;padding:2px 4px;border-radius:4px;margin:2px 0;">📖 ${escapeHtml((b.title || "").slice(0, 8))}</div>`
-          ).join("")
+        ? booksList.map((b) => `<span title="${escapeHtml(b.title)} (+${b.pages} p.)" style="margin:2px auto;display:block;">${renderCover({ url: b.cover, title: b.title, w: 42, h: 62, radius: 5, shadow: true })}</span>`).join("")
         : `<div style="color:#475569;font-size:0.75rem;">—</div>`;
 
       colsHtml.push(`
@@ -420,9 +426,9 @@ function renderStatsCalendarTab() {
 
     bodyHtml = `
       <div class="grid-3" style="margin-bottom:10px;">
-        <button class="btn" onclick="window.shiftCalOffset('week', -1)">◀️ Sem. préc.</button>
-        <button class="btn" onclick="window.shiftCalOffset('week', 0)">Cette semaine</button>
-        <button class="btn" onclick="window.shiftCalOffset('week', 1)">Sem. suiv. ▶️</button>
+        <button class="btn" onclick="window.shiftCalOffset('week', -1)" aria-label="Semaine précédente">${icon("chevron-left", { size: 16 })} Préc.</button>
+        <button class="btn" onclick="window.shiftCalOffset('week', 0)">Aujourd'hui</button>
+        <button class="btn" onclick="window.shiftCalOffset('week', 1)" aria-label="Semaine suivante">Suiv. ${icon("chevron-right", { size: 16 })}</button>
       </div>
       <div style="text-align:center;color:var(--primary-light);font-weight:700;margin-bottom:3px;">
         Semaine du ${monday.toLocaleDateString("fr-FR")} au ${sunday.toLocaleDateString("fr-FR")}
@@ -465,11 +471,11 @@ function renderStatsCalendarTab() {
       const coversMap = {};
       daySessions.forEach((s) => {
         distinctBooks.add(s.book_id);
-        if (s.book_cover) coversMap[s.book_id] = s.book_cover;
+        if (!coversMap[s.book_id]) coversMap[s.book_id] = calBookInfo(s);
       });
       const coversHtml = Object.values(coversMap)
         .slice(0, 2)
-        .map((c) => `<img src="${escapeHtml(c)}" style="width:24px;height:35px;object-fit:cover;border-radius:3px;margin:1px;" />`)
+        .map((c) => `<span style="margin:1px;" title="${escapeHtml(c.title)}">${renderCover({ url: c.cover, title: c.title, w: 24, h: 35, radius: 3 })}</span>`)
         .join("");
 
       const isToday = dKey === todayKey;
@@ -487,9 +493,9 @@ function renderStatsCalendarTab() {
 
     bodyHtml = `
       <div class="grid-3" style="margin-bottom:10px;">
-        <button class="btn" onclick="window.shiftCalOffset('month', -1)">◀️ Mois préc.</button>
-        <button class="btn" onclick="window.shiftCalOffset('month', 0)">Mois en cours</button>
-        <button class="btn" onclick="window.shiftCalOffset('month', 1)">Mois suiv. ▶️</button>
+        <button class="btn" onclick="window.shiftCalOffset('month', -1)" aria-label="Mois précédent">${icon("chevron-left", { size: 16 })} Préc.</button>
+        <button class="btn" onclick="window.shiftCalOffset('month', 0)">Aujourd'hui</button>
+        <button class="btn" onclick="window.shiftCalOffset('month', 1)" aria-label="Mois suivant">Suiv. ${icon("chevron-right", { size: 16 })}</button>
       </div>
       <div style="text-align:center;color:var(--primary-light);font-weight:700;font-size:1.05rem;margin-bottom:3px;">
         ${FRENCH_MONTHS[tMonth]} ${tYear}
@@ -533,13 +539,13 @@ function renderStatsCalendarTab() {
         mDays.add(dk);
         yearDays.add(dk);
         yearBooks.add(s.book_id);
-        if (s.book_cover) coversMap[s.book_id] = s.book_cover;
+        if (!coversMap[s.book_id]) coversMap[s.book_id] = calBookInfo(s);
       });
 
       const isActive = mPages > 0 || mMin > 0;
       const coversHtml = Object.values(coversMap)
         .slice(0, 4)
-        .map((c) => `<img src="${escapeHtml(c)}" style="width:30px;height:44px;object-fit:cover;border-radius:4px;margin-right:4px;" />`)
+        .map((c) => `<span style="margin-right:4px;" title="${escapeHtml(c.title)}">${renderCover({ url: c.cover, title: c.title, w: 30, h: 44, radius: 4 })}</span>`)
         .join("");
 
       monthCards.push(`
@@ -561,9 +567,9 @@ function renderStatsCalendarTab() {
 
     bodyHtml = `
       <div class="grid-3" style="margin-bottom:10px;">
-        <button class="btn" onclick="window.shiftCalOffset('year', -1)">◀️ ${tYear - 1}</button>
+        <button class="btn" onclick="window.shiftCalOffset('year', -1)" aria-label="Année précédente">${icon("chevron-left", { size: 16 })} ${tYear - 1}</button>
         <button class="btn" onclick="window.shiftCalOffset('year', 0)">Année actuelle</button>
-        <button class="btn" onclick="window.shiftCalOffset('year', 1)">${tYear + 1} ▶️</button>
+        <button class="btn" onclick="window.shiftCalOffset('year', 1)" aria-label="Année suivante">${tYear + 1} ${icon("chevron-right", { size: 16 })}</button>
       </div>
       <div style="text-align:center;color:var(--primary-light);font-weight:700;font-size:1.1rem;margin-bottom:3px;">
         Bilan Annuel ${tYear}
@@ -579,6 +585,10 @@ function renderStatsCalendarTab() {
   }
 
   box.innerHTML = `
+    <div class="story-bar">
+      <button class="btn btn-primary" onclick="window.exportWrapUpStory('month')">${icon("share")} Story du mois</button>
+      <button class="btn btn-primary" onclick="window.exportWrapUpStory('year')">${icon("share")} Story de l'année</button>
+    </div>
     <div class="card">
       <div class="grid-3" style="margin-bottom:12px;">
         <button class="btn ${mode === "month" ? "btn-primary" : ""}" aria-pressed="${mode === "month"}" onclick="window.setCalMode('month')">Mois</button>

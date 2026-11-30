@@ -148,6 +148,65 @@
    * Recherche directe navigateur sur Apple Books FR (`access-control-allow-origin: *`) :
    * Contourne le blocage Akamai des IP datacenter Cloudflare Workers et répond en ~100 ms.
    */
+  /** GET JSON avec délai maximal ; null en cas d'échec. */
+  async function fetchJsonWithTimeout(url, ms = 4000) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), ms) : null;
+    try {
+      const resp = await fetch(url, { signal: controller ? controller.signal : undefined });
+      return resp.ok ? await resp.json() : null;
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Note de communauté d'un livre, depuis des sources publiques : Apple Books FR (lecteurs francophones)
+   * et Open Library (note précise sur les titres connus). Les deux sont combinées, pondérées par le nombre d'avis.
+   * @returns {Promise<{value:number,count:number,source:string}|null>}
+   */
+  async function fetchCommunityRatingClient(title, author = "", isbn = "") {
+    const cleanT = T.cleanTitleBare(title || "") || String(title || "").trim();
+    if (cleanT.length < 2) return null;
+    const wantTitle = normStr(cleanT);
+    const authTok = T.authorLastNameToken(normalizePrimaryAuthorClient(author || ""));
+    const unknownAuthor = !authTok || /inconnu|collectif|redaction/.test(normStr(author || ""));
+    const titleMatches = (t) => T.titlesMatch(t, cleanT);
+
+    const cleanIsbn = String(isbn || "").replace(/[^0-9Xx]/g, "");
+    const hasIsbn = /^\d{10}(\d{3})?$/.test(cleanIsbn);
+    const olFields = "title,author_name,ratings_average,ratings_count";
+    const [apple, olByIsbn, olByTitle] = await Promise.all([
+      fetchJsonWithTimeout(`https://itunes.apple.com/search?term=${encodeURIComponent(`${cleanT} ${author || ""}`.trim())}&country=fr&media=ebook&limit=10`),
+      hasIsbn ? fetchJsonWithTimeout(`https://openlibrary.org/search.json?isbn=${cleanIsbn}&fields=${olFields}&limit=3`) : Promise.resolve(null),
+      fetchJsonWithTimeout(`https://openlibrary.org/search.json?title=${encodeURIComponent(cleanT)}${unknownAuthor ? "" : `&author=${encodeURIComponent(authTok)}`}&fields=${olFields}&limit=5`)
+    ]);
+
+    const ratings = [];
+    // Apple : l'édition la plus notée correspondant au titre et à l'auteur
+    const appleHits = ((apple && apple.results) || []).filter((r) =>
+      Number(r.averageUserRating) > 0 && Number(r.userRatingCount) > 0 &&
+      titleMatches(r.trackName) && !looksForeignTitle(String(r.trackName || "")) &&
+      (unknownAuthor || normStr(r.artistName).includes(authTok))
+    ).sort((a, b) => Number(b.userRatingCount) - Number(a.userRatingCount));
+    if (appleHits[0]) {
+      ratings.push({ value: Number(appleHits[0].averageUserRating), count: Number(appleHits[0].userRatingCount), source: "Apple Books" });
+    }
+    // Par ISBN, l'œuvre est certaine (même si Open Library la nomme en anglais) ; sinon il faut que le titre corresponde
+    const hasRating = (d) => Number(d.ratings_average) > 0 && Number(d.ratings_count) > 0;
+    const olHit = ((olByIsbn && olByIsbn.docs) || []).find(hasRating) ||
+      ((olByTitle && olByTitle.docs) || []).find((d) =>
+        hasRating(d) && titleMatches(d.title) &&
+        (unknownAuthor || (d.author_name || []).some((a) => normStr(a).includes(authTok)))
+      );
+    if (olHit) {
+      ratings.push({ value: Number(olHit.ratings_average), count: Number(olHit.ratings_count), source: "Open Library" });
+    }
+    return T.combineCommunityRatings(ratings);
+  }
+
   async function searchAppleAuthorsClient(queryStr, localBooks = []) {
     const q = String(queryStr || "").trim();
     if (q.length < 2) return [];
@@ -603,6 +662,7 @@
     normalizePrimaryAuthorClient,
     authorOrderAgnosticKeyClient,
     searchAppleAuthorsClient,
+    fetchCommunityRatingClient,
     fetchAppleFrenchSummaryClient,
     computeAppleReleasesRadarClient
   };

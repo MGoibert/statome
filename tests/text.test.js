@@ -38,13 +38,14 @@ test("éditions étrangères détectées (titres et résumés)", () => {
     "Yumi and the Nightmare Painter",
     "The Way of Kings",
     "El nombre del viento",
-    "Yumi a malíř nočních můr"
+    "Yumi a malíř nočních můr",
+    "Il Mondo di Dune"
   ];
   for (const t of foreign) assert.equal(T.looksForeignTitle(t), true, `devrait être étranger : ${t}`);
   const french = [
     "Coeur d'acier", "L'Île de Noirebraise", "Ténébreux", "Réalités sur mesure", "Le Nom du vent",
     "La Passe-miroir", "Harry Potter à l'école des sorciers", "Fourth Wing", "Dune", "Mistborn",
-    "Quand il pleut sur la ville", "Les Sept Maris d'Evelyn Hugo", "Le Seigneur des anneaux"
+    "Quand il pleut sur la ville", "Les Sept Maris d'Evelyn Hugo", "Le Seigneur des anneaux", "Il était une fois", "Il faut sauver le soldat Ryan"
   ];
   for (const t of french) assert.equal(T.looksForeignTitle(t), false, `devrait être accepté : ${t}`);
 });
@@ -54,4 +55,30 @@ test("un résumé italien n'est pas pris pour du français", () => {
   assert.equal(T.isFrenchSummary(it), false);
   const fr = "Dans un monde où la magie a disparu, une jeune femme part à la recherche de son frère et découvre un secret que tout le monde cherche à cacher.";
   assert.equal(T.isFrenchSummary(fr), true);
+});
+
+test("note de communauté : combinaison pondérée et seuil de fiabilité", () => {
+  const c = T.combineCommunityRatings;
+  assert.equal(c([]), null);
+  assert.equal(c([{ value: 5, count: 9, source: "Apple Books" }]), null, "9 avis : pas fiable");
+  assert.deepEqual(c([{ value: 4.5, count: 762, source: "Apple Books" }]), { value: 4.5, count: 762, source: "Apple Books" });
+  const both = c([{ value: 4.5, count: 700, source: "Apple Books" }, { value: 4.22, count: 300, source: "Open Library" }]);
+  assert.equal(both.count, 1000);
+  assert.equal(both.value, 4.42);
+  assert.equal(both.source, "Apple Books + Open Library");
+  // une source trop peu fournie est ignorée, l'autre est conservée
+  assert.deepEqual(c([{ value: 5, count: 3, source: "Apple Books" }, { value: 4.3, count: 266, source: "Open Library" }]), { value: 4.3, count: 266, source: "Open Library" });
+  assert.equal(c([{ value: 7, count: 500, source: "Apple Books" }]), null, "note hors échelle");
+});
+
+test("même livre ou non : sous-titre accepté, suite et homonyme refusés", () => {
+  const m = T.titlesMatch;
+  assert.equal(m("Dune", "Dune"), true);
+  assert.equal(m("Dune (Poche)", "Dune"), true);
+  assert.equal(m("Frieren - Tome 1", "Frieren"), true);
+  assert.equal(m("Les Fiancés de l'hiver : La Passe-miroir, Tome 1", "Les Fiancés de l'hiver"), true);
+  assert.equal(m("Dune Messiah", "Dune"), false);
+  assert.equal(m("Harry Potter et la Chambre des secrets", "Harry Potter à l'école des sorciers"), false);
+  assert.equal(m("Le Petit Prince", "Le Prince"), false);
+  assert.equal(m("", "Dune"), false);
 });

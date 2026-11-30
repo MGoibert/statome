@@ -19,6 +19,8 @@ const SCREENS = {
     if (serie) window.openBookDetailModal(serie.id, "issues");
   },
   objectifs: () => window.openGoalsModal(),
+  calendrier: () => { window.switchTab("stats"); window.setStatsSubTab("calendar"); window.setCalMode("month"); },
+  noteComm: () => { const b = window.state.books.find((x) => x.popularity_score) || window.state.books[0]; window.openBookDetailModal(b.id, "info"); },
   manga: () => { window.switchTab("add"); window.setAddMode("search"); window.setQuickAddFormat("Série Manga / BD / Comics"); window.openManualBookDraft(); },
   radar: async () => {
     window.switchTab("library");

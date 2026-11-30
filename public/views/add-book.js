@@ -218,7 +218,7 @@ function renderAddView() {
               <input type="number" id="add-chaps" value="${escapeHtml(d.chapter_count)}" oninput="window.syncAddDraft()" placeholder="0" />
             </div>
             <div>
-              <label>Note comm. (/5)</label>
+              <label for="add-pop">Note communauté (/5)</label>
               <input type="number" step="0.05" id="add-pop" value="${escapeHtml(d.popularity_score)}" oninput="window.syncAddDraft()" placeholder="Ex: 4.15" />
             </div>
           </div>
@@ -394,6 +394,8 @@ window.resetAddDraft = function () {
     ai_debug: "",
     fantasy_subgenres: [],
     popularity_score: "",
+    popularity_count: "",
+    popularity_source: "",
     cover_url: "",
     summary: "",
     magazine_issues_raw: "",
@@ -442,7 +444,12 @@ window.syncAddDraft = function () {
   state.addDraft.author_country = g("add-country", state.addDraft.author_country);
   state.addDraft.isbn = g("add-isbn", state.addDraft.isbn);
   state.addDraft.publication_year = g("add-year", state.addDraft.publication_year);
-  state.addDraft.popularity_score = g("add-pop", state.addDraft.popularity_score);
+  const typedPop = g("add-pop", state.addDraft.popularity_score);
+  if (String(typedPop) !== String(state.addDraft.popularity_score)) {
+    state.addDraft.popularity_count = "";
+    state.addDraft.popularity_source = "";
+  }
+  state.addDraft.popularity_score = typedPop;
   state.addDraft.tags = g("add-tags", state.addDraft.tags);
   state.addDraft.cover_url = g("add-cover", state.addDraft.cover_url);
   state.addDraft.summary = g("add-summary", state.addDraft.summary);
@@ -528,6 +535,8 @@ function populateDraftFromMeta(meta, opts = {}) {
     ai_debug: meta.ai_debug || "",
     fantasy_subgenres: Array.isArray(meta.fantasy_subgenres) ? meta.fantasy_subgenres : [],
     popularity_score: meta.popularity_score !== null && meta.popularity_score !== undefined ? meta.popularity_score : "",
+    popularity_count: meta.popularity_count || "",
+    popularity_source: meta.popularity_source || "",
     cover_url: meta.cover_url || "",
     // Résumé éditeur affiché pendant l'ajout (Apple Books, côté navigateur) : jamais envoyé au serveur
     summary: meta.summary || opts.summary || ""
@@ -575,12 +584,15 @@ window.handleDetectedIsbn = async function (clean) {
   if (isProcessingScan) return;
   isProcessingScan = true;
   if (navigator.vibrate) navigator.vibrate(100);
+  // Nouvelle fiche vierge pour ce code ; le formulaire reste affiché pendant et après la recherche
+  window.resetAddDraft();
+  state.addDraft.genres = "";
+  state.addFormManualOpen = true;
   state.lastScannedCode = clean;
   state.addDraft.isbn = clean;
-  state.addDraft.title = "⏳ Récupération des infos (BnF / Goodreads)...";
   await window.stopBarcodeCamera();
   renderAddView();
-  setSyncStatus(true, `ISBN ${clean}...`);
+  setSyncStatus(true, `ISBN ${clean} : recherche en cours…`);
   try {
     const data = await apiCall("enrich_book", { q: clean });
     if (data && data.best) {
@@ -604,20 +616,21 @@ window.handleDetectedIsbn = async function (clean) {
           return;
         }
       }
-      populateDraftFromMeta(data.best);
+      populateDraftFromMeta(mergeEnrichedWithDraft(data.best, null, false));
       state.addDraft.isbn = clean;
     }
+    ensureDraftVisible(clean);
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
+    fillDraftCommunityRating();
   } catch (e) {
     setSyncStatus(false, "Erreur");
-    state.cameraError = {
-      title: `Impossible de récupérer les infos de l'ISBN ${clean}`,
-      hint: "Vérifiez votre connexion internet ou utilisez l'onglet « Rechercher ».",
-      tech: e && e.message ? e.message : ""
-    };
+    state.addFormManualOpen = true;
+    state.addDraft.isbn = clean;
+    toast("Impossible de récupérer les informations (connexion ?). La fiche reste à compléter à la main.", "error", 5500);
     renderAddView();
+    forceSyncDraftToDom();
   } finally {
     isProcessingScan = false;
   }
@@ -1443,6 +1456,8 @@ async function fetchAppleBooksFrClient(q, limit = 10) {
           cover_url: cover,
           isbn: "",
           popularity_score: rating,
+          popularity_count: ratingCnt || null,
+          popularity_source: rating ? "Apple Books" : "",
           page_count: null,
           series_name: "",
           series_volume: null,
@@ -1679,8 +1694,8 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "", detectedPage
  * Fusionne la réponse d'enrichissement avec ce que l'utilisateur vient de choisir :
  * une réponse vide ou plus pauvre ne remplace jamais le titre, l'auteur ou la couverture déjà affichés.
  */
-function mergeEnrichedWithDraft(best, item) {
-  const d = state.addDraft;
+function mergeEnrichedWithDraft(best, item, useDraft = true) {
+  const d = useDraft ? state.addDraft : {};
   const pick = (a, b) => (a !== null && a !== undefined && a !== "" ? a : b);
   const chosenTitle = (item && item.title) || d.title || "";
   let title = pick(best.title, chosenTitle);
@@ -1697,8 +1712,55 @@ function mergeEnrichedWithDraft(best, item) {
     publisher: pick(best.publisher, d.publisher),
     series_name: pick(best.series_name, pick(item && item.series_name, d.series_name)),
     series_volume: pick(best.series_volume, pick(item && item.series_volume, d.series_volume)),
-    genres: Array.isArray(best.genres) && best.genres.length > 0 ? best.genres : (d.genres || "")
+    genres: Array.isArray(best.genres) && best.genres.length > 0 ? best.genres : (d.genres || ""),
+    popularity_score: pick(best.popularity_score, pick(item && item.popularity_score, d.popularity_score)),
+    popularity_count: pick(best.popularity_count, pick(item && item.popularity_count, d.popularity_count)),
+    popularity_source: pick(best.popularity_source, pick(item && item.popularity_source, d.popularity_source))
   };
+}
+
+/**
+ * Cherche en arrière-plan la note de communauté (Apple Books, Open Library) et la met dans la fiche en cours,
+ * sauf si l'utilisateur ou la source en ont déjà fourni une fiable.
+ */
+async function fillDraftCommunityRating() {
+  const d = state.addDraft;
+  const title = (d.title || "").trim();
+  if (!title || Number(d.popularity_count) >= 20) return;
+  const snapshot = `${title}|${d.author}`;
+  try {
+    const r = await window.STATOME_UTILS.fetchCommunityRatingClient(title, d.author, d.isbn);
+    // La fiche a changé pendant la recherche, ou l'utilisateur a saisi une note : ne rien écraser
+    const cur = state.addDraft;
+    if (!r || `${(cur.title || "").trim()}|${cur.author}` !== snapshot) return;
+    if (cur.popularity_score !== "" && cur.popularity_score !== null && !cur.popularity_source) return;
+    cur.popularity_score = r.value;
+    cur.popularity_count = r.count;
+    cur.popularity_source = r.source;
+    const input = document.getElementById("add-pop");
+    if (input) input.value = r.value;
+  } catch {}
+}
+
+/**
+ * Garantit que la fiche reste affichée, quoi qu'il arrive : si aucune source n'a répondu, on garde le code
+ * scanné ou le texte cherché et on invite à compléter à la main (au lieu de faire disparaître le formulaire).
+ */
+function ensureDraftVisible(queryText = "") {
+  const d = state.addDraft;
+  if ((d.title || "").trim()) return false;
+  state.addFormManualOpen = true;
+  const q = String(queryText || "").trim();
+  const isCodeOrUrl = /^https?:\/\//i.test(q) || /^\d[\d\s-]{8,16}[\dXx]$/.test(q);
+  if (q && !isCodeOrUrl) d.title = q;
+  toast(
+    isCodeOrUrl
+      ? "Aucune fiche trouvée pour ce code : complétez-la à la main, ou cherchez par titre."
+      : "Aucune information trouvée : vérifiez la fiche et complétez-la.",
+    "info",
+    5500
+  );
+  return true;
 }
 
 window.pickAutocompleteSuggestion = async function (idx) {
@@ -1778,6 +1840,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
       state.addDraft.series_name,
       state.addDraft.series_volume
     );
+    fillDraftCommunityRating();
     if (existingDup) {
       showDuplicateBookPopup(
         existingDup,
@@ -1865,7 +1928,7 @@ window.runExternalSearch = async function () {
     const data = await apiCall("enrich_book", { q: queryForEnrich, apple_hint: appleHint });
     state.searchResults = isGraphicMode ? [] : (data.results || []);
     if (data.best) {
-      populateDraftFromMeta(data.best, {
+      populateDraftFromMeta(mergeEnrichedWithDraft(data.best, appleBest, false), {
         preserveGraphicSeries: isGraphicMode,
         lockedTitle: lockedGraphicTitle,
         lockedAuthor: lockedGraphicAuthor,
@@ -1888,10 +1951,12 @@ window.runExternalSearch = async function () {
         clearIssuesRaw: isGraphicMode
       });
     }
+    ensureDraftVisible(q);
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
+    fillDraftCommunityRating();
     const existingDup = findExistingLibraryDuplicate(
       state.addDraft.title,
       state.addDraft.isbn,
@@ -1908,6 +1973,9 @@ window.runExternalSearch = async function () {
   } catch (e) {
     setAddEnrichBanner("");
     setSyncStatus(false, "Erreur");
+    ensureDraftVisible(q);
+    renderAddView();
+    forceSyncDraftToDom();
   }
 };
 
@@ -2067,6 +2135,8 @@ window.submitNewBook = async function () {
     tags: d.tags.split(",").map((s) => s.trim()).filter(Boolean),
     fantasy_subgenres: d.fantasy_subgenres || [],
     popularity_score: d.popularity_score !== "" && Number(d.popularity_score) > 0 ? Number(d.popularity_score) : null,
+    popularity_count: Number(d.popularity_count) > 0 ? Number(d.popularity_count) : null,
+    popularity_source: d.popularity_source ? String(d.popularity_source) : null,
     cover_url: d.cover_url.trim() || null,
     status: (initialMagIssues && initialMagIssues.some((i) => i.status === "En cours"))
       ? "En cours"

@@ -581,8 +581,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
        (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
         page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url, summary,
         status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes,
-        magazine_frequency, magazine_last_release_date, magazine_ref_number)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+        magazine_frequency, magazine_last_release_date, magazine_ref_number, popularity_count, popularity_source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
        RETURNING id`,
       [
         userId,
@@ -613,7 +613,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         Number(body.audio_current_minutes || 0),
         body.magazine_frequency || null,
         body.magazine_last_release_date || null,
-        body.magazine_ref_number ? Number(body.magazine_ref_number) : null
+        body.magazine_ref_number ? Number(body.magazine_ref_number) : null,
+        body.popularity_count && Number(body.popularity_count) > 0 ? Math.round(Number(body.popularity_count)) : null,
+        body.popularity_source ? String(body.popularity_source).slice(0, 60) : null
       ]
     );
     const newId = rows[0] ? Number(rows[0].id) : null;
@@ -634,7 +636,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       "isbn", "title", "author", "author_country", "publisher", "publication_year",
       "series_name", "series_volume", "page_count", "chapter_count", "current_page",
       "audio_duration_minutes", "audio_current_minutes",
-      "status", "pal_month", "pal_year", "format", "price", "popularity_score", "cover_url", "summary",
+      "status", "pal_month", "pal_year", "format", "price", "popularity_score", "popularity_count", "popularity_source", "cover_url", "summary",
       "started_at", "finished_at", "target_finish_date", "rating_global", "rating_pacing", "rating_chars",
       "rating_world", "rating_writing", "rating_plot", "final_review",
       "read_history", "loaned_to", "loaned_at",
@@ -715,7 +717,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       "summary", "status", "pal_month", "pal_year", "current_page", "started_at", "finished_at", "target_finish_date",
       "rating_global", "rating_pacing", "rating_chars", "rating_world", "rating_writing", "rating_plot", "final_review",
       "read_history", "loaned_to", "loaned_at", "audio_duration_minutes", "audio_current_minutes",
-      "magazine_frequency", "magazine_last_release_date", "magazine_ref_number"
+      "magazine_frequency", "magazine_last_release_date", "magazine_ref_number", "popularity_count", "popularity_source"
     ];
     const toRow = (b) => [
       userId, text(b.isbn, 20), text(b.title, 500) || "Sans titre", text(b.series_name, 300), num(b.series_volume),
@@ -729,7 +731,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       num(b.rating_writing), num(b.rating_plot), text(b.final_review),
       Array.isArray(b.read_history) && b.read_history.length ? JSON.stringify(b.read_history) : null,
       text(b.loaned_to, 200), date(b.loaned_at), num(b.audio_duration_minutes), num(b.audio_current_minutes) || 0,
-      text(b.magazine_frequency, 30), text(b.magazine_last_release_date, 10), num(b.magazine_ref_number)
+      text(b.magazine_frequency, 30), text(b.magazine_last_release_date, 10), num(b.magazine_ref_number),
+      num(b.popularity_count), text(b.popularity_source, 60)
     ];
 
     // 1. Livres (par lots), en mémorisant la correspondance ancien id → nouvel id

@@ -236,6 +236,8 @@ export function normalizeBook(row) {
     fantasy_subgenres: subg,
     fantasy_subgenre: subg.join(", "),
     popularity_score: row.popularity_score !== null && row.popularity_score !== undefined ? Number(row.popularity_score) : null,
+    popularity_count: row.popularity_count !== null && row.popularity_count !== undefined ? Number(row.popularity_count) : null,
+    popularity_source: row.popularity_source || "",
     cover_url: row.cover_url || "",
     summary: row.summary ? formatCleanSummary(row.summary) : "",
     status: normalizeBookStatus(row.status),
