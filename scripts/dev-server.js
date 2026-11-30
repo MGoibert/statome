@@ -109,6 +109,17 @@ const server = http.createServer(async (req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
+server.on("error", (err) => {
+  if (err.code === "EADDRINUSE") {
+    console.error(`\nLe port ${PORT} est déjà utilisé : un serveur StaTome tourne sans doute encore.`);
+    console.error(`  • Ouvrez simplement http://localhost:${PORT}, ou`);
+    console.error(`  • arrêtez-le avec :  pkill -f scripts/dev-server.js   (puis relancez npm run dev), ou`);
+    console.error(`  • lancez-en un autre :  PORT=8788 npm run dev\n`);
+    process.exit(1);
+  }
+  throw err;
+});
+
 await seed();
 server.listen(PORT, () => {
   console.log(`StaTome dev → http://localhost:${PORT}  (demo@statome.test / demo-statome-1)`);
