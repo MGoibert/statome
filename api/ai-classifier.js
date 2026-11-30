@@ -259,7 +259,7 @@ export async function classifyBookWithWorkersAI(aiBinding, info) {
     `Genres (1 exact): ${VALID_BOOK_MAIN_GENRES.join(" | ")}\n` +
     `Sous-genres (1-2 cohérents): ${subgenreList}\n` +
     `Tropes autorisés (2 à 5 pour une fiction ; vide uniquement pour un essai/non-fiction sans trope) :\n${categorizedTropes}\n` +
-    "Règles: 1) Cœur du livre d'abord en lisant TOUT le résumé jusqu'à la fin ET les signaux éditeur/tags (ex: Mnémos/Bragelonne/De Saxus/L'Atalante/Le Bélial = Imaginaire Fantasy/SF ; Steampunk/alchimie/magie en fin de résumé = Fantasy/Steampunk). " +
+    "Règles: 1) Cœur du livre d'abord en lisant TOUT le résumé jusqu'à la fin ET les signaux éditeur/tags (ex: Mnémos/Bragelonne/De Saxus/L'Atalante/Le Bélial = Fantasy ou Science-Fiction ; Steampunk/alchimie/magie en fin de résumé = Fantasy/Steampunk). " +
     "2) En Romantasy/Romance, inclure 1-2 tropes Romance & Relations + univers. " +
     "3) Pas de Magie/Portail en horreur psychologique, pas d'Enemies to Lovers sans vrai arc amoureux, et jamais Manga / BD & Graphique pour un roman (même illustré ou collector).";
 

@@ -57,63 +57,32 @@ window.closeModal = function () {
   if (dlg && dlg.open) dlg.close();
 };
 
-/** Étoiles tactiles (demi-étoile en touchant deux fois la même) + critères détaillés repliables. */
-function renderStarsHtml(prefix, val) {
-  return [1, 2, 3, 4, 5].map((n) => {
-    const cls = val >= n ? "full" : (val >= n - 0.5 ? "half" : "");
-    return `<button type="button" class="star ${cls}" aria-label="${n} étoile${n > 1 ? "s" : ""}" onclick="window.setStarRating('${prefix}', ${n})">★</button>`;
-  }).join("");
-}
-
-window.setStarRating = function (prefix, n) {
-  const input = document.getElementById(`${prefix}-rating_global`);
-  if (!input) return;
-  const cur = Number(input.value || 0);
-  const next = cur === n ? n - 0.5 : (cur === n - 0.5 ? 0 : n);
-  input.value = next;
-  const box = document.getElementById(`${prefix}-stars`);
-  if (box) box.innerHTML = renderStarsHtml(prefix, next);
-  const lbl = document.getElementById(`${prefix}-val-rating_global`);
-  if (lbl) lbl.textContent = next > 0 ? `${String(next).replace(".", ",")} / 5` : "Pas encore noté";
-};
-
+/** Curseurs de notation au pas de 0,25 : note globale puis les cinq critères détaillés, tous visibles. */
 function renderRatingSlidersHtml(book, prefix) {
   const criteria = [
+    { key: "rating_global", label: "Note globale", main: true },
     { key: "rating_plot", label: "Intrigue" },
     { key: "rating_chars", label: "Personnages" },
     { key: "rating_writing", label: "Plume / style" },
     { key: "rating_world", label: "Univers" },
     { key: "rating_pacing", label: "Rythme" }
   ];
-  const globalVal = Number(book.rating_global || 0);
-  const hasDetail = criteria.some((c) => Number(book[c.key] || 0) > 0);
-  return `
-    <div class="rating-global">
-      <div class="rating-slider-header">
-        <span>Note globale</span>
-        <span class="rating-val-badge" id="${prefix}-val-rating_global">${globalVal > 0 ? `${String(globalVal).replace(".", ",")} / 5` : "Pas encore noté"}</span>
-      </div>
-      <input type="hidden" id="${prefix}-rating_global" value="${globalVal}" />
-      <div class="star-rating" id="${prefix}-stars">${renderStarsHtml(prefix, globalVal)}</div>
-      <div class="rating-help">Touchez deux fois une étoile pour une demi-étoile.</div>
-    </div>
-    <details class="rating-details" ${hasDetail ? "open" : ""}>
-      <summary>Noter en détail (alimente votre ADN lecteur)</summary>
-      ${criteria.map((c) => {
-        const val = Number(book[c.key] || 0);
-        return `
-          <div class="rating-slider-row">
-            <div class="rating-slider-header">
-              <label for="${prefix}-${c.key}" style="margin:0;">${c.label}</label>
-              <span class="rating-val-badge" id="${prefix}-val-${c.key}">${val > 0 ? val.toFixed(2) + " / 5" : "—"}</span>
-            </div>
-            <input type="range" min="0" max="5" step="0.25" id="${prefix}-${c.key}" value="${val}"
-              oninput="document.getElementById('${prefix}-val-${c.key}').textContent = Number(this.value) > 0 ? Number(this.value).toFixed(2) + ' / 5' : '—'" />
+  const fmt = (v) => (v > 0 ? `${v.toFixed(2)} / 5` : "Non noté");
+  return criteria
+    .map((c) => {
+      const val = Number(book[c.key] || 0);
+      return `
+        <div class="rating-slider-row ${c.main ? "rating-slider-main" : ""}">
+          <div class="rating-slider-header">
+            <label for="${prefix}-${c.key}" style="margin:0;color:var(--text);">${c.label}</label>
+            <span class="rating-val-badge" id="${prefix}-val-${c.key}">${fmt(val)}</span>
           </div>
-        `;
-      }).join("")}
-    </details>
-  `;
+          <input type="range" min="0" max="5" step="0.25" id="${prefix}-${c.key}" value="${val}"
+            oninput="document.getElementById('${prefix}-val-${c.key}').textContent = Number(this.value) > 0 ? Number(this.value).toFixed(2) + ' / 5' : 'Non noté'" />
+        </div>
+      `;
+    })
+    .join("") + `<div class="rating-help">Si la note globale reste à 0, elle est calculée à partir de la moyenne des critères.</div>`;
 }
 
 function readRatingSliders(prefix) {

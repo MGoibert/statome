@@ -24,7 +24,7 @@ function textRows(result) {
   });
 }
 
-export async function installFakeNeon() {
+export async function installFakeNeon({ allowExternal = false } = {}) {
   const db = new PGlite();
   const parsers = Object.fromEntries(TEXT_TYPES.map((t) => [t, (x) => x]));
   const run = (query, params) => db.query(query, params || [], { parsers });
@@ -35,6 +35,8 @@ export async function installFakeNeon() {
     const u = String(url);
     if (!u.startsWith("https://fake-neon.test/sql")) {
       external.push(u);
+      // Tests : aucun accès réseau. Serveur de démonstration : les vraies sources sont interrogées.
+      if (allowExternal) return realFetch(url, init);
       return new Response("blocked in tests", { status: 599 });
     }
     const payload = JSON.parse(init.body);

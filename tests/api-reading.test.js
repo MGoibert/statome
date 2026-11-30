@@ -114,3 +114,17 @@ test("tomes d'une série : création, modification, suppression et format API in
   const left = await neon.query("SELECT COUNT(*) AS n FROM book_volumes WHERE book_id = $1", [id]);
   assert.equal(left[0].n, "0");
 });
+
+test("revues : les titres courants sont proposés même si la BnF ne les renvoie pas", async () => {
+  const { fetchQuickAutocomplete } = await import("../api/enrichment.js");
+  const res = await fetchQuickAutocomplete("science", "Magazine / Revue");
+  const titles = res.map((r) => r.title);
+  assert.ok(titles.includes("Science & Vie"), `« Science & Vie » absent : ${titles.join(" | ")}`);
+  assert.ok(titles.includes("Sciences Humaines"));
+  assert.equal(res[0].format, "Magazine / Revue");
+  assert.equal(res[0].magazine_frequency, "monthly");
+  const exact = await fetchQuickAutocomplete("sciences et vie", "Magazine / Revue");
+  assert.ok(exact.length === 0 || exact.every((r) => typeof r.title === "string"));
+  const fluide = await fetchQuickAutocomplete("fluide", "Magazine / Revue");
+  assert.equal(fluide[0].title, "Fluide Glacial");
+});

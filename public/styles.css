@@ -1153,59 +1153,13 @@ button.sync-badge {
   color: var(--muted);
 }
 
-.rating-global {
-  padding: 10px 0 4px;
-}
-
-.star-rating {
-  display: flex;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.star {
-  background: none;
-  border: none;
-  padding: 0 2px;
-  min-width: 44px;
-  min-height: 44px;
-  font-size: 2.1rem;
-  line-height: 1;
-  color: #475569;
-  cursor: pointer;
-}
-
-.star.full {
-  color: #fbbf24;
-}
-
-.star.half {
-  background: linear-gradient(90deg, #fbbf24 50%, #475569 50%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
 .rating-help {
   font-size: 0.75rem;
   color: var(--muted);
 }
 
-.rating-details {
-  margin: 10px 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 8px 10px;
-}
-
-.rating-details > summary {
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 0.85rem;
-  color: var(--primary-light);
-  min-height: 32px;
-  display: flex;
-  align-items: center;
+.rating-slider-main {
+  border-color: rgba(129, 140, 248, 0.45);
 }
 
 .modal-header {

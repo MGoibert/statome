@@ -174,7 +174,7 @@
   }
 
   const VALID_BOOK_TROPES_BY_CATEGORY = {
-    "Fantasy & Imaginaire": [
+    "Fantasy": [
       "Magie", "Sorciers & Sorcières", "École de magie", "Dragons", "Faë", "Vampires",
       "Loups-garous / Métamorphes", "Dieux & Mythologie", "Contes & Folklore", "Élu / Prophétie",
       "Quête & Aventure", "Royauté & Cour", "Politique & Complots", "Guerre & Batailles",

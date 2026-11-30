@@ -582,11 +582,50 @@ function parseBookLinkUrl(rawInput) {
 }
 
 
+// Revues françaises courantes : proposées en premier, car la BnF renvoie surtout des titres rares ou anciens.
+const POPULAR_MAGAZINES = [
+  "Science & Vie", "Science & Vie Junior", "Sciences et Avenir", "Sciences Humaines", "La Recherche", "Pour la Science",
+  "Epsiloon", "Ça m'intéresse", "Géo", "National Geographic France", "Courrier international", "L'Obs", "Le Point",
+  "L'Express", "Marianne", "Charlie Hebdo", "Le Canard enchaîné", "Télérama", "Les Inrockuptibles", "Society",
+  "Philosophie Magazine", "Lire", "Le Magazine Littéraire", "Fluide Glacial", "Bifrost", "Métal Hurlant", "Canard PC",
+  "Casus Belli", "Mad Movies", "Positif", "Les Cahiers du cinéma", "Première", "L'Histoire", "Historia",
+  "Le Monde diplomatique", "Alternatives économiques", "Vie des Arts", "Rock & Folk", "Jeux vidéo magazine", "Okapi"
+];
+
+function matchPopularMagazines(queryStr) {
+  const tokens = normStr(queryStr).split(" ").filter((t) => t.length >= 2 && !["et", "le", "la", "les", "de", "du", "des"].includes(t));
+  if (tokens.length === 0) return [];
+  return POPULAR_MAGAZINES
+    .map((title) => ({ title, key: normStr(title) }))
+    .filter((m) => tokens.every((t) => m.key.includes(t)))
+    .sort((a, b) => {
+      const sa = a.key.startsWith(tokens[0]) ? 0 : 1;
+      const sb = b.key.startsWith(tokens[0]) ? 0 : 1;
+      return sa - sb || a.key.length - b.key.length;
+    })
+    .map(({ title }) => ({
+      title,
+      author: "Rédaction / Collectif",
+      publisher: "",
+      isbn: "",
+      cover_url: "",
+      format: "Magazine / Revue",
+      detected_format: "Magazine / Revue",
+      magazine_frequency: detectKnownMagazineFrequency(title),
+      genres: ["Presse & Magazines"],
+      series_name: title,
+      series_volume: null,
+      page_count: 100,
+      popularity_score: null,
+      is_fr: true
+    }));
+}
+
 async function fetchBnfMagazineSuggestions(queryStr) {
   const q = String(queryStr || "").trim();
   if (q.length < 2) return [];
   try {
-    const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.recordtype+all+"per"&recordSchema=unimarcXchange&maximumRecords=12`;
+    const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.recordtype+all+"per"&recordSchema=unimarcXchange&maximumRecords=40`;
     const resp = await fetch(url, { headers: DEFAULT_HEADERS });
     if (!resp.ok) return [];
     const xml = await resp.text();
@@ -635,18 +674,33 @@ async function fetchBnfMagazineSuggestions(queryStr) {
     }
     return out
       .sort((a, b) => b._rank - a._rank)
-      .slice(0, 6)
+      .slice(0, 8)
       .map(({ _rank, ...clean }) => clean);
   } catch {
     return [];
   }
 }
 
+/** Revues populaires d'abord, puis résultats BnF (sans doublons), 8 maximum. */
+async function suggestMagazines(queryStr) {
+  const popular = matchPopularMagazines(queryStr);
+  const bnf = await fetchBnfMagazineSuggestions(queryStr);
+  const seen = new Set(popular.map((m) => normStr(m.title)));
+  const merged = [...popular];
+  for (const item of bnf) {
+    const k = normStr(item.title);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    merged.push(item);
+  }
+  return merged.slice(0, 8);
+}
+
 export async function fetchQuickAutocomplete(queryStr, formatHint = "", googleBooksApiKey = "") {
   const q = String(queryStr || "").trim();
   if (q.length < 2 || /^https?:\/\//i.test(q)) return [];
   if (formatHint === "Magazine / Revue") {
-    return await fetchBnfMagazineSuggestions(q);
+    return await suggestMagazines(q);
   }
   try {
     const gbPromise = fetchFromGoogleBooks(q, googleBooksApiKey, 10).then((r) => r.results).catch(() => []);

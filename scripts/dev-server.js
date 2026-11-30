@@ -35,7 +35,7 @@ const STATIC_HEADERS = Object.fromEntries(
     .filter((l) => /^\s{2}\S/.test(l))
     .map((l) => l.trim().split(/:\s(.+)/).slice(0, 2))
 );
-await installFakeNeon();
+await installFakeNeon({ allowExternal: true });
 
 async function api(action, body, token) {
   const headers = { "cf-connecting-ip": "127.0.0.1" };
@@ -51,12 +51,12 @@ async function seed() {
   const token = owner.data.token;
   const day = 86400000;
   const books = [
-    { title: "Les Fiancés de l'hiver", series_name: "La Passe-miroir", series_volume: 1, author: "Christelle Dabos", page_count: 520, status: "En cours", genres: ["Imaginaire"], fantasy_subgenres: ["Fantasy"], format: "Broché" },
-    { title: "Projet Dernière Chance", author: "Andy Weir", page_count: 480, status: "En cours", genres: ["Imaginaire"], fantasy_subgenres: ["Science-Fiction"], format: "Liseuse (Kindle / Kobo)" },
-    { title: "Le Nom du vent", series_name: "Chronique du tueur de roi", series_volume: 1, author: "Patrick Rothfuss", page_count: 826, status: "Terminé", genres: ["Imaginaire"], author_country: "États-Unis" },
-    { title: "La Vérité sur l'affaire Harry Quebert", author: "Joël Dicker", page_count: 670, status: "Terminé", genres: ["Thriller & Polar"], author_country: "Suisse" },
+    { title: "Les Fiancés de l'hiver", series_name: "La Passe-miroir", series_volume: 1, author: "Christelle Dabos", page_count: 520, status: "En cours", genres: ["Fantasy"], fantasy_subgenres: ["High / Epic Fantasy"], format: "Broché" },
+    { title: "Projet Dernière Chance", author: "Andy Weir", page_count: 480, status: "En cours", genres: ["Science-Fiction"], fantasy_subgenres: ["Hard SF"], format: "Liseuse (Kindle / Kobo)" },
+    { title: "Le Nom du vent", series_name: "Chronique du tueur de roi", series_volume: 1, author: "Patrick Rothfuss", page_count: 826, status: "Terminé", genres: ["Fantasy"], fantasy_subgenres: ["High / Epic Fantasy"], author_country: "États-Unis" },
+    { title: "La Vérité sur l'affaire Harry Quebert", author: "Joël Dicker", page_count: 670, status: "Terminé", genres: ["Thriller / Polar"], author_country: "Suisse" },
     { title: "Les Sept Maris d'Evelyn Hugo", author: "Taylor Jenkins Reid", page_count: 480, status: "Terminé", genres: ["Romance"], author_country: "États-Unis" },
-    { title: "Dune", series_name: "Dune", series_volume: 1, author: "Frank Herbert", page_count: 830, status: "Bibliothèque", genres: ["Imaginaire"] },
+    { title: "Dune", series_name: "Dune", series_volume: 1, author: "Frank Herbert", page_count: 830, status: "Bibliothèque", genres: ["Science-Fiction"], fantasy_subgenres: ["Space Opera"] },
     { title: "Fourth Wing", author: "Rebecca Yarros", page_count: 600, status: "Wishlist", genres: ["Romance"] }
   ];
   const ids = [];

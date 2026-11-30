@@ -372,7 +372,7 @@ function renderAddView() {
           <span class="mini-spinner"></span>
           <span id="add-enrich-banner-text">${escapeHtml(state.enrichLoadingText || "")}</span>
         </div>
-        ${resultsHtml ? `<div style="display:grid;gap:8px;margin-top:12px;">${resultsHtml}</div>` : ""}
+        ${resultsHtml ? `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:12px;">${resultsHtml}</div>` : ""}
       </div>
     `}
 
@@ -1311,7 +1311,7 @@ function renderAutocompleteBox() {
     return;
   }
   box.innerHTML = `
-    <div style="display:grid;gap:6px;padding-top:4px;">
+    <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding-top:4px;">
       ${items.map((r, idx) => `
         <div onclick="window.pickAutocompleteSuggestion(${idx})" style="cursor:pointer;display:flex;gap:10px;align-items:center;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.72);border:1px solid var(--border);">
           ${r.cover_url
@@ -1687,6 +1687,32 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "", detectedPage
   `);
 }
 
+/**
+ * Fusionne la réponse d'enrichissement avec ce que l'utilisateur vient de choisir :
+ * une réponse vide ou plus pauvre ne remplace jamais le titre, l'auteur ou la couverture déjà affichés.
+ */
+function mergeEnrichedWithDraft(best, item) {
+  const d = state.addDraft;
+  const pick = (a, b) => (a !== null && a !== undefined && a !== "" ? a : b);
+  const chosenTitle = (item && item.title) || d.title || "";
+  let title = pick(best.title, chosenTitle);
+  // Si la source renvoie un titre tronqué (« Harry Potter » pour « Harry Potter à l'école des sorciers »), garder le titre choisi
+  const nBest = normStr(title);
+  const nChosen = normStr(chosenTitle);
+  if (nChosen.length > nBest.length && nChosen.includes(nBest) && !best.series_name) title = chosenTitle;
+  return {
+    ...best,
+    title,
+    author: pick(best.author, pick(item && item.author, d.author)),
+    cover_url: pick(best.cover_url, pick(item && item.cover_url, d.cover_url)),
+    page_count: pick(best.page_count, pick(item && item.page_count, d.page_count)),
+    publisher: pick(best.publisher, d.publisher),
+    series_name: pick(best.series_name, pick(item && item.series_name, d.series_name)),
+    series_volume: pick(best.series_volume, pick(item && item.series_volume, d.series_volume)),
+    genres: Array.isArray(best.genres) && best.genres.length > 0 ? best.genres : (d.genres || "")
+  };
+}
+
 window.pickAutocompleteSuggestion = async function (idx) {
   const item = (state.autocompleteResults || [])[idx];
   if (!item) return;
@@ -1735,7 +1761,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
       : null;
     const data = await apiCall("enrich_book", { q: enrichQ, apple_hint: appleHint });
     if (data && data.best) {
-      populateDraftFromMeta(data.best, {
+      populateDraftFromMeta(mergeEnrichedWithDraft(data.best, item), {
         preserveGraphicSeries: isGroupedGraphic,
         lockedTitle: lockedGraphicTitle,
         lockedAuthor: lockedGraphicAuthor,
@@ -1772,8 +1798,12 @@ window.pickAutocompleteSuggestion = async function (idx) {
       );
     }
   } catch {
+    // L'enrichissement a échoué : on garde la fiche telle que choisie, à compléter à la main
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
+    renderAddView();
+    forceSyncDraftToDom();
+    toast("Informations complémentaires indisponibles : vérifiez la fiche et complétez-la.", "info", 4500);
   }
 };
 
