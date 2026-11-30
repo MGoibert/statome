@@ -1,21 +1,22 @@
-const CACHE_NAME = "statome-pwa-v65";
+const CACHE_NAME = "statome-pwa-v66";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=65",
-  "/shared/taxonomy.js?v=65",
-  "/shared/utils.js?v=65",
-  "/app.js?v=65",
-  "/views/reading.js?v=65",
-  "/views/library.js?v=65",
-  "/views/add-book.js?v=65",
-  "/views/stats.js?v=65",
-  "/views/book-modal.js?v=65",
-  "/views/account-auth.js?v=65",
-  "/export-cards.js?v=65",
-  "/csv-import.js?v=65",
+  "/styles.css?v=66",
+  "/shared/taxonomy.js?v=66",
+  "/shared/utils.js?v=66",
+  "/app.js?v=66",
+  "/views/reading.js?v=66",
+  "/views/library.js?v=66",
+  "/views/add-book.js?v=66",
+  "/views/stats.js?v=66",
+  "/views/book-modal.js?v=66",
+  "/views/account-auth.js?v=66",
+  "/export-cards.js?v=66",
+  "/csv-import.js?v=66",
   "/manifest.json",
-  "/logo.png"
+  "/logo.png",
+  "/logo-512.png"
 ];
 
 self.addEventListener("install", (event) => {
