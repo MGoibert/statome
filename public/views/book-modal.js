@@ -956,12 +956,6 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           </button>
         </div>
       </details>
-
-      <div style="margin-top:12px;text-align:center;">
-        <button class="btn btn-danger" style="width:100%;padding:9px;font-size:0.8rem;" onclick="window.removeBook(${book.id})">
-          🗑️ Supprimer ce livre de ma bibliothèque
-        </button>
-      </div>
     `;
   } else if (subTab === "eval") {
     const canFollowEval = !isMagBook && authorOrderAgnosticKeyClient(book.author || "").length >= 3 && !/\b(inconnu|collectif|redaction|anonyme)\b/.test(authorOrderAgnosticKeyClient(book.author || ""));
@@ -1082,10 +1076,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           <div style="font-size:0.74rem;color:#94A3B8;margin-top:3px;">${headerMetaParts}</div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-        <button class="btn btn-danger" style="padding:4px 9px;font-size:0.8rem;" title="Supprimer cette fiche" onclick="window.removeBook(${book.id})">🗑️</button>
-        <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
-      </div>
+      <button class="btn" style="padding:4px 10px;flex-shrink:0;" onclick="window.closeModal()">✕</button>
     </div>
 
     <div class="pills-row" style="margin:10px 0 8px;">
@@ -1096,6 +1087,12 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     </div>
 
     ${tabBody}
+
+    <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);text-align:center;">
+      <button type="button" class="btn btn-danger" style="width:100%;padding:9px;font-size:0.8rem;" onclick="window.removeBook(${book.id})">
+        🗑️ ${isGraphicBook ? "Supprimer cette série de ma bibliothèque" : (isMagBook ? "Supprimer cette revue de ma bibliothèque" : "Supprimer ce livre de ma bibliothèque")}
+      </button>
+    </div>
   `, pushModal ? { push: true } : { replaceTop: modalHistoryStack.length > 0 });
 
   if (subTab === "info" && !isMagBook && !book.summary) {
