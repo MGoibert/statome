@@ -130,3 +130,38 @@ test("serveur de développement : aucun Service Worker ni cache d'anciennes vers
   }));
   assert.deepEqual(state, { workers: 0, caches: 0 });
 });
+
+test("objectifs : écran épuré (aucun emoji), interrupteur, cible modifiable, ajout d'un objectif", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(() => window.openGoalsModal("goals"));
+  await wait(400);
+  const text = await page.$eval("#modal-content", (el) => el.innerText);
+  assert.ok(!/\p{Extended_Pictographic}/u.test(text), `emoji restants : ${[...text.matchAll(/\p{Extended_Pictographic}/gu)].map((m) => m[0]).join(" ")}`);
+  assert.match(text, /Série de lecture/);
+  assert.match(text, /Mes objectifs/);
+
+  const before = await page.evaluate(() => window.getGoalsConfig().items.length);
+  // Interrupteur : désactiver le 3e objectif puis le réactiver
+  await page.evaluate(() => window.toggleGoalItem(2, "enabled", true));
+  assert.equal(await page.evaluate(() => window.getGoalsConfig().items[2].enabled), true);
+  // Cible modifiée à la main
+  await page.$eval(".goal-row .goal-target", (el) => { el.value = "30"; el.dispatchEvent(new Event("change")); });
+  assert.equal(await page.evaluate(() => window.getGoalsConfig().items[0].target), 30);
+  // Nouvel objectif
+  await page.evaluate(() => {
+    document.getElementById("new-goal-metric").value = "pages";
+    document.getElementById("new-goal-period").value = "month";
+    document.getElementById("new-goal-target").value = "800";
+    window.addCustomGoalItem();
+  });
+  await wait(300);
+  const items = await page.evaluate(() => window.getGoalsConfig().items);
+  assert.equal(items.length, before + 1);
+  assert.deepEqual([items.at(-1).metric, items.at(-1).period, items.at(-1).target], ["pages", "month", 800]);
+  await page.evaluate(() => window.openGoalsModal("challenges"));
+  await wait(300);
+  const ch = await page.$eval("#modal-content", (el) => el.innerText);
+  assert.ok(!/\p{Extended_Pictographic}/u.test(ch), "emoji dans les défis");
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => window.closeModal());
+});

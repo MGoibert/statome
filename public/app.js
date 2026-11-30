@@ -1344,7 +1344,7 @@ function evaluateGoalItem(item) {
   let paceText = "";
   let paceColor = "var(--muted)";
   if (current >= target) {
-    paceText = "Objectif atteint 🏆";
+    paceText = "Objectif atteint";
     paceColor = "#34D399";
   } else if (item.period !== "day") {
     let dayIndex = 1;
@@ -1542,123 +1542,126 @@ function renderStreakGoalsBannerHtml(expanded = false) {
 
 let goalsModalTab = "goals";
 
+/** Retire l'emoji décoratif en tête d'un libellé enregistré (« 🌍 Tour du monde » → « Tour du monde »). */
+function plainLabel(label) {
+  return String(label || "").replace(/^[\p{Extended_Pictographic}️‍\s]+/u, "").trim();
+}
+
 window.openGoalsModal = function (tab = "goals") {
   goalsModalTab = tab;
   const cfg = getGoalsConfig();
   const isWeekly = cfg.streak_mode === "weekly";
+  const activeChallenges = (cfg.challenges || []).filter((c) => c.enabled).length;
 
-  const metricOpts = [
-    ["books", "📚 Livres"],
-    ["pages", "📄 Pages"],
-    ["minutes", "⏱️ Minutes"],
-    ["hours", "⌛ Heures"]
-  ];
-  const periodOpts = [
-    ["day", "Par jour"],
-    ["week", "Par semaine"],
-    ["month", "Par mois"],
-    ["year", "Par an"]
-  ];
+  const goalRow = (it, idx) => {
+    const ev = evaluateGoalItem(it);
+    return `
+      <div class="goal-row ${it.enabled ? "" : "off"}">
+        <div class="goal-row-top">
+          <div class="goal-row-title">${escapeHtml(plainLabel(it.label))}</div>
+          <div class="goal-row-actions">
+            <button type="button" class="icon-btn ${it.pinned ? "on" : ""}" aria-pressed="${Boolean(it.pinned)}" aria-label="Afficher sur l'écran Lecture" title="Afficher sur l'écran Lecture" onclick="window.toggleGoalItem(${idx}, 'pinned', ${!it.pinned})">${icon("pin", { size: 17 })}</button>
+            <label class="switch" title="Activer cet objectif">
+              <input type="checkbox" ${it.enabled ? "checked" : ""} aria-label="Activer l'objectif ${escapeHtml(plainLabel(it.label))}" onchange="window.toggleGoalItem(${idx}, 'enabled', this.checked)" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </div>
+        <div class="goal-row-progress">
+          <div class="progress-track"><div class="progress-fill" style="width:${ev.pct}%;${ev.pct >= 100 ? "background:#10B981;" : ""}"></div></div>
+          <div class="goal-row-figures">
+            <b>${ev.current}</b> /
+            <input class="goal-target" type="number" min="1" max="100000" value="${it.target}" aria-label="Cible" onchange="window.updateGoalItemTarget(${idx}, this.value)" />
+            <span>${escapeHtml(ev.unit)}</span>
+          </div>
+        </div>
+        <div class="goal-row-meta">
+          <span>${escapeHtml(ev.periodLbl)}${ev.paceText ? ` · <span style="color:${ev.paceColor};">${ev.paceText}</span>` : ""}</span>
+          ${cfg.items.length > 1 ? `<button type="button" class="link-btn danger" onclick="window.deleteGoalItem(${idx})">Supprimer</button>` : ""}
+        </div>
+      </div>
+    `;
+  };
 
   const goalsTabHtml = `
-    <div style="background:rgba(15,23,42,0.55);padding:10px 12px;border-radius:10px;border:1px solid var(--border);margin-bottom:12px;">
-      <div style="font-weight:700;font-size:0.84rem;margin-bottom:6px;">🔥 Mode de Série (Streak)</div>
-      <div class="mode-toggle" style="margin-bottom:6px;">
-        <button class="mode-btn ${!isWeekly ? "active-focus" : ""}" onclick="window.setGoalsStreakMode('daily')">🔥 Quotidien (chaque jour)</button>
-        <button class="mode-btn ${isWeekly ? "active-focus" : ""}" onclick="window.setGoalsStreakMode('weekly')">🌿 Hebdo bienveillant</button>
+    <div class="goal-section">
+      <div class="goal-section-title">Série de lecture</div>
+      <div class="mode-toggle">
+        <button class="mode-btn ${!isWeekly ? "active-focus" : ""}" aria-pressed="${!isWeekly}" onclick="window.setGoalsStreakMode('daily')">Chaque jour</button>
+        <button class="mode-btn ${isWeekly ? "active-focus" : ""}" aria-pressed="${isWeekly}" onclick="window.setGoalsStreakMode('weekly')">Souple</button>
       </div>
-      ${isWeekly ? `
-        <div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.8rem;color:var(--muted);">
-          <span>Jours lus par semaine pour valider la série :</span>
-          <input type="number" id="goal-weekly-days" min="1" max="7" value="${cfg.weekly_days_target || 4}" style="width:64px;padding:5px 8px;" onchange="window.updateWeeklyDaysTarget(this.value)" />
+      <div class="goal-help">
+        ${isWeekly
+          ? `Valider une semaine dès que vous lisez
+             <input class="goal-target" type="number" id="goal-weekly-days" min="1" max="7" value="${cfg.weekly_days_target || 4}" aria-label="Jours par semaine" onchange="window.updateWeeklyDaysTarget(this.value)" />
+             jours sur 7.`
+          : "Comptez vos jours de lecture consécutifs. Vous avez jusqu'à minuit pour sauver la série."}
+      </div>
+    </div>
+
+    <div class="goal-section">
+      <div class="goal-section-title">Mes objectifs <span class="goal-hint">${icon("pin", { size: 13 })} = visible sur l'écran Lecture</span></div>
+      ${cfg.items.map(goalRow).join("")}
+
+      <details class="add-volume-box" style="margin-top:10px;">
+        <summary>Ajouter un objectif</summary>
+        <div class="goal-add">
+          <select id="new-goal-metric" aria-label="Mesure">
+            <option value="books">Livres</option>
+            <option value="pages">Pages</option>
+            <option value="minutes">Minutes</option>
+            <option value="hours">Heures</option>
+          </select>
+          <select id="new-goal-period" aria-label="Période">
+            <option value="day">par jour</option>
+            <option value="week">par semaine</option>
+            <option value="month">par mois</option>
+            <option value="year">par an</option>
+          </select>
+          <input type="number" id="new-goal-target" min="1" value="150" aria-label="Cible" />
         </div>
-      ` : `<div style="font-size:0.75rem;color:var(--muted);">Compte vos jours consécutifs de lecture (tolère jusqu'à minuit avant de casser la série).</div>`}
-    </div>
-
-    <div style="font-weight:700;font-size:0.85rem;margin-bottom:6px;">🎯 Vos objectifs personnalisés <span style="font-weight:400;color:var(--muted);font-size:0.75rem;">(📌 = affiché sur l'écran Lecture)</span></div>
-    <div style="display:grid;gap:8px;margin-bottom:12px;">
-      ${cfg.items.map((it, idx) => {
-        const ev = evaluateGoalItem(it);
-        return `
-          <div style="background:rgba(30,41,59,0.65);padding:9px 10px;border-radius:9px;border:1px solid ${it.enabled ? "rgba(99,102,241,0.45)" : "var(--border)"};">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--text);font-size:0.83rem;">
-                <input type="checkbox" ${it.enabled ? "checked" : ""} onchange="window.toggleGoalItem(${idx}, 'enabled', this.checked)" />
-                <b>${escapeHtml(it.label)}</b>
-              </label>
-              <div style="display:flex;align-items:center;gap:5px;">
-                <button class="btn ${it.pinned ? "btn-primary" : ""}" style="padding:3px 7px;font-size:0.72rem;" title="Épingler sur l'écran Lecture" onclick="window.toggleGoalItem(${idx}, 'pinned', ${!it.pinned})">📌</button>
-                ${cfg.items.length > 1 ? `<button class="btn btn-danger" style="padding:3px 7px;font-size:0.72rem;" onclick="window.deleteGoalItem(${idx})">🗑️</button>` : ""}
-              </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;margin-top:7px;">
-              <input type="number" min="1" max="100000" value="${it.target}" style="width:90px;padding:5px 8px;font-size:0.82rem;" onchange="window.updateGoalItemTarget(${idx}, this.value)" />
-              <span style="font-size:0.78rem;color:var(--muted);">${ev.unit} (${ev.periodLbl}) • Actuel : <b style="color:var(--text);">${ev.current}</b></span>
-            </div>
-            ${ev.paceText ? `<div style="font-size:0.72rem;color:${ev.paceColor};margin-top:4px;">${ev.paceText}</div>` : ""}
-          </div>
-        `;
-      }).join("")}
-    </div>
-
-    <div style="background:rgba(15,23,42,0.55);padding:10px 12px;border-radius:10px;border:1px dashed var(--primary-light);">
-      <div style="font-weight:700;font-size:0.82rem;color:var(--primary-light);margin-bottom:6px;">➕ Créer un nouvel objectif</div>
-      <div class="grid-3" style="gap:6px;">
-        <select id="new-goal-metric" style="padding:6px;font-size:0.8rem;">
-          ${metricOpts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
-        </select>
-        <select id="new-goal-period" style="padding:6px;font-size:0.8rem;">
-          ${periodOpts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
-        </select>
-        <input type="number" id="new-goal-target" min="1" value="150" placeholder="Cible" style="padding:6px;font-size:0.8rem;" />
-      </div>
-      <button class="btn btn-primary" style="width:100%;margin-top:8px;padding:8px;font-size:0.82rem;" onclick="window.addCustomGoalItem()">
-        ➕ Ajouter cet objectif
-      </button>
+        <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="window.addCustomGoalItem()">${icon("plus", { size: 16 })} Ajouter</button>
+      </details>
     </div>
   `;
 
   const challengesTabHtml = `
-    <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
-      Activez les défis thématiques qui vous inspirent : ils se mettent à jour automatiquement selon vos lectures terminées de l'année !
-    </div>
-    <div style="display:grid;gap:8px;">
-      ${(cfg.challenges || []).map((ch, idx) => {
-        const ev = evaluateChallenge(ch);
-        return `
-          <div style="background:rgba(30,41,59,0.65);padding:10px;border-radius:9px;border:1px solid ${ch.enabled ? "rgba(232,121,249,0.45)" : "var(--border)"};">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--text);font-size:0.83rem;">
-                <input type="checkbox" ${ch.enabled ? "checked" : ""} onchange="window.toggleChallengeItem(${idx}, this.checked)" />
-                <b>${escapeHtml(ch.label)}</b>
-              </label>
-              <span style="font-size:0.78rem;font-weight:700;color:${ev.pct >= 100 ? "#34D399" : "#E879F9"};">${ev.current} / ${ev.target}</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;margin-top:7px;">
-              <span style="font-size:0.76rem;color:var(--muted);">Objectif :</span>
-              <input type="number" min="1" max="200" value="${ch.target}" style="width:76px;padding:5px 8px;font-size:0.82rem;" onchange="window.updateChallengeTarget(${idx}, this.value)" />
-            </div>
-            <div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${ev.pct}%;background:${ev.pct >= 100 ? "#10B981" : "#E879F9"};"></div></div>
-            ${ev.details.length > 0 ? `<div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">Déjà validé : ${escapeHtml(ev.details.join(" • "))}</div>` : ""}
+    <div class="goal-help" style="margin-bottom:10px;">Des défis thématiques qui se mettent à jour tout seuls avec vos lectures terminées de l'année.</div>
+    ${(cfg.challenges || []).map((ch, idx) => {
+      const ev = evaluateChallenge(ch);
+      return `
+        <div class="goal-row ${ch.enabled ? "" : "off"}">
+          <div class="goal-row-top">
+            <div class="goal-row-title">${escapeHtml(plainLabel(ch.label))}</div>
+            <label class="switch" title="Activer ce défi">
+              <input type="checkbox" ${ch.enabled ? "checked" : ""} aria-label="Activer le défi ${escapeHtml(plainLabel(ch.label))}" onchange="window.toggleChallengeItem(${idx}, this.checked)" />
+              <span class="switch-track"></span>
+            </label>
           </div>
-        `;
-      }).join("")}
-    </div>
+          <div class="goal-row-progress">
+            <div class="progress-track"><div class="progress-fill" style="width:${ev.pct}%;background:${ev.pct >= 100 ? "#10B981" : "#E879F9"};"></div></div>
+            <div class="goal-row-figures">
+              <b>${ev.current}</b> /
+              <input class="goal-target" type="number" min="1" max="200" value="${ch.target}" aria-label="Cible" onchange="window.updateChallengeTarget(${idx}, this.value)" />
+            </div>
+          </div>
+          ${ev.details.length > 0 ? `<div class="goal-row-meta"><span>${escapeHtml(ev.details.join(" · "))}</span></div>` : ""}
+        </div>
+      `;
+    }).join("")}
   `;
 
   openModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h3 style="margin:0;">🎯 Objectifs & Défis</h3>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+    <div class="modal-header">
+      <h3 style="margin:0;">Objectifs</h3>
+      <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
     </div>
-    <div class="mode-toggle" style="margin:10px 0 12px;">
-      <button class="mode-btn ${goalsModalTab === "goals" ? "active-focus" : ""}" onclick="window.openGoalsModal('goals')">🎯 Objectifs & Streak</button>
-      <button class="mode-btn ${goalsModalTab === "challenges" ? "active-focus" : ""}" onclick="window.openGoalsModal('challenges')">🏆 Défis (${(cfg.challenges || []).filter((c) => c.enabled).length})</button>
+    <div class="tabs-grid tabs-2" style="margin:12px 0;" role="tablist">
+      <button type="button" role="tab" aria-selected="${goalsModalTab === "goals"}" class="pill ${goalsModalTab === "goals" ? "active" : ""}" onclick="window.openGoalsModal('goals')">Objectifs</button>
+      <button type="button" role="tab" aria-selected="${goalsModalTab === "challenges"}" class="pill ${goalsModalTab === "challenges" ? "active" : ""}" onclick="window.openGoalsModal('challenges')">Défis${activeChallenges > 0 ? ` (${activeChallenges})` : ""}</button>
     </div>
     ${goalsModalTab === "goals" ? goalsTabHtml : challengesTabHtml}
-    <button class="btn btn-success" style="width:100%;margin-top:14px;padding:12px;" onclick="window.saveGoalsConfigToServer(true)">
-      💾 Enregistrer & Fermer
-    </button>
+    <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:13px;" onclick="window.saveGoalsConfigToServer(true)">Terminé</button>
   `);
 };
 

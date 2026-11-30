@@ -1641,3 +1641,191 @@ button.sync-badge {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+/* ==========================================
+   Objectifs & défis
+   ========================================== */
+.tabs-grid.tabs-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.goal-section {
+  margin-bottom: 18px;
+}
+
+.goal-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 0.95rem;
+  margin-bottom: 8px;
+}
+
+.goal-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.goal-help {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.goal-row {
+  padding: 12px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.goal-row.off {
+  opacity: 0.55;
+}
+
+.goal-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.goal-row-title {
+  font-weight: 700;
+  font-size: 0.95rem;
+  min-width: 0;
+}
+
+.goal-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.goal-row-progress {
+  margin-top: 10px;
+}
+
+.goal-row-figures {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.9rem;
+}
+
+.goal-target {
+  width: 76px !important;
+  padding: 6px 8px !important;
+  font-size: 0.9rem !important;
+  text-align: center;
+}
+
+.goal-row-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.goal-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr 84px;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.icon-btn.on {
+  color: var(--primary-light);
+  border-color: rgba(129, 140, 248, 0.6);
+  background: rgba(99, 102, 241, 0.16);
+}
+
+.link-btn.danger {
+  color: #fca5a5;
+  padding: 4px 0;
+  font-size: 0.8rem;
+}
+
+/* Interrupteur */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 46px;
+  height: 28px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 99px;
+  background: #334155;
+  transition: background 0.15s;
+}
+
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #f8fafc;
+  transition: transform 0.15s;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--primary);
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(18px);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.goal-row-meta .link-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
