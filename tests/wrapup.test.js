@@ -1,0 +1,81 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "../public/shared/wrapup.js";
+
+const { compute } = globalThis.STATOME_WRAPUP;
+const NOW = new Date("2026-11-30T12:00:00");
+let id = 0;
+const book = (o) => ({ id: ++id, status: "Terminé", genres: ["Fantasy"], format: "Broché", page_count: 400, author: "Auteur", started_at: "2026-11-01", ...o });
+const sess = (day, hour, min, pages, o = {}) => ({ book_id: 1, start_time: new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).toISOString(), duration_minutes: min, pages_read: pages, is_focused: true, ...o });
+
+const books = [
+  book({ id: 1, title: "A", finished_at: "2026-11-05", rating_global: 5, genres: ["Fantasy"], fantasy_subgenres: ["Dark Fantasy"], author: "Rothfuss", author_country: "États-Unis", page_count: 850 }),
+  book({ id: 2, title: "B", finished_at: "2026-11-20", rating_global: 4, genres: ["Romance"], author: "Hugo", author_country: "France", page_count: 250 }),
+  book({ id: 3, title: "C", finished_at: "2026-11-25", rating_global: null, genres: ["Fantasy"], author: "Rothfuss", author_country: "États-Unis", format: "Livre Audio", page_count: 300, started_at: "2026-11-22" }),
+  book({ id: 4, title: "Octobre", finished_at: "2026-10-12", rating_global: 3, genres: ["Romance"] }),
+  book({ id: 5, title: "Hors période", finished_at: "2025-03-01" }),
+  book({ id: 6, title: "Abandonné", status: "DNF" })
+];
+const sessions = [
+  sess("2026-11-02", 21, 40, 30), sess("2026-11-03", 22, 60, 50), sess("2026-11-04", 23, 30, 20), // série de 3 jours
+  sess("2026-11-10", 8, 20, 15),
+  sess("2026-11-20", 19, 90, 100, { is_focused: false }),
+  sess("2026-10-15", 20, 100, 80) // période précédente
+];
+
+test("bilan du mois : chiffres, comparaison avec le mois précédent, records", () => {
+  const w = compute({ books, sessions, mode: "month", now: NOW, goals: { annual_books: 24 } });
+  assert.equal(w.label, "Novembre 2026");
+  assert.equal(w.prevLabel, "octobre");
+  assert.equal(w.count, 3);
+  assert.equal(w.prevCount, 1);
+  assert.equal(w.deltaBooks, 2);
+  assert.equal(w.pages, 215);
+  assert.equal(w.prevPages, 80);
+  assert.equal(w.minutes, 240);
+  assert.equal(w.hours, 4);
+  assert.equal(w.avgRating, 4.5);
+  assert.equal(w.favorite.title, "A");
+  assert.deepEqual(w.podium.map((b) => b.title), ["A", "B", "C"]);
+  assert.equal(w.activeDays, 5);
+  assert.equal(w.bestStreak, 3);
+  assert.equal(w.bestDay.date, "2026-11-20");
+  assert.equal(w.longest.duration_minutes, 90);
+  assert.equal(w.sessionCount, 5);
+  assert.equal(w.avgSessionMin, 48);
+  assert.equal(w.focusPct, 63);
+  assert.equal(w.peakSlot.label, "Soirée");
+});
+
+test("bilan : genres, auteurs, pays, formats, tailles, records de lecture", () => {
+  const w = compute({ books, sessions, mode: "month", now: NOW, goals: { annual_books: 24 } });
+  assert.deepEqual(w.genres.map((g) => [g.name, g.count, g.pct]), [["Fantasy", 2, 67], ["Romance", 1, 33]]);
+  assert.equal(w.genreCount, 2);
+  assert.deepEqual(w.topAuthors, [{ name: "Rothfuss", count: 2 }, { name: "Hugo", count: 1 }]);
+  assert.deepEqual(w.countries.sort(), ["France", "États-Unis"]);
+  assert.deepEqual(w.formats, { paper: 2, ebook: 0, audio: 1, graphic: 0 });
+  assert.deepEqual(w.sizes, { court: 1, moyen: 1, long: 0, pave: 1 });
+  assert.equal(w.biggest.title, "A");
+  assert.equal(w.subgenres[0].name, "Dark Fantasy");
+  assert.equal(w.fastest.title, "C");
+  assert.equal(w.fastest.days, 4);
+  assert.equal(w.goal.done, 4); // A, B, C et « Octobre » : tous finis en 2026
+  assert.equal(w.goal.pct, 17);
+});
+
+test("bilan de l'année et cas limites (janvier, aucune donnée)", () => {
+  const y = compute({ books, sessions, mode: "year", now: NOW, goals: {} });
+  assert.equal(y.label, "2026");
+  assert.equal(y.count, 4);
+  assert.equal(y.prevCount, 1);
+  assert.equal(y.months.length, 12);
+  assert.equal(y.months[10].books, 3);
+  assert.equal(y.bestMonth.label, "Nov");
+  const jan = compute({ books, sessions, mode: "month", now: new Date("2026-01-15T12:00:00") });
+  assert.equal(jan.prevLabel, "décembre");
+  const empty = compute({ books: [], sessions: [], mode: "month", now: NOW });
+  assert.equal(empty.hasData, false);
+  assert.equal(empty.avgRating, null);
+  assert.equal(empty.favorite, null);
+  assert.ok(!/NaN|undefined/.test(JSON.stringify(empty)));
+});

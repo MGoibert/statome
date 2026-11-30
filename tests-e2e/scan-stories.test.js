@@ -7,7 +7,7 @@ before(async () => { ctx = await launch(); await login(ctx.page); });
 after(async () => { await ctx.browser.close(); });
 
 async function goToAdd(page) {
-  await page.evaluate(() => { window.switchTab("add"); window.setAddMode("camera"); window.resetAddDraft(); });
+  await page.evaluate(() => { window.closeModal(); window.switchTab("add"); window.setAddMode("camera"); window.resetAddDraft(); });
   await wait(300);
 }
 
