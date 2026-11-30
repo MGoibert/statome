@@ -53,6 +53,14 @@ function renderAddView() {
         <button type="button" class="btn" style="padding:5px 10px;font-size:0.75rem;flex-shrink:0;" onclick="window.resetAddDraft()">Vider</button>
       </div>
 
+      ${state.scanNotFound ? `
+        <div class="scan-notice" role="status">
+          <div><b>Code ${escapeHtml(state.scanNotFound)} introuvable</b> dans nos bases. Les livres très récents ne sont pas toujours référencés.</div>
+          <button type="button" class="btn btn-primary" onclick="window.searchByTitleKeepingCode()">${icon("search", { size: 16 })} Chercher par titre</button>
+          <div class="scan-notice-sub">Le code scanné sera conservé sur la fiche.</div>
+        </div>
+      ` : ""}
+
       <div class="grid-2">
         <div>
           <label id="add-title-label">${isGraphicDraft ? "Nom de la série *" : (isMagDraft ? "Nom de la revue *" : "Titre *")}</label>
@@ -379,6 +387,7 @@ window.openManualBookDraft = function () {
 window.resetAddDraft = function () {
   state.addFormManualOpen = false;
   state.lastScannedCode = "";
+  state.scanNotFound = "";
   state.searchResults = [];
   state.addDraft = {
     ...state.addDraft,
@@ -619,7 +628,7 @@ window.handleDetectedIsbn = async function (clean) {
       populateDraftFromMeta(mergeEnrichedWithDraft(data.best, null, false));
       state.addDraft.isbn = clean;
     }
-    ensureDraftVisible(clean);
+    ensureDraftVisible(clean, data && data.warnings);
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
@@ -1746,22 +1755,44 @@ async function fillDraftCommunityRating() {
  * Garantit que la fiche reste affichée, quoi qu'il arrive : si aucune source n'a répondu, on garde le code
  * scanné ou le texte cherché et on invite à compléter à la main (au lieu de faire disparaître le formulaire).
  */
-function ensureDraftVisible(queryText = "") {
+function ensureDraftVisible(queryText = "", warnings = []) {
   const d = state.addDraft;
-  if ((d.title || "").trim()) return false;
+  if ((d.title || "").trim()) {
+    state.scanNotFound = "";
+    return false;
+  }
   state.addFormManualOpen = true;
   const q = String(queryText || "").trim();
-  const isCodeOrUrl = /^https?:\/\//i.test(q) || /^\d[\d\s-]{8,16}[\dXx]$/.test(q);
+  const isCode = /^\d[\d\s-]{8,16}[\dXx]$/.test(q);
+  const isCodeOrUrl = /^https?:\/\//i.test(q) || isCode;
   if (q && !isCodeOrUrl) d.title = q;
-  toast(
-    isCodeOrUrl
-      ? "Aucune fiche trouvée pour ce code : complétez-la à la main, ou cherchez par titre."
-      : "Aucune information trouvée : vérifiez la fiche et complétez-la.",
-    "info",
-    5500
-  );
+  state.scanNotFound = isCode ? q.replace(/[^0-9Xx]/g, "") : "";
+  // Diagnostic réservé à l'administrateur : pourquoi les sources n'ont rien renvoyé
+  const user = getAuthUser();
+  if (user && user.admin && Array.isArray(warnings) && warnings.some((w) => w.startsWith("google_books"))) {
+    const why = warnings.includes("google_books_no_key")
+      ? "aucune clé API configurée (GOOGLE_BOOKS_API_KEY) : le quota anonyme de Google est épuisé"
+      : (warnings.includes("google_books_quota") ? "quota de la clé atteint" : "erreur de Google");
+    toast(`Admin : Google Books indisponible, ${why}.`, "error", 9000);
+  } else if (!isCode) {
+    toast("Aucune information trouvée : vérifiez la fiche et complétez-la.", "info", 5500);
+  }
   return true;
 }
+
+/** Depuis un code introuvable : passer à la recherche par titre en gardant le code scanné. */
+window.searchByTitleKeepingCode = async function () {
+  const code = state.scanNotFound || state.lastScannedCode || state.addDraft.isbn || "";
+  await window.setAddMode("search");
+  state.lastScannedCode = code;
+  state.extSearchQuery = "";
+  renderAddView();
+  const input = document.getElementById("ext-search-q");
+  if (input) {
+    input.placeholder = "Titre du livre scanné";
+    input.focus();
+  }
+};
 
 window.pickAutocompleteSuggestion = async function (idx) {
   const item = (state.autocompleteResults || [])[idx];
@@ -1769,6 +1800,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
   state.autocompleteLoading = false;
   state.autocompleteResults = [];
   state.confirmedDupTitle = "";
+  state.scanNotFound = "";
   state.addDraft.magazine_est_current_num = null;
   state.addDraft.magazine_est_current_label = "";
   state.addDraft.magazine_ref_number = null;
@@ -1840,6 +1872,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
       state.addDraft.series_name,
       state.addDraft.series_volume
     );
+    if (state.lastScannedCode) state.addDraft.isbn = state.lastScannedCode;
     fillDraftCommunityRating();
     if (existingDup) {
       showDuplicateBookPopup(
@@ -1951,7 +1984,7 @@ window.runExternalSearch = async function () {
         clearIssuesRaw: isGraphicMode
       });
     }
-    ensureDraftVisible(q);
+    ensureDraftVisible(q, data && data.warnings);
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
     renderAddView();
@@ -2157,6 +2190,7 @@ window.submitNewBook = async function () {
     state.extSearchQuery = "";
     state.quickFormatChoice = null;
     state.lastScannedCode = "";
+    state.scanNotFound = "";
     state.addFormManualOpen = false;
     state.addDraft.title = "";
     state.addDraft.isbn = "";

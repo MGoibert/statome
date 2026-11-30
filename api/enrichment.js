@@ -472,17 +472,29 @@ function pickRichestSummary(candidates = []) {
 async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "", maxResults = 6) {
   const data = {};
   const results = [];
+  // "ok" | "quota" (quota dépassé, typique sans clé API) | "error"
+  let status = "ok";
   const cleanQ = String(isbnOrQuery || "").replace(/-/g, "").trim();
   const isIsbn = /^\d{10}(\d{3})?$/.test(cleanQ);
   const qParam = isIsbn ? `isbn:${cleanQ}` : isbnOrQuery;
   const keySuffix = apiKey ? `&key=${encodeURIComponent(apiKey)}` : "";
   try {
+    const readJson = async (r) => {
+      let body = null;
+      try { body = await r.json(); } catch {}
+      if (!r.ok || (body && body.error)) {
+        const msg = String((body && body.error && body.error.message) || "");
+        status = r.status === 429 || /quota/i.test(msg) ? "quota" : "error";
+        return null;
+      }
+      return body;
+    };
     let resp = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(qParam)}&maxResults=${maxResults}${keySuffix}`);
-    let json = resp.ok ? await resp.json() : null;
+    let json = await readJson(resp);
     let items = (json && json.items) || [];
-    if (items.length === 0 && isIsbn) {
+    if (items.length === 0 && isIsbn && status === "ok") {
       resp = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(cleanQ)}&maxResults=4${keySuffix}`);
-      json = resp.ok ? await resp.json() : null;
+      json = await readJson(resp);
       items = (json && json.items) || [];
     }
 
@@ -514,8 +526,10 @@ async function fetchFromGoogleBooks(isbnOrQuery, apiKey = "", maxResults = 6) {
     }
 
     if (results[0]) Object.assign(data, results[0]);
-  } catch {}
-  return { data, results };
+  } catch {
+    status = "error";
+  }
+  return { data, results, status };
 }
 
 function parseBookLinkUrl(rawInput) {
@@ -814,12 +828,16 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     return { best: result, results: [result] };
   }
 
+  const warnings = [];
   const [bnfData, olData, gbRes, appleInitial] = await Promise.all([
     fetchFromBnf(isbn || cleanInput),
     fetchFromOpenLibrary(isbn || cleanInput),
     fetchFromGoogleBooks(isbn || cleanInput, googleBooksApiKey),
     !isIsbn ? fetchFromAppleBooksFr(cleanInput) : Promise.resolve({})
   ]);
+
+  if (gbRes.status === "quota") warnings.push(googleBooksApiKey ? "google_books_quota" : "google_books_no_key");
+  else if (gbRes.status === "error") warnings.push("google_books_error");
 
   for (const [k, v] of Object.entries(bnfData)) {
     if (k === "original_title" || k === "bnf_subjects" || k === "summary" || k === "collection" || k === "is_magazine") continue;
@@ -1107,7 +1125,7 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     ? [result, ...gbRes.results.slice(1).map(({ description, ...rest }) => rest)]
     : [result];
 
-  return { best: result, results: listResults };
+  return { best: result, results: listResults, warnings };
 }
 
 export async function fetchSagaVolumes(seriesName, author = "", googleBooksApiKey = "") {

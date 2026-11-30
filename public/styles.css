@@ -1624,3 +1624,20 @@ button.sync-badge {
   gap: 8px;
   margin-bottom: 12px;
 }
+
+.scan-notice {
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  display: grid;
+  gap: 8px;
+}
+
+.scan-notice-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+}

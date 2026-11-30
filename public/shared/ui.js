@@ -199,8 +199,11 @@
   function coverError(img) {
     const html = img.getAttribute("data-ph");
     if (!html) return;
+    const failedUrl = img.getAttribute("src");
     img.removeAttribute("onerror");
     img.outerHTML = html;
+    // L'application cherche alors une autre couverture pour ce livre
+    if (typeof window.onCoverBroken === "function") window.onCoverBroken(failedUrl);
   }
 
   root.STATOME_UI = { icon, toast, confirmDialog, promptDialog, infoDialog, cover, coverError, ICON_NAMES: Object.keys(ICONS) };

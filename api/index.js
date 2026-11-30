@@ -156,8 +156,10 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     if (!skipAi && await isRateLimited(connStr, `ai:u${userId}`, 150, 86400)) skipAi = true;
     const aiBinding = skipAi ? null : ((env && env.AI) || null);
     const appleHint = (body && body.apple_hint && typeof body.apple_hint === "object") ? body.apple_hint : null;
-    const { best, results } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding, appleHint);
-    if (cacheKey && best && best.title && !skipAi) {
+    const { best, results, warnings = [] } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding, appleHint);
+    if (warnings.length > 0) console.warn("[enrich] sources dégradées :", warnings.join(", "), "| requête :", q.slice(0, 60));
+    // Un résultat dégradé (Google en panne, quota…) ne doit pas être mis en cache : il resterait faux 30 jours
+    if (cacheKey && best && best.title && !skipAi && warnings.length === 0) {
       const writePromise = neonQuery(
         connStr,
         `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())
@@ -170,7 +172,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         await writePromise;
       }
     }
-    return { status: 200, data: { ok: true, best, results } };
+    return { status: 200, data: { ok: true, best, results, warnings } };
   }
 
   if (action === "saga_volumes") {

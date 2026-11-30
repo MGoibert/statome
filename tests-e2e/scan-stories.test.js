@@ -118,3 +118,38 @@ test("notes de communauté : récupérées pour les livres de la bibliothèque e
   assert.match(header, /communauté/);
   assert.match(header, /avis/);
 });
+
+test("scanner : livre trop récent pour les bases → recherche par titre avec le code conservé", async () => {
+  const { page, errors } = ctx;
+  await goToAdd(page);
+  const CODE = "9782000000019";
+  await page.evaluate(() => {
+    window.__realApi2 = window.apiCall;
+    window.apiCall = async (action, p) => {
+      if (action === "enrich_book") return { ok: true, best: { title: "", author: "", genres: [] }, results: [], warnings: ["google_books_no_key"] };
+      return window.__realApi2(action, p);
+    };
+  });
+  await page.evaluate((c) => window.handleDetectedIsbn(c), CODE);
+  await page.waitForSelector(".scan-notice", { timeout: 20000 });
+  assert.match(await page.$eval(".scan-notice", (el) => el.innerText), new RegExp(CODE));
+
+  await page.click(".scan-notice .btn-primary");
+  await page.waitForSelector("#ext-search-q", { timeout: 5000 });
+  await page.evaluate(() => { window.apiCall = window.__realApi2; });
+  await page.type("#ext-search-q", "Là où dort la lumière", { delay: 20 });
+  await page.waitForFunction(
+    () => /Là où dort la lumière/i.test(document.getElementById("ext-autocomplete-box").innerText),
+    { timeout: 20000 }
+  );
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll("#ext-autocomplete-box [onclick]")].find((el) => /Là où dort la lumière/i.test(el.innerText));
+    row.click();
+  });
+  await page.waitForFunction(() => /Là où dort la lumière/i.test(window.state.addDraft.title || ""), { timeout: 40000 });
+  await wait(1500);
+  assert.equal(await page.evaluate(() => window.state.addDraft.isbn), CODE, "le code scanné doit rester sur la fiche");
+  assert.equal(await page.$(".scan-notice"), null, "l'encadré disparaît une fois le livre trouvé");
+  assert.equal(await page.$eval("#add-title", (el) => el.value).then((v) => /lumière/i.test(v)), true);
+  assert.deepEqual(errors, []);
+});

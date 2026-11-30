@@ -83,6 +83,7 @@ let state = {
   cameraError: null,
   cameraSlowHint: false,
   lastScannedCode: "",
+  scanNotFound: "", // code scanné sans fiche trouvée
   addDraft: {
     isbn: "",
     title: "",
@@ -675,12 +676,29 @@ async function findCoverForBook(book) {
   return (exact || loose || {}).cover_url || "";
 }
 
+// Liens de couverture qui n'ont pas pu se charger pendant cette session (anciens imports, hôtes qui refusent)
+const brokenCovers = new Set();
+let brokenCoverTimer = null;
+window.onCoverBroken = function (url) {
+  if (!url || brokenCovers.has(url)) return;
+  brokenCovers.add(url);
+  clearTimeout(brokenCoverTimer);
+  brokenCoverTimer = setTimeout(backfillMissingCovers, 2500);
+};
+
+// Seuls les ÉCHECS sont mémorisés (pour ne pas réessayer en boucle) : un succès n'est jamais mémorisé.
+// La clé contient le titre, pour qu'une base remise à zéro ne réutilise pas les numéros d'un autre livre.
+const coverTryKey = (b) => `${b.id}|${normStr(b.title || "").slice(0, 40)}`;
+
 async function backfillMissingCovers() {
   if (coverBackfillRunning || !navigator.onLine || !getAuthToken()) return;
   const tries = readCoverTries();
   const now = Date.now();
   const todo = state.books
-    .filter((b) => !b.cover_url && b.title && !isMagazineFormat(b.format) && !(tries[b.id] && now - tries[b.id] < COVER_RETRY_MS))
+    .filter((b) =>
+      b.title && !isMagazineFormat(b.format) &&
+      (!b.cover_url || brokenCovers.has(b.cover_url)) &&
+      !(tries[coverTryKey(b)] && now - tries[coverTryKey(b)] < COVER_RETRY_MS))
     .slice(0, 12);
   if (todo.length === 0) return;
   coverBackfillRunning = true;
@@ -688,14 +706,19 @@ async function backfillMissingCovers() {
   try {
     for (let i = 0; i < todo.length; i += 2) {
       await Promise.all(todo.slice(i, i + 2).map(async (b) => {
-        tries[b.id] = Date.now();
         try {
           const url = await findCoverForBook(b);
-          if (!url) return;
+          if (!url) {
+            tries[coverTryKey(b)] = Date.now();
+            return;
+          }
+          delete tries[coverTryKey(b)];
           b.cover_url = url;
           found++;
           await apiCall("update_book", { book_id: b.id, data: { cover_url: url } });
-        } catch {}
+        } catch {
+          tries[coverTryKey(b)] = Date.now();
+        }
       }));
     }
   } finally {
@@ -722,7 +745,7 @@ async function backfillCommunityRatings() {
   try { tries = JSON.parse(localStorage.getItem(RATING_TRIES_KEY) || "{}") || {}; } catch {}
   const now = Date.now();
   const todo = state.books
-    .filter((b) => !(Number(b.popularity_score) > 0) && b.title && !isMagazineFormat(b.format) && !(tries[b.id] && now - tries[b.id] < RATING_RETRY_MS))
+    .filter((b) => !(Number(b.popularity_score) > 0) && b.title && !isMagazineFormat(b.format) && !(tries[coverTryKey(b)] && now - tries[coverTryKey(b)] < RATING_RETRY_MS))
     .slice(0, 10);
   if (todo.length === 0) return;
   ratingBackfillRunning = true;
@@ -730,10 +753,12 @@ async function backfillCommunityRatings() {
   try {
     for (let i = 0; i < todo.length; i += 2) {
       await Promise.all(todo.slice(i, i + 2).map(async (b) => {
-        tries[b.id] = Date.now();
         try {
           const r = await fetchCommunityRatingClient(b.title, b.author, b.isbn);
-          if (!r) return;
+          if (!r) {
+            tries[coverTryKey(b)] = Date.now(); // seuls les échecs sont mémorisés
+            return;
+          }
           b.popularity_score = r.value;
           b.popularity_count = r.count;
           b.popularity_source = r.source;
