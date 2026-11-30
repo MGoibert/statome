@@ -17,3 +17,7 @@ binding = "AI"
 [previews]
 [previews.ai]
 binding = "AI"
+
+# Maintenance quotidienne (purge des caches et compteurs expirés) — voir `scheduled` dans worker.js
+[triggers]
+crons = ["17 3 * * *"]

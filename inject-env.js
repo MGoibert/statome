@@ -1,4 +1,4 @@
-const fs = require("fs");
+import fs from "node:fs";
 
 const branch = process.env.WORKERS_CI_BRANCH || "";
 const isPreviewBranch = Boolean(branch && branch !== "main");

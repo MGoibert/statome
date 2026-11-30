@@ -357,6 +357,10 @@ window.syncFromServer = async function (manual = false) {
     if (data.user) {
       localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
     }
+    // Session glissante : le serveur renvoie un nouveau token quand l'actuel a plus de 7 jours
+    if (data.token) {
+      localStorage.setItem(AUTH_TOKEN_KEY, data.token);
+    }
 
     if (!state.timer.isRunning && state.timer.accumulatedSec <= 0 && data.active_timer) {
       const st = data.active_timer;

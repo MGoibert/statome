@@ -2,7 +2,13 @@
   "name": "statome-pwa",
   "version": "2.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "build": "node inject-env.js"
+    "build": "node inject-env.js",
+    "test": "node --test tests/",
+    "check": "node scripts/check-syntax.js"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.2.17"
   }
 }

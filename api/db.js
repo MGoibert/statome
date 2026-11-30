@@ -1,32 +1,55 @@
 /**
  * StaTome API — Couche Base de Données Neon PostgreSQL (HTTP SQL sans dépendance)
- * Gère les requêtes paramétrées, l'évolution idempotente du schéma et la normalisation des lignes.
+ * Gère les requêtes paramétrées, les transactions, les migrations (`migrations.js`) et la normalisation des lignes.
  */
 import "../public/shared/taxonomy.js";
 import { formatCleanSummary } from "./enrichment.js";
+import { MIGRATIONS } from "./migrations.js";
 
 const { normalizeBookStatus } = globalThis.STATOME_TAXONOMY;
 
-export async function neonQuery(connStr, query, params = []) {
+function neonEndpoint(connStr) {
   if (!connStr) {
     throw new Error("DATABASE_URL non configurée sur le Worker Cloudflare.");
   }
-  const parsed = new URL(connStr);
-  const endpoint = `https://${parsed.hostname}/sql`;
-  const resp = await fetch(endpoint, {
+  return `https://${new URL(connStr).hostname}/sql`;
+}
+
+async function neonFetch(connStr, payload) {
+  const resp = await fetch(neonEndpoint(connStr), {
     method: "POST",
     headers: {
       "Neon-Connection-String": connStr,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({ query, params })
+    body: JSON.stringify(payload)
   });
   if (!resp.ok) {
+    // Le détail reste côté serveur (logs) : il contient SQL et noms de tables.
     const errText = await resp.text();
-    throw new Error(`Erreur Neon SQL (${resp.status}): ${errText}`);
+    const err = new Error(`Erreur Neon SQL (${resp.status}): ${errText}`);
+    err.internal = true;
+    throw err;
   }
-  const data = await resp.json();
+  return resp.json();
+}
+
+/** Exécute une requête paramétrée et renvoie ses lignes (valeurs au format texte Postgres). */
+export async function neonQuery(connStr, query, params = []) {
+  const data = await neonFetch(connStr, { query, params });
   return data.rows || [];
+}
+
+/**
+ * Exécute plusieurs requêtes dans une seule transaction (tout ou rien).
+ * @param {Array<{query: string, params?: any[]}>} queries
+ * @returns {Promise<Array<Array<object>>>} les lignes de chaque requête
+ */
+export async function neonTransaction(connStr, queries) {
+  const data = await neonFetch(connStr, {
+    queries: queries.map((q) => ({ query: q.query, params: q.params || [] }))
+  });
+  return (data.results || []).map((r) => (r && r.rows) || []);
 }
 
 export function parseJsonArray(val) {
@@ -43,40 +66,38 @@ export function parseJsonArray(val) {
   }
 }
 
-let schemaReady = false;
+/** Interprète un booléen Postgres renvoyé en texte ("t"/"f") ou en natif. */
+export function pgBool(v, defaultValue = false) {
+  if (v === null || v === undefined) return defaultValue;
+  return v === true || v === "t" || v === "true";
+}
+
+const MIGRATION_LOCK_ID = 7_314_159;
+let schemaReadyFor = "";
 
 /**
- * Applique une seule fois par instance Worker les colonnes additionnelles et migrations douces.
+ * Applique les migrations manquantes (une seule vérification par instance Worker et par base).
  */
 export async function ensureSchema(connStr) {
-  if (schemaReady) return;
-  await Promise.all([
-    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS annual_books_goal INTEGER DEFAULT 24").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_minutes_goal INTEGER DEFAULT 30").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS goals_config TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_hash TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_expires_at TIMESTAMPTZ").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_attempts INTEGER DEFAULT 0").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE users ADD COLUMN IF NOT EXISTS radar_prefs TEXT").catch(() => {}),
-    neonQuery(
-      connStr,
-      "CREATE TABLE IF NOT EXISTS beta_feedback (id SERIAL PRIMARY KEY, user_id INTEGER, user_email TEXT, user_name TEXT, category TEXT, message TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())"
-    ).catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS target_finish_date TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_duration_minutes INTEGER").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS audio_current_minutes INTEGER DEFAULT 0").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS read_history TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_to TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS loaned_at TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_issues TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_frequency TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_last_release_date TEXT").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS magazine_ref_number INTEGER").catch(() => {}),
-    neonQuery(connStr, "ALTER TABLE books ADD COLUMN IF NOT EXISTS summary TEXT").catch(() => {}),
-    // Migration douce : fusion de l'ancien statut "À acheter" vers "Wishlist"
-    neonQuery(connStr, "UPDATE books SET status = 'Wishlist' WHERE status = 'À acheter'").catch(() => {})
-  ]);
-  schemaReady = true;
+  if (schemaReadyFor === connStr) return;
+  await neonQuery(
+    connStr,
+    "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TIMESTAMPTZ DEFAULT NOW())"
+  );
+  const rows = await neonQuery(connStr, "SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations");
+  const current = Number((rows[0] && rows[0].v) || 0);
+  for (const m of MIGRATIONS) {
+    if (m.version <= current) continue;
+    await neonTransaction(connStr, [
+      { query: `SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_ID})` },
+      ...m.statements.map((query) => ({ query })),
+      {
+        query: "INSERT INTO schema_migrations (version, name) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING",
+        params: [m.version, m.name]
+      }
+    ]);
+  }
+  schemaReadyFor = connStr;
 }
 
 export function normalizeBook(row) {
@@ -152,10 +173,8 @@ export function normalizeSession(row, booksById) {
     end_page: Number(row.end_page || 0),
     pages_read: Number(row.pages_read || 0),
     pages_per_hour: Math.round(Number(row.pages_per_hour || 0) * 100) / 100,
-    is_weekend: row.is_weekend === true || row.is_weekend === "t" || row.is_weekend === "true",
-    is_focused: row.is_focused === undefined || row.is_focused === null
-      ? true
-      : (row.is_focused === true || row.is_focused === "t" || row.is_focused === "true")
+    is_weekend: pgBool(row.is_weekend),
+    is_focused: pgBool(row.is_focused, true)
   };
 }
 

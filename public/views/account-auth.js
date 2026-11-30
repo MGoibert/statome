@@ -17,7 +17,7 @@ function showAppShell(authenticated) {
 }
 
 let authScreenMode = "login"; // "login" | "register"
-let lastAuthStatus = { needs_setup: false, beta_open: true, max_users: 10, user_count: 1, spots_left: 9, allow_signups: true };
+let lastAuthStatus = { needs_setup: false, allow_signups: false, spots_left: 0, min_password_length: 8 };
 
 function renderAuthView(statusObj = null) {
   if (statusObj) lastAuthStatus = statusObj;
@@ -37,6 +37,8 @@ function renderAuthView(statusObj = null) {
             Créez votre compte personnel pour rattacher votre bibliothèque actuelle.
           </div>
         </div>
+        <label>Jeton d'installation *</label>
+        <input id="auth-setup-token" placeholder="Valeur de SETUP_TOKEN (configuration du Worker)" autocomplete="off" />
         <label>Votre prénom</label>
         <input id="auth-name" value="" placeholder="Votre prénom" />
         <label>Votre email *</label>
@@ -52,9 +54,7 @@ function renderAuthView(statusObj = null) {
   }
 
   const canSignup = Boolean(st.allow_signups);
-  const spotsLeft = Number(st.spots_left ?? 9);
-  const maxUsers = Number(st.max_users ?? 10);
-  const userCount = Number(st.user_count ?? 1);
+  const minPass = Number(st.min_password_length || 8);
 
   if (!canSignup && authScreenMode === "register") {
     authScreenMode = "login";
@@ -67,13 +67,9 @@ function renderAuthView(statusObj = null) {
         <h2 style="margin:6px 0 4px;">StaTome <span style="font-size:0.8rem;color:var(--primary-light);font-weight:600;">by TomeFab</span></h2>
         ${canSignup ? `
           <div style="font-size:0.78rem;color:#34D399;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);padding:5px 10px;border-radius:8px;margin-top:6px;">
-            ✨ Bêta Privée ouverte sur invitation (${spotsLeft} place(s) disponible(s) sur ${maxUsers})
+            Bêta privée ouverte sur invitation
           </div>
-        ` : `
-          <div style="font-size:0.78rem;color:#F59E0B;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);padding:5px 10px;border-radius:8px;margin-top:6px;">
-            🔒 Bêta Privée complète ou fermée (${userCount}/${maxUsers} places utilisées)
-          </div>
-        `}
+        ` : ""}
       </div>
 
       ${canSignup ? `
@@ -93,7 +89,7 @@ function renderAuthView(statusObj = null) {
         <label>Mot de passe</label>
         <input type="password" id="login-pass" placeholder="••••••••" onkeydown="if(event.key==='Enter')window.submitLogin()" />
         <button class="btn btn-primary" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitLogin()">
-          🔓 Se connecter (Session permanente 1 an)
+          Se connecter
         </button>
         <div style="text-align:center;margin-top:12px;">
           <a href="#" onclick="event.preventDefault();window.setAuthScreenMode('forgot');" style="font-size:0.8rem;color:var(--primary-light);text-decoration:none;font-weight:600;">
@@ -116,7 +112,7 @@ function renderAuthView(statusObj = null) {
           <label>Code à 6 chiffres</label>
           <input type="text" inputmode="numeric" maxlength="6" id="forgot-code" placeholder="Ex: 482910" style="letter-spacing:4px;font-weight:700;" />
           <label>Nouveau mot de passe</label>
-          <input type="password" id="forgot-new-pass" placeholder="6 caractères minimum" onkeydown="if(event.key==='Enter')window.submitForgotConfirm()" />
+          <input type="password" id="forgot-new-pass" placeholder="${minPass} caractères minimum" onkeydown="if(event.key==='Enter')window.submitForgotConfirm()" />
           <button class="btn btn-success" style="width:100%;margin-top:12px;padding:12px;" onclick="window.submitForgotConfirm()">
             ✅ Valider et me connecter
           </button>
@@ -134,7 +130,7 @@ function renderAuthView(statusObj = null) {
         <label>Votre email *</label>
         <input type="email" id="reg-email" placeholder="votre@email.com" />
         <label>Choisissez un mot de passe *</label>
-        <input type="password" id="reg-pass" placeholder="6 caractères minimum" onkeydown="if(event.key==='Enter')window.submitBetaRegister()" />
+        <input type="password" id="reg-pass" placeholder="${minPass} caractères minimum" onkeydown="if(event.key==='Enter')window.submitBetaRegister()" />
         <button class="btn btn-success" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitBetaRegister()">
           ✨ Créer mon espace Bêta-Testeur
         </button>
@@ -149,15 +145,16 @@ window.setAuthScreenMode = function (m) {
 };
 
 window.submitOwnerSetup = async function () {
+  const setup_token = document.getElementById("auth-setup-token").value.trim();
   const display_name = document.getElementById("auth-name").value.trim() || "Propriétaire";
   const email = document.getElementById("auth-email").value.trim();
   const password = document.getElementById("auth-pass").value;
-  if (!email || password.length < 6) {
-    return alert("Veuillez renseigner votre email et un mot de passe d'au moins 6 caractères.");
+  if (!setup_token || !email || password.length < 8) {
+    return alert("Veuillez renseigner le jeton d'installation, votre email et un mot de passe d'au moins 8 caractères.");
   }
   setSyncStatus(true, "Création...");
   try {
-    const res = await apiCall("auth_setup", { display_name, email, password });
+    const res = await apiCall("auth_setup", { setup_token, display_name, email, password });
     localStorage.setItem(AUTH_TOKEN_KEY, res.token);
     localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
     showAppShell(true);
@@ -206,8 +203,8 @@ window.submitForgotConfirm = async function () {
   const email = (document.getElementById("forgot-email")?.value || window._forgotEmail || "").trim();
   const code = (document.getElementById("forgot-code")?.value || "").trim();
   const new_password = document.getElementById("forgot-new-pass")?.value || "";
-  if (!email || !code || new_password.length < 6) {
-    return alert("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (6 caractères min).");
+  if (!email || !code || new_password.length < 8) {
+    return alert("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (8 caractères min).");
   }
   setSyncStatus(true, "Réinitialisation...");
   try {
@@ -227,8 +224,8 @@ window.submitChangeMyPassword = async function () {
   const new_password = document.getElementById("chg-new-pass")?.value || "";
   const confirm_password = document.getElementById("chg-conf-pass")?.value || "";
   const msgEl = document.getElementById("chg-pass-msg");
-  if (!current_password || new_password.length < 6) {
-    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisissez votre mot de passe actuel et un nouveau (6 caractères min).</span>`;
+  if (!current_password || new_password.length < 8) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisissez votre mot de passe actuel et un nouveau (8 caractères min).</span>`;
     return;
   }
   if (new_password !== confirm_password) {
@@ -237,11 +234,12 @@ window.submitChangeMyPassword = async function () {
   }
   if (msgEl) msgEl.innerHTML = `<span style="color:var(--muted);">⏳ Mise à jour...</span>`;
   try {
-    await apiCall("auth_change_password", { current_password, new_password });
+    const res = await apiCall("auth_change_password", { current_password, new_password });
+    if (res.token) localStorage.setItem(AUTH_TOKEN_KEY, res.token);
     document.getElementById("chg-cur-pass").value = "";
     document.getElementById("chg-new-pass").value = "";
     document.getElementById("chg-conf-pass").value = "";
-    if (msgEl) msgEl.innerHTML = `<span style="color:#34D399;">✅ Mot de passe modifié avec succès !</span>`;
+    if (msgEl) msgEl.innerHTML = `<span style="color:#34D399;">✅ Mot de passe modifié. Vos autres appareils ont été déconnectés.</span>`;
   } catch (e) {
     if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ ${escapeHtml(e.message)}</span>`;
   }
@@ -253,7 +251,7 @@ window.submitBetaRegister = async function () {
   const email = document.getElementById("reg-email").value.trim();
   const password = document.getElementById("reg-pass").value;
   if (!invite_code) return alert("Le code d'invitation Bêta est requis.");
-  if (!email || password.length < 6) return alert("Veuillez saisir un email valide et un mot de passe (6 caractères min).");
+  if (!email || password.length < 8) return alert("Veuillez saisir un email valide et un mot de passe (8 caractères min).");
   setSyncStatus(true, "Inscription...");
   try {
     const res = await apiCall("auth_register", { invite_code, display_name, email, password });
@@ -346,7 +344,7 @@ window.adminDeleteFeedback = async function (feedbackId) {
 
 window.openAccountModal = async function () {
   const u = getAuthUser() || { name: "Lecteur", email: "", admin: false };
-  const isAdmin = Boolean(u.admin) || Number(u.uid) === 1;
+  const isAdmin = Boolean(u.admin);
 
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -396,7 +394,7 @@ window.openAccountModal = async function () {
           <label style="margin-top:4px;">Mot de passe actuel</label>
           <input type="password" id="chg-cur-pass" placeholder="••••••••" />
           <label>Nouveau mot de passe</label>
-          <input type="password" id="chg-new-pass" placeholder="6 caractères minimum" />
+          <input type="password" id="chg-new-pass" placeholder="8 caractères minimum" />
           <label>Confirmer le nouveau mot de passe</label>
           <input type="password" id="chg-conf-pass" placeholder="••••••••" />
           <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:9px;font-size:0.82rem;" onclick="window.submitChangeMyPassword()">
@@ -407,6 +405,7 @@ window.openAccountModal = async function () {
       </details>
 
       <button class="btn btn-danger" style="width:100%;margin-top:8px;font-size:0.8rem;padding:9px;" onclick="window.logoutUser()">🚪 Déconnexion</button>
+      <button class="btn" style="width:100%;margin-top:8px;font-size:0.76rem;padding:8px;" onclick="window.logoutEverywhere()">Déconnecter tous mes appareils</button>
       ${!isAdmin ? `
         <button class="btn btn-danger" style="width:100%;margin-top:8px;font-size:0.76rem;padding:8px;" onclick="window.deleteMyBetaAccount()">
           🗑️ Supprimer définitivement mon compte et mes données
@@ -419,7 +418,7 @@ window.openAccountModal = async function () {
   if (isAdmin) {
     try {
       const adm = await apiCall("admin_get_dashboard");
-      const s = adm.settings || { beta_open: true, invite_code: "TOMEFAB", max_users: 10 };
+      const s = adm.settings || { beta_open: false, invite_code: "", max_users: 10 };
       const users = adm.users || [];
       const feedbacks = adm.feedbacks || [];
       const box = document.getElementById("admin-beta-box");
@@ -505,7 +504,7 @@ window.openAccountModal = async function () {
 
 window.saveAdminBetaSettings = async function () {
   const beta_open = document.getElementById("adm-beta-open").value === "true";
-  const invite_code = document.getElementById("adm-invite-code").value.trim() || "TOMEFAB";
+  const invite_code = document.getElementById("adm-invite-code").value.trim();
   const max_users = Number(document.getElementById("adm-max-users").value || 10);
   await apiCall("admin_update_settings", { beta_open, invite_code, max_users });
   alert("Réglages Bêta mis à jour !");
@@ -513,10 +512,14 @@ window.saveAdminBetaSettings = async function () {
 };
 
 window.adminResetUserPass = async function (targetId, name) {
-  const newPass = prompt(`Saisissez un nouveau mot de passe temporaire pour ${name} (6 caractères min) :`);
-  if (!newPass || newPass.trim().length < 6) return;
-  await apiCall("admin_reset_password", { target_user_id: targetId, new_password: newPass.trim() });
-  alert(`Mot de passe de ${name} réinitialisé avec succès !`);
+  const newPass = prompt(`Saisissez un nouveau mot de passe temporaire pour ${name} (8 caractères min) :`);
+  if (!newPass || newPass.trim().length < 8) return;
+  try {
+    await apiCall("admin_reset_password", { target_user_id: targetId, new_password: newPass.trim() });
+    alert(`Mot de passe de ${name} réinitialisé. Ses sessions ont été déconnectées.`);
+  } catch (e) {
+    alert(e.message);
+  }
 };
 
 window.adminDeleteUser = async function (targetId, name) {
@@ -526,8 +529,21 @@ window.adminDeleteUser = async function (targetId, name) {
 };
 
 window.deleteMyBetaAccount = async function () {
-  if (!confirm("Voulez-vous vraiment supprimer définitivement votre compte Bêta et toutes vos données ?")) return;
-  await apiCall("delete_my_account", {});
+  const password = prompt("Suppression définitive de votre compte et de toutes vos données.\n\nSaisissez votre mot de passe pour confirmer :");
+  if (!password) return;
+  try {
+    await apiCall("delete_my_account", { password });
+    await window.logoutUser();
+  } catch (e) {
+    alert(e.message);
+  }
+};
+
+window.logoutEverywhere = async function () {
+  if (!confirm("Déconnecter StaTome sur tous vos appareils (y compris celui-ci) ?")) return;
+  try {
+    await apiCall("auth_logout_everywhere", {});
+  } catch {}
   await window.logoutUser();
 };
 
