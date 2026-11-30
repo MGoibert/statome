@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { stampVersion } from "./scripts/stamp-version.js";
 
 const branch = process.env.WORKERS_CI_BRANCH || "";
 const isPreviewBranch = Boolean(branch && branch !== "main");
@@ -39,3 +40,7 @@ if (dbUrl && fs.existsSync("wrangler.toml")) {
 console.log(
   `build-env.js generated (branch=${branch || "local"}, mode=${isPreviewBranch ? "PREVIEW" : "PROD"}, db_present=${Boolean(dbUrl)})`
 );
+
+// Cache-busting : version des assets = hash court du commit déployé (ou horodatage hors CI)
+const buildVersion = stampVersion(".", (process.env.WORKERS_CI_COMMIT_SHA || "").slice(0, 8) || Date.now().toString(36));
+console.log(`assets stamped with version ${buildVersion}`);

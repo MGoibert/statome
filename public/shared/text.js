@@ -1,0 +1,233 @@
+/**
+ * StaTome — Outils texte partagés (navigateur + Worker) : normalisation, entités HTML,
+ * typographie française des résumés, détection de langue, séries/tomes et clés d'auteur.
+ *
+ * Chargé comme script classique côté navigateur (`window.STATOME_TEXT`) et importé côté API
+ * (`import "../public/shared/text.js"` puis `globalThis.STATOME_TEXT`), comme `taxonomy.js`.
+ */
+(function initStaTomeText(root) {
+  function decodeHtmlEntities(str) {
+    return String(str || "")
+      .replace(/&nbsp;|&#160;|&#xa0;/gi, " ")
+      .replace(/&apos;|&#39;|&#x27;|&rsquo;|&lsquo;/gi, "'")
+      .replace(/&quot;|&ldquo;|&rdquo;/gi, '"')
+      .replace(/&laquo;/gi, "« ")
+      .replace(/&raquo;/gi, " »")
+      .replace(/&hellip;/gi, "…")
+      .replace(/&mdash;/gi, "—")
+      .replace(/&ndash;/gi, "–")
+      .replace(/&oelig;/g, "œ")
+      .replace(/&OElig;/g, "Œ")
+      .replace(/&#(\d+);/g, (_, code) => {
+        const n = Number(code);
+        return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const n = parseInt(hex, 16);
+        return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
+      })
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">");
+  }
+
+  /** Retire les balises, décode les entités et compacte les espaces. */
+  function unescapeHtml(str) {
+    return decodeHtmlEntities(String(str || "").replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /** Répare la typographie française des notices (élisions cassées, espaces, ponctuation collée). */
+  function repairFrenchTypography(str) {
+    return String(str || "")
+      .replace(/[   -   　]/g, " ")
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      // Espace accidentel avant virgule, point ou parenthèse fermante
+      .replace(/ +([,.)\]])/g, "$1")
+      // Espace accidentel après apostrophe d'élision (ex : « l' histoire » → « l'histoire »)
+      .replace(/\b([cCdDjJlLmMnNsStT]|qu|Qu|[lL]orsqu|[pP]uisqu|[qQ]uoiqu|[jJ]usqu|[qQ]uelqu|[pP]resqu)['’]\s+([a-zàâäéèêëiîïoôöuùûüyœA-ZÀÂÄÉÈÊËIÎÏOÔÖUÙÛÜŒhH])/g, "$1'$2")
+      // Apostrophes manquantes (ex : BnF « lorsqu elle », « aujourd hui », « qu elles »)
+      .replace(/\b(lorsqu|puisqu|quoiqu|jusqu|quelqu|presqu)\s+([a-zàâäéèêëiîïoôöuùûüyœhA-ZÀÂÄÉÈÊËIÎÏOÔÖUÙÛÜŒ])/gi, "$1'$2")
+      .replace(/\b(aujourd)\s+(hui)\b/gi, "$1'$2")
+      .replace(/\b(qu)\s+([aàâäeéèêëiîïoôöuùûüyœAÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ]|[hH][aàâäeéèêëiîïoôöuùûüyœ])/gi, "$1'$2")
+      // d / l devant voyelle ou h muet (y compris noms propres : « d Histoire »)
+      .replace(/(^|[\s(«"'-])([dl])\s+([aàâäeéèêëiîïoôöuùûüyœAÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ]|[hH][aàâäeéèêëiîïoôöuùûüyœ])/g, "$1$2'$3")
+      // Majuscules d'élision en début de phrase (ex : « C est », « L histoire »)
+      .replace(/(^|[.!?…«"\n]\s*)([DLCJMNST])\s+([aàâäeéèêëiîïoôöuùûüyœ]|h[aàâäeéèêëiîïoôöuùûüyœ]|[AÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ][a-zàâäéèêëîïôöùûüçœ])/g, "$1$2'$3")
+      // Pronoms/négations devant voyelle (ex : « s agit-il », « n a pas »)
+      .replace(/(^|[\s(«"'-])([cjmnst])\s+([aàâäeéèêëiîïoôöuùûüyœ]|h[aàâäeéèêëiîïoôöuùûüyœ])/g, "$1$2'$3")
+      // Espace manquant après une ponctuation collée à une majuscule (ex : « meurtre.Les »)
+      .replace(/([a-zàâäéèêëîïôöùûüçœ0-9»")]{2,}[.!?…]+|\s[!?…]+)([A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇŒ«])/g, "$1 $2")
+      .replace(/,([A-Za-zÀ-ÖØ-öø-ÿ])/g, ", $1")
+      .replace(/([:;])([A-Za-zÀ-ÖØ-öø-ÿ«])/g, "$1 $2")
+      // Entité HTML tronquée en fin de notice BnF (ex : « changer le monde&amp; »)
+      .replace(/\s*&(?:amp|[a-z0-9#]{0,6})?;?$/i, "…")
+      .trim();
+  }
+
+  /** Résumé propre : HTML → texte avec paragraphes, typographie réparée, 2 200 caractères max. */
+  function formatCleanSummary(raw) {
+    if (!raw) return "";
+    const withBreaks = String(raw)
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:p|div|li|blockquote|h[1-6])>/gi, "\n\n")
+      .replace(/<[^>]+>/g, "");
+    const withoutLabel = decodeHtmlEntities(withBreaks)
+      .trim()
+      .replace(/^(?:résumé|quatrième de couverture|4e de couverture|synopsis)\s*[:\-–—]\s*/i, "");
+    return repairFrenchTypography(withoutLabel).slice(0, 2200);
+  }
+
+  const NON_FRENCH_CHARS_RE = /[åøðþğışőűãõñčďěňřšťůžľĺŕășțąćęłńśźżß¿¡Ѐ-ӿͰ-Ͽ]/i;
+
+  /** Heuristique : le texte est-il un résumé rédigé en français ? */
+  function isFrenchSummary(text) {
+    const s = String(text || "").trim();
+    if (s.length < 25) return false;
+    if (NON_FRENCH_CHARS_RE.test(s.slice(0, 400))) return false;
+    const frMatches = s.match(/\b(?:le|la|les|un|une|des|du|dans|pour|avec|sur|par|plus|mais|son|sa|ses|cette|ces|qui|que|dont|est|sont|tout|tous|toute|sans|entre|après|avant|contre|chez|leur|leurs|elle|ils|elles|nous|vous|aux|d'|l'|qu'|n'|s'|c')\b/gi);
+    const enMatches = s.match(/\b(?:the|and|with|from|that|this|have|has|had|will|would|their|there|where|when|what|which|who|into|about|after|before|between|through|without|her|his|she|they|them|been|were|was|are)\b/gi);
+    const otherMatches = s.match(/\b(?:und|der|die|das|ein|eine|mit|für|una|del|los|las|por|para|con|uma|não|della|nel|degli|een|het|van|och|det|att|som|ikke|jeg)\b/gi);
+    const frCount = frMatches ? frMatches.length : 0;
+    const enCount = enMatches ? enMatches.length : 0;
+    const otherCount = otherMatches ? otherMatches.length : 0;
+    if (frCount >= 3 && frCount > enCount * 1.5 && frCount > otherCount * 1.8) return true;
+    if (frCount >= 2 && enCount === 0 && otherCount === 0 && /[éèêëàâùûçœ]/i.test(s)) return true;
+    return false;
+  }
+
+  function looksFrenchTitle(title = "") {
+    const s = String(title || "");
+    if (/[éèêëàâäîïôöùûüçœæ]/i.test(s)) return true;
+    return /\b(?:le|la|les|des|du|un|une|tome|livre|l'|d'|aux|dans|pour|sur|sous|avec|sans|entre|vers|chevalier|royaume|couronne|ombre|flamme|sang|nuit|étoile|etoile|monde|destin|secret|chroniques?|roman|édition|français)\b/i.test(s);
+  }
+
+  /** Minuscules, sans accents ni ponctuation, espaces compactés. */
+  function normStr(s) {
+    return String(s || "")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function authorLastNameToken(author = "") {
+    const parts = normStr(author).split(" ").filter((w) => w.length >= 3);
+    return parts.length > 0 ? parts[parts.length - 1] : "";
+  }
+
+  /** Premier auteur d'une liste ; « Sanderson, Brandon » → « Brandon Sanderson ». */
+  function normalizePrimaryAuthor(raw = "") {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const mLastFirst = s.match(/^([^,;&\s]+),\s*([^,;&\s]+(?:\s+[A-Z]\.)?)$/);
+    if (mLastFirst) return `${mLastFirst[2]} ${mLastFirst[1]}`.trim();
+    return s.split(/\s*(?:,|;|&)\s*/)[0].trim();
+  }
+
+  /** Clé d'auteur indépendante de l'ordre prénom/nom. */
+  function authorOrderAgnosticKey(name = "") {
+    return normStr(normalizePrimaryAuthor(name) || name)
+      .split(" ")
+      .filter((w) => w.length >= 2)
+      .sort()
+      .join(" ");
+  }
+
+  /**
+   * Détecte « Série, Tome N » dans un titre (parenthèses Goodreads/Amazon, préfixe « Série - Tome N : Titre »,
+   * mention « Saga X, tome N »). Renvoie `{ seriesName: string|null, seriesVolume: number|null }`.
+   */
+  function extractSeriesInfo(text) {
+    if (!text) return { seriesName: null, seriesVolume: null };
+    const cleaned = unescapeHtml(text)
+      .replace(/\s*\((?:French|English|Kindle|Paperback|Hardcover|Broché|Poche|Relié|e-?book).*?\)\s*$/i, "")
+      .trim();
+
+    const parenRegex = /\(([^()]+?)(?:,\s*|\s+)(?:#|book\s*|vol(?:ume)?\.?\s*|tome\s*|livre\s*|t\.?\s*)0*([0-9]+(?:[.,][0-9]+)?)(?:\s*(?:part(?:ie)?\.?|tome|vol\.?)\s*[0-9]+)?\)/gi;
+    let matches = [...cleaned.matchAll(parenRegex)];
+    if (matches.length === 0) {
+      matches = [...cleaned.matchAll(/\(([^(),]+?)(?:,\s*|\s+\()0*([0-9]+(?:[.,][0-9]+)?)\)?\)/gi)];
+    }
+    if (matches.length > 0) {
+      const m = matches[matches.length - 1];
+      const sName = m[1].replace(/^[-:;,()\s]+|[-:;,()\s]+$/g, "");
+      if (sName.length > 1 && !/^(?:tome|vol|volume|part|partie|book|édition|edition)\b/i.test(sName)) {
+        let vol = parseFloat(m[2].replace(",", "."));
+        // « Tome 1.1 / 1.2 » = parties d'un même tome
+        if (vol >= 1 && (Math.round((vol % 1) * 10) === 1 || Math.round((vol % 1) * 10) === 2)) vol = Math.floor(vol);
+        return { seriesName: sName, seriesVolume: isNaN(vol) ? null : vol };
+      }
+    }
+
+    const mPrefix = cleaned.match(/^([^:()]+?)(?:[,.\s]+|\s*[-–—]\s*)(?:tome|vol(?:ume)?\.?|livre|t\.?)\s*0*([0-9]+(?:[.,][0-9]+)?)\s*(?:[:\-–—]\s*(.+))?$/i);
+    if (mPrefix) {
+      const sName = mPrefix[1].replace(/^[-:;,()\s]+|[-:;,()\s]+$/g, "");
+      const vol = parseFloat(mPrefix[2].replace(",", "."));
+      if (sName.length > 1) return { seriesName: sName, seriesVolume: isNaN(vol) ? null : vol };
+    }
+
+    const mExp = cleaned.match(/(?:série|saga|cycle)\s*[:\-]?\s*([^,()]+),\s*(?:tome|vol(?:ume)?\.?)\s*0*([0-9]+(?:[.,][0-9]+)?)/i);
+    if (mExp) {
+      const sName = mExp[1].replace(/^[-:;,()\s]+|[-:;,()\s]+$/g, "");
+      const vol = parseFloat(mExp[2].replace(",", "."));
+      if (sName.length > 1) return { seriesName: sName, seriesVolume: isNaN(vol) ? null : vol };
+    }
+    return { seriesName: null, seriesVolume: null };
+  }
+
+  /** Titre sans mention de série/tome ni parenthèses finales (« Dune, tome 1 (Poche) » → « Dune »). */
+  function cleanTitleFromSeries(title) {
+    if (!title) return "";
+    let cleaned = unescapeHtml(title);
+    cleaned = cleaned.replace(/\s*-\s*(?:tome|vol(?:ume)?\.?)\s*0*[0-9]+\s+.*$/i, "").trim();
+    while (/\s*\([^()]*\)\s*$/.test(cleaned)) {
+      cleaned = cleaned.replace(/\s*\([^()]*\)\s*$/, "").trim();
+    }
+    const mPref = cleaned.match(/^([^:]+?)[,.\s]+(?:tome|vol(?:ume)?\.?|t\.?)\s*0*[0-9]+(?:[.,][0-9]+)?\s*:\s*(.+)$/i);
+    if (mPref) cleaned = mPref[2].trim();
+    cleaned = cleaned.replace(/(?:,|\s+-)\s*(?:tome|vol(?:ume)?\.?|partie|part\.?)\s*[0-9]+\s*$/i, "").trim();
+    return cleaned.replace(/^[-:;.,\s]+|[-:;.,\s]+$/g, "");
+  }
+
+  /**
+   * Variante « titre nu » utilisée pour comparer des éditions : garde le sous-titre après « Tome N : »
+   * et retire les mentions d'édition (« version française », « e-book »).
+   */
+  function cleanTitleBare(rawTitle) {
+    if (!rawTitle) return "";
+    let cleaned = decodeHtmlEntities(String(rawTitle).replace(/<[^>]+>/g, " "))
+      .replace(/\s*[-–—]?\s*(?:version française|édition française|french edition|e-?book)\s*$/i, "")
+      .trim();
+    while (/\s*\([^()]*\)\s*$/.test(cleaned)) {
+      cleaned = cleaned.replace(/\s*\([^()]*\)\s*$/, "").trim();
+    }
+    const mPref = cleaned.match(/^([^:]+?)(?:[,.\s]+|\s*[-–—]\s*)(?:tome|vol(?:ume)?\.?|livre|t\.?)\s*0*[0-9]+(?:[.,][0-9]+)?\s*[:\-–—]\s*(.+)$/i);
+    if (mPref && mPref[2]) cleaned = mPref[2].trim();
+    cleaned = cleaned.replace(/(?:,|\s+[-–—])\s*(?:tome|vol(?:ume)?\.?|partie|part\.?)\s*0*[0-9]+\s*$/i, "").trim();
+    return cleaned.replace(/^[-:;.,\s]+|[-:;.,\s]+$/g, "") || String(rawTitle).trim();
+  }
+
+  root.STATOME_TEXT = {
+    NON_FRENCH_CHARS_RE,
+    decodeHtmlEntities,
+    unescapeHtml,
+    repairFrenchTypography,
+    formatCleanSummary,
+    isFrenchSummary,
+    looksFrenchTitle,
+    normStr,
+    authorLastNameToken,
+    normalizePrimaryAuthor,
+    authorOrderAgnosticKey,
+    extractSeriesInfo,
+    cleanTitleFromSeries,
+    cleanTitleBare
+  };
+})(typeof globalThis !== "undefined" ? globalThis : window);

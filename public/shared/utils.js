@@ -1,7 +1,21 @@
 /**
- * StaTome — Utilitaires universels partagés (Sécurité XSS, Dates locales, Normalisation & Lazy-loading)
+ * StaTome — Utilitaires navigateur (sécurité XSS, dates locales, formats, chargement différé, Apple Books FR).
+ * Dépend de `shared/taxonomy.js` et `shared/text.js` (chargés avant).
  */
 (function initStaTomeUtils(root) {
+  // Outils texte communs au navigateur et au Worker (public/shared/text.js)
+  const T = root.STATOME_TEXT;
+  const normStr = T.normStr;
+  const decodeHtmlEntitiesClient = T.decodeHtmlEntities;
+  const cleanFrenchSummary = T.formatCleanSummary;
+  const isFrenchSummaryText = T.isFrenchSummary;
+  const looksFrenchTitleClient = T.looksFrenchTitle;
+  const extractSeriesClient = T.extractSeriesInfo;
+  const cleanTitleBareClient = T.cleanTitleBare;
+  const normalizePrimaryAuthorClient = T.normalizePrimaryAuthor;
+  const authorOrderAgnosticKeyClient = T.authorOrderAgnosticKey;
+  const NON_FRENCH_CHARS_RE = T.NON_FRENCH_CHARS_RE;
+
   const MONTHS = (root.STATOME_TAXONOMY && root.STATOME_TAXONOMY.FRENCH_MONTHS) || [
     "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
     "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
@@ -65,17 +79,6 @@
     return idx >= 0 && idx < 12 ? `${MONTHS[idx]} ${m[1]}` : s;
   }
 
-  /**
-   * Normalisation NFD minuscule sans accents ni ponctuation superflue.
-   */
-  function normStr(s) {
-    return String(s || "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-  }
 
   /**
    * Charge dynamiquement un script externe une seule fois (avec déduplication des promesses).
@@ -132,137 +135,13 @@
     return gs.some((g) => /manga|bd|graphique|comics/i.test(String(g || "")));
   }
 
-  function decodeHtmlEntitiesClient(str) {
-    return String(str || "")
-      .replace(/&nbsp;|&#160;|&#xa0;/gi, " ")
-      .replace(/&apos;|&#39;|&#x27;|&rsquo;|&lsquo;/gi, "'")
-      .replace(/&quot;|&ldquo;|&rdquo;/gi, '"')
-      .replace(/&laquo;/gi, "« ")
-      .replace(/&raquo;/gi, " »")
-      .replace(/&hellip;/gi, "…")
-      .replace(/&mdash;/gi, "—")
-      .replace(/&ndash;/gi, "–")
-      .replace(/&oelig;/g, "œ")
-      .replace(/&OElig;/g, "Œ")
-      .replace(/&#(\d+);/g, (_, code) => {
-        const n = Number(code);
-        return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
-      })
-      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-        const n = parseInt(hex, 16);
-        return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
-      })
-      .replace(/&amp;/gi, "&")
-      .replace(/&lt;/gi, "<")
-      .replace(/&gt;/gi, ">");
-  }
 
-  function cleanFrenchSummary(raw) {
-    if (!raw) return "";
-    const withBreaks = String(raw)
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(?:p|div|li|blockquote|h[1-6])>/gi, "\n\n")
-      .replace(/<[^>]+>/g, "");
-    return decodeHtmlEntitiesClient(withBreaks)
-      .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, " ")
-      .replace(/\r\n?/g, "\n")
-      .replace(/[ \t]+/g, " ")
-      .replace(/\n[ \t]+/g, "\n")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .replace(/ +([,.)\]])/g, "$1")
-      .replace(/\b([cCdDjJlLmMnNsStT]|qu|Qu|[lL]orsqu|[pP]uisqu|[qQ]uoiqu|[jJ]usqu|[qQ]uelqu|[pP]resqu)['’]\s+([a-zàâäéèêëiîïoôöuùûüyœA-ZÀÂÄÉÈÊËIÎÏOÔÖUÙÛÜŒhH])/g, "$1'$2")
-      .replace(/\b(lorsqu|puisqu|quoiqu|jusqu|quelqu|presqu)\s+([a-zàâäéèêëiîïoôöuùûüyœhA-ZÀÂÄÉÈÊËIÎÏOÔÖUÙÛÜŒ])/gi, "$1'$2")
-      .replace(/\b(aujourd)\s+(hui)\b/gi, "$1'$2")
-      .replace(/\b(qu)\s+([aàâäeéèêëiîïoôöuùûüyœAÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ]|[hH][aàâäeéèêëiîïoôöuùûüyœ])/gi, "$1'$2")
-      .replace(/(^|[\s(«"'-])([dl])\s+([aàâäeéèêëiîïoôöuùûüyœAÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ]|[hH][aàâäeéèêëiîïoôöuùûüyœ])/g, "$1$2'$3")
-      .replace(/(^|[.!?…«"\n]\s*)([DLCJMNST])\s+([aàâäeéèêëiîïoôöuùûüyœ]|h[aàâäeéèêëiîïoôöuùûüyœ]|[AÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜŒ][a-zàâäéèêëîïôöùûüçœ])/g, "$1$2'$3")
-      .replace(/(^|[\s(«"'-])([cjmnst])\s+([aàâäeéèêëiîïoôöuùûüyœ]|h[aàâäeéèêëiîïoôöuùûüyœ])/g, "$1$2'$3")
-      .replace(/([a-zàâäéèêëîïôöùûüçœ0-9»")]{2,}[.!?…]+|\s[!?…]+)([A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇŒ«])/g, "$1 $2")
-      .replace(/,([A-Za-zÀ-ÖØ-öø-ÿ])/g, ", $1")
-      .replace(/([:;])([A-Za-zÀ-ÖØ-öø-ÿ«])/g, "$1 $2")
-      .replace(/\s*&(?:amp|[a-z0-9#]{0,6})?;?$/i, "…")
-      .replace(/^(?:résumé|quatrième de couverture|4e de couverture|synopsis)\s*[:\-–—]\s*/i, "")
-      .trim()
-      .slice(0, 2200);
-  }
 
-  const NON_FRENCH_CHARS_RE = /[åøðþğışőűãõñčďěňřšťůžľĺŕășțąćęłńśźżß¿¡\u0400-\u04FF\u0370-\u03FF]/i;
 
-  function isFrenchSummaryText(text) {
-    const s = String(text || "").trim();
-    if (s.length < 25) return false;
-    if (NON_FRENCH_CHARS_RE.test(s.slice(0, 400))) return false;
-    const frMatches = s.match(/\b(?:le|la|les|un|une|des|du|dans|pour|avec|sur|par|plus|mais|son|sa|ses|cette|ces|qui|que|dont|est|sont|tout|tous|toute|sans|entre|après|avant|contre|chez|leur|leurs|elle|ils|elles|nous|vous|aux|d'|l'|qu'|n'|s'|c')\b/gi);
-    const enMatches = s.match(/\b(?:the|and|with|from|that|this|have|has|had|will|would|their|there|where|when|what|which|who|into|about|after|before|between|through|without|her|his|she|they|them|been|were|was|are)\b/gi);
-    const otherMatches = s.match(/\b(?:und|der|die|das|ein|eine|mit|für|una|del|los|las|por|para|con|uma|não|della|nel|degli|een|het|van|och|det|att|som|ikke|jeg)\b/gi);
-    const frCount = frMatches ? frMatches.length : 0;
-    const enCount = enMatches ? enMatches.length : 0;
-    const otherCount = otherMatches ? otherMatches.length : 0;
-    if (frCount >= 3 && frCount > enCount * 1.5 && frCount > otherCount * 1.8) return true;
-    if (frCount >= 2 && enCount === 0 && otherCount === 0 && /[éèêëàâùûçœ]/i.test(s)) return true;
-    return false;
-  }
 
-  function looksFrenchTitleClient(title = "") {
-    const s = String(title || "");
-    if (/[éèêëàâäîïôöùûüçœæ]/i.test(s)) return true;
-    return /\b(?:le|la|les|des|du|un|une|tome|livre|l'|d'|aux|dans|pour|sur|sous|avec|sans|entre|vers|chevalier|royaume|couronne|ombre|flamme|sang|nuit|étoile|etoile|monde|destin|secret|chroniques?|édition|français)\b/i.test(s);
-  }
 
-  function extractSeriesClient(rawTitle) {
-    const cleaned = decodeHtmlEntitiesClient(String(rawTitle || "").replace(/<[^>]+>/g, " "))
-      .replace(/\s*\((?:French|English|Kindle|Paperback|Hardcover|Broché|Poche|Relié|e-?book).*?\)\s*$/i, "")
-      .trim();
-    const parenRegex = /\(([^()]+?)(?:,\s*|\s+)(?:#|book\s*|vol(?:ume)?\.?\s*|tome\s*|livre\s*|t\.?\s*)0*([0-9]+(?:[.,][0-9]+)?)(?:\s*(?:part(?:ie)?\.?|tome|vol\.?)\s*[0-9]+)?\)/gi;
-    const matches = [...cleaned.matchAll(parenRegex)];
-    if (matches.length > 0) {
-      const m = matches[matches.length - 1];
-      const sName = m[1].replace(/^[-:;,()\s]+|[-:;,()\s]+$/g, "");
-      const vol = parseFloat(m[2].replace(",", "."));
-      if (sName.length > 1 && !/^(?:tome|vol|volume|part|partie|book|édition|edition)\b/i.test(sName)) {
-        return { seriesName: sName, seriesVolume: isNaN(vol) ? null : vol };
-      }
-    }
-    const mPref = cleaned.match(/^([^:()]+?)(?:[,.\s]+|\s*[-–—]\s*)(?:tome|vol(?:ume)?\.?|livre|t\.?)\s*0*([0-9]+(?:[.,][0-9]+)?)\s*(?:[:\-–—]\s*(.+))?$/i);
-    if (mPref) {
-      const sName = mPref[1].replace(/^[-:;,()\s]+|[-:;,()\s]+$/g, "");
-      const vol = parseFloat(mPref[2].replace(",", "."));
-      if (sName.length > 1) return { seriesName: sName, seriesVolume: isNaN(vol) ? null : vol };
-    }
-    return { seriesName: "", seriesVolume: null };
-  }
 
-  function cleanTitleBareClient(rawTitle) {
-    if (!rawTitle) return "";
-    let cleaned = decodeHtmlEntitiesClient(String(rawTitle).replace(/<[^>]+>/g, " "))
-      .replace(/\s*[-–—]?\s*(?:version française|édition française|french edition|e-?book)\s*$/i, "")
-      .trim();
-    while (/\s*\([^()]*\)\s*$/.test(cleaned)) {
-      cleaned = cleaned.replace(/\s*\([^()]*\)\s*$/, "").trim();
-    }
-    const mPref = cleaned.match(/^([^:]+?)(?:[,.\s]+|\s*[-–—]\s*)(?:tome|vol(?:ume)?\.?|livre|t\.?)\s*0*[0-9]+(?:[.,][0-9]+)?\s*[:\-–—]\s*(.+)$/i);
-    if (mPref && mPref[2]) cleaned = mPref[2].trim();
-    cleaned = cleaned.replace(/(?:,|\s+[-–—])\s*(?:tome|vol(?:ume)?\.?|partie|part\.?)\s*0*[0-9]+\s*$/i, "").trim();
-    return cleaned.replace(/^[-:;.,\s]+|[-:;.,\s]+$/g, "") || String(rawTitle).trim();
-  }
 
-  function normalizePrimaryAuthorClient(raw = "") {
-    const s = String(raw || "").trim();
-    if (!s) return "";
-    // Format "Sanderson, Brandon" (1 seule virgule, 1 mot de chaque côté) -> "Brandon Sanderson"
-    const mLastFirst = s.match(/^([^,;&\s]+),\s*([^,;&\s]+(?:\s+[A-Z]\.)?)$/);
-    if (mLastFirst) return `${mLastFirst[2]} ${mLastFirst[1]}`.trim();
-    return s.split(/\s*(?:,|;|&)\s*/)[0].trim();
-  }
-
-  function authorOrderAgnosticKeyClient(name = "") {
-    return normStr(normalizePrimaryAuthorClient(name) || name)
-      .split(" ")
-      .filter((w) => w.length >= 2)
-      .sort()
-      .join(" ");
-  }
 
   /**
    * Recherche directe navigateur sur Apple Books FR (`access-control-allow-origin: *`) :

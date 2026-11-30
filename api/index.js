@@ -22,9 +22,7 @@ import {
   fetchQuickAutocomplete,
   enrichBookMetadata,
   fetchSagaVolumes,
-  fetchFrenchSummaryForBook,
-  fetchReleasesRadar,
-  searchRadarAuthors
+  fetchFrenchSummaryForBook
 } from "./enrichment.js";
 
 const { normalizeBookStatus } = globalThis.STATOME_TAXONOMY;
@@ -276,12 +274,6 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     return { status: 200, data: { ok: true, goals: { annual_books: annualBooks, daily_minutes: dailyMinutes, config: body.config || null } } };
   }
 
-  if (action === "search_radar_authors") {
-    const q = String(query.q || body.q || "").trim();
-    const authors = await searchRadarAuthors(q);
-    return { status: 200, data: { ok: true, authors } };
-  }
-
   if (action === "save_radar_prefs") {
     const normFollowed = Array.isArray(body.followed_authors)
       ? body.followed_authors
@@ -304,62 +296,6 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     };
     await neonQuery(connStr, "UPDATE users SET radar_prefs = $1 WHERE id = $2", [JSON.stringify(prefs), userId]);
     return { status: 200, data: { ok: true, radar_prefs: prefs } };
-  }
-
-  if (action === "fetch_releases_radar") {
-    const [rawBooks, rawUser] = await Promise.all([
-      neonQuery(connStr, "SELECT title, author, series_name, series_volume, status, rating_global, format FROM books WHERE user_id = $1", [userId]),
-      neonQuery(connStr, "SELECT radar_prefs FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => [])
-    ]);
-    let prefs = { followed_authors: [], muted_authors: [], hidden_keys: [] };
-    const uRow = (rawUser && rawUser[0]) || {};
-    if (uRow.radar_prefs) {
-      try { prefs = { ...prefs, ...JSON.parse(uRow.radar_prefs) }; } catch {}
-    }
-    const { localDateStr } = computeLocalDayInfo(new Date().toISOString(), body.tz_offset_min);
-
-    // Empreinte des livres notés/sagas/auteurs suivis : invalide immédiatement le cache dès qu'une note ou la biblio change !
-    const fpRaw = JSON.stringify({
-      f: prefs.followed_authors || [],
-      m: prefs.muted_authors || [],
-      b: rawBooks.map((b) => `${b.author || ""}|${b.series_name || ""}|${b.series_volume || ""}|${b.status || ""}|${b.rating_global || 0}`)
-    });
-    let fpHash = 5381;
-    for (let i = 0; i < fpRaw.length; i++) {
-      fpHash = ((fpHash << 5) + fpHash + fpRaw.charCodeAt(i)) >>> 0;
-    }
-    const cacheKey = `radar3:u${userId}:${localDateStr}:${fpHash.toString(36)}`;
-
-    if (!body.force) {
-      const cached = await neonQuery(
-        connStr,
-        "SELECT payload FROM catalog_cache WHERE query_key = $1 AND updated_at > NOW() - INTERVAL '6 hours' LIMIT 1",
-        [cacheKey]
-      ).catch(() => []);
-      if (cached && cached[0] && cached[0].payload) {
-        try {
-          const parsed = JSON.parse(cached[0].payload);
-          const hiddenSet = new Set(Array.isArray(prefs.hidden_keys) ? prefs.hidden_keys : []);
-          parsed.upcoming = (parsed.upcoming || []).filter((x) => !hiddenSet.has(x.key));
-          parsed.recent = (parsed.recent || []).filter((x) => !hiddenSet.has(x.key));
-          if ((parsed.upcoming.length + parsed.recent.length) > 0) {
-            return { status: 200, data: { ok: true, ...parsed, cached: true } };
-          }
-        } catch {}
-      }
-    }
-    const radar = await fetchReleasesRadar(rawBooks, prefs, localDateStr);
-    if ((radar.upcoming.length + radar.recent.length) > 0) {
-      const writePromise = neonQuery(
-        connStr,
-        `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())
-         ON CONFLICT (query_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
-        [cacheKey, JSON.stringify(radar)]
-      ).catch(() => {});
-      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(writePromise);
-      else await writePromise;
-    }
-    return { status: 200, data: { ok: true, ...radar } };
   }
 
   // 6. Chronomètre persistant & Sessions de lecture

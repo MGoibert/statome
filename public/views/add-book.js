@@ -641,7 +641,7 @@ let liveHwZoomActive = false;
 async function getConfiguredZbarScanner() {
   if (cachedZbarScanner) return cachedZbarScanner;
   if (typeof zbarWasm === "undefined") {
-    await loadScriptOnce("/zbar-wasm.js?v=67");
+    await loadScriptOnce("/zbar-wasm.js?v=dev");
   }
   if (typeof zbarWasm === "undefined" || !zbarWasm.ZBarScanner) return null;
   try {
@@ -1330,14 +1330,7 @@ function renderAutocompleteBox() {
   `;
 }
 
-function looksFrenchText(text = "") {
-  const s = String(text || "");
-  if (/[éèêëàâäîïôöùûüçœæ]/i.test(s)) return true;
-  if (/\b(?:le|la|les|des|du|un|une|tome|livre|l'|d'|aux|dans|pour|sur|avec|sans|roman|édition|français)\b/i.test(s)) {
-    return true;
-  }
-  return false;
-}
+const looksFrenchText = window.STATOME_TEXT.looksFrenchTitle;
 
 function extractGraphicSeriesBaseInfo(rawTitle = "") {
   const s = String(rawTitle || "").trim();
