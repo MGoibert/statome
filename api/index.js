@@ -94,7 +94,10 @@ export async function handleApiRequest(req) {
       return { status: 500, data: { ok: false, error: "Le serveur est mal configuré. Réessayez plus tard." } };
     }
     console.error("[api]", (req && req.query && req.query.action) || (req && req.body && req.body.action), err);
-    return { status: 500, data: { ok: false, error: "Erreur serveur inattendue. Réessayez dans un instant." } };
+    // Indice de diagnostic : uniquement pour les erreurs de programmation JS (jamais pour les erreurs SQL ou réseau)
+    const jsBug = err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError;
+    const safe = jsBug ? `${err.name}: ${String(err.message).replace(/\s+/g, " ").slice(0, 120)}` : String((err && err.name) || "Error");
+    return { status: 500, data: { ok: false, error: `Erreur serveur inattendue (${safe}). Réessayez dans un instant.` } };
   }
 }
 
