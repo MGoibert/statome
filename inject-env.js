@@ -4,34 +4,33 @@ import { stampVersion } from "./scripts/stamp-version.js";
 const branch = process.env.WORKERS_CI_BRANCH || "";
 const isPreviewBranch = Boolean(branch && branch !== "main");
 
-/*
- * Seule la BASE est choisie au build, et c'est voulu : les previews Cloudflare (branche `staging`) partagent les
- * secrets d'exécution du Worker de production. Injecter ici PREVIEW_DATABASE_URL est ce qui garantit que la preview
- * ne touche JAMAIS la base de production.
- *
- * Les clés d'API (GOOGLE_BOOKS_API_KEY, RESEND_API_KEY) et JWT_SECRET ne passent PLUS par ici : ce sont des secrets
- * d'exécution (Cloudflare → Worker → Settings → Variables and Secrets → type « Secret »), chiffrés et jamais écrits
- * dans le code construit ni dans wrangler.toml.
- */
+// En Preview (toute branche autre que main), on utilise PREVIEW_DATABASE_URL
+// (ou DATABASE_URL de l'onglet Previews Base) pour ne jamais toucher à la Prod.
 const dbUrl = isPreviewBranch
   ? (process.env.PREVIEW_DATABASE_URL || process.env.DATABASE_URL || "")
   : (process.env.DATABASE_URL || "");
-const resendFrom = process.env.RESEND_FROM || ""; // adresse d'expédition : pas un secret
+const googleBooksApiKey = process.env.GOOGLE_BOOKS_API_KEY || "";
+const resendApiKey = process.env.RESEND_API_KEY || "";
+const resendFrom = process.env.RESEND_FROM || "";
 
 fs.writeFileSync(
   "build-env.js",
-  `export const BUILD_DATABASE_URL = ${JSON.stringify(dbUrl)};\nexport const BUILD_RESEND_FROM = ${JSON.stringify(resendFrom)};\n`,
+  `export const BUILD_DATABASE_URL = ${JSON.stringify(dbUrl)};\nexport const BUILD_GOOGLE_BOOKS_API_KEY = ${JSON.stringify(googleBooksApiKey)};\nexport const BUILD_RESEND_API_KEY = ${JSON.stringify(resendApiKey)};\nexport const BUILD_RESEND_FROM = ${JSON.stringify(resendFrom)};\n`,
   "utf8"
 );
 
-// Injecte aussi la base dans wrangler.toml (sans doublon si appelé 2x), y compris [previews.vars] pour la preview.
+// Injecte aussi dans wrangler.toml (sans doublon si appelé 2x) et inclut [previews.vars] pour `wrangler preview`.
 if (dbUrl && fs.existsSync("wrangler.toml")) {
   const currentToml = fs.readFileSync("wrangler.toml", "utf8");
   if (!currentToml.includes("[vars]")) {
     let extra = `\n[vars]\nDATABASE_URL = ${JSON.stringify(dbUrl)}\n`;
+    if (googleBooksApiKey) extra += `GOOGLE_BOOKS_API_KEY = ${JSON.stringify(googleBooksApiKey)}\n`;
+    if (resendApiKey) extra += `RESEND_API_KEY = ${JSON.stringify(resendApiKey)}\n`;
     if (resendFrom) extra += `RESEND_FROM = ${JSON.stringify(resendFrom)}\n`;
     if (isPreviewBranch && !currentToml.includes("[previews.vars]")) {
       extra += `\n[previews.vars]\nDATABASE_URL = ${JSON.stringify(dbUrl)}\n`;
+      if (googleBooksApiKey) extra += `GOOGLE_BOOKS_API_KEY = ${JSON.stringify(googleBooksApiKey)}\n`;
+      if (resendApiKey) extra += `RESEND_API_KEY = ${JSON.stringify(resendApiKey)}\n`;
       if (resendFrom) extra += `RESEND_FROM = ${JSON.stringify(resendFrom)}\n`;
     }
     fs.appendFileSync("wrangler.toml", extra, "utf8");
