@@ -34,16 +34,16 @@ function renderAuthView(statusObj = null) {
           <div style="font-size:2.6rem;">🔐</div>
           <h2 style="margin:8px 0 4px;">Configuration Propriétaire</h2>
           <div style="font-size:0.83rem;color:var(--muted);">
-            Créez votre compte personnel pour rattacher votre bibliothèque actuelle.
+            Crée ton compte personnel pour rattacher ta bibliothèque actuelle.
           </div>
         </div>
         <label>Jeton d'installation *</label>
         <input id="auth-setup-token" placeholder="Valeur de SETUP_TOKEN (configuration du Worker)" autocomplete="off" />
-        <label>Votre prénom</label>
-        <input id="auth-name" value="" placeholder="Votre prénom" />
-        <label>Votre email *</label>
-        <input type="email" id="auth-email" placeholder="votre@email.com" />
-        <label>Choisissez un mot de passe *</label>
+        <label>Ton prénom</label>
+        <input id="auth-name" value="" placeholder="Ton prénom" />
+        <label>Ton email *</label>
+        <input type="email" id="auth-email" placeholder="ton@email.com" />
+        <label>Choisis un mot de passe *</label>
         <input type="password" id="auth-pass" placeholder="••••••••" onkeydown="if(event.key==='Enter')window.submitOwnerSetup()" />
         <button class="btn btn-primary" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitOwnerSetup()">
           🔒 Créer mon compte Propriétaire
@@ -85,7 +85,7 @@ function renderAuthView(statusObj = null) {
 
       ${authScreenMode === "login" ? `
         <label>Email</label>
-        <input type="email" id="login-email" placeholder="votre@email.com" />
+        <input type="email" id="login-email" placeholder="ton@email.com" />
         <label>Mot de passe</label>
         <input type="password" id="login-pass" placeholder="••••••••" onkeydown="if(event.key==='Enter')window.submitLogin()" />
         <button class="btn btn-primary" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitLogin()">
@@ -99,16 +99,16 @@ function renderAuthView(statusObj = null) {
       ` : authScreenMode === "forgot" ? `
         <div style="font-weight:700;font-size:0.95rem;margin-bottom:6px;color:var(--primary-light);">🔑 Réinitialiser mon mot de passe</div>
         <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;line-height:1.4;">
-          Recevez un code à 6 chiffres par email (valable 15 min) pour choisir un nouveau mot de passe.
+          Reçois un code à 6 chiffres par email (valable 15 min) pour choisir un nouveau mot de passe.
         </div>
-        <label>Votre email</label>
-        <input type="email" id="forgot-email" value="${escapeHtml(window._forgotEmail || "")}" placeholder="votre@email.com" />
+        <label>Ton email</label>
+        <input type="email" id="forgot-email" value="${escapeHtml(window._forgotEmail || "")}" placeholder="ton@email.com" />
         <button class="btn btn-primary" style="width:100%;margin-top:12px;padding:11px;" onclick="window.submitForgotRequest()">
           📧 Envoyer le code par email
         </button>
         <div id="forgot-msg-box" style="margin-top:10px;font-size:0.8rem;"></div>
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
-          <div style="font-size:0.8rem;font-weight:700;margin-bottom:4px;">Déjà reçu votre code ?</div>
+          <div style="font-size:0.8rem;font-weight:700;margin-bottom:4px;">Déjà reçu ton code ?</div>
           <label>Code à 6 chiffres</label>
           <input type="text" inputmode="numeric" maxlength="6" id="forgot-code" placeholder="Ex: 482910" style="letter-spacing:4px;font-weight:700;" />
           <label>Nouveau mot de passe</label>
@@ -124,12 +124,12 @@ function renderAuthView(statusObj = null) {
         </div>
       ` : `
         <label>Code d'invitation Bêta *</label>
-        <input id="reg-code" placeholder="Entrez votre code d'invitation" style="border-color:var(--primary-light);font-weight:700;" />
-        <label>Votre prénom *</label>
+        <input id="reg-code" placeholder="Entre ton code d'invitation" style="border-color:var(--primary-light);font-weight:700;" />
+        <label>Ton prénom *</label>
         <input id="reg-name" placeholder="Ex: Camille" />
-        <label>Votre email *</label>
-        <input type="email" id="reg-email" placeholder="votre@email.com" />
-        <label>Choisissez un mot de passe *</label>
+        <label>Ton email *</label>
+        <input type="email" id="reg-email" placeholder="ton@email.com" />
+        <label>Choisis un mot de passe *</label>
         <input type="password" id="reg-pass" placeholder="${minPass} caractères minimum" onkeydown="if(event.key==='Enter')window.submitBetaRegister()" />
         <button class="btn btn-success" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitBetaRegister()">
           ✨ Créer mon espace Bêta-Testeur
@@ -150,7 +150,7 @@ window.submitOwnerSetup = async function () {
   const email = document.getElementById("auth-email").value.trim();
   const password = document.getElementById("auth-pass").value;
   if (!setup_token || !email || password.length < 8) {
-    return toast("Veuillez renseigner le jeton d'installation, votre email et un mot de passe d'au moins 8 caractères.", "error");
+    return toast("Renseigne le jeton d'installation, ton email et un mot de passe d'au moins 8 caractères.", "error");
   }
   setSyncStatus(true, "Création...");
   try {
@@ -168,7 +168,7 @@ window.submitOwnerSetup = async function () {
 window.submitLogin = async function () {
   const email = document.getElementById("login-email").value.trim();
   const password = document.getElementById("login-pass").value;
-  if (!email || !password) return toast("Veuillez saisir votre email et votre mot de passe.", "error");
+  if (!email || !password) return toast("Saisis ton email et ton mot de passe.", "error");
   setSyncStatus(true, "Connexion...");
   try {
     const res = await apiCall("auth_login", { email, password });
@@ -186,7 +186,7 @@ window.submitForgotRequest = async function () {
   const email = (document.getElementById("forgot-email")?.value || "").trim();
   const box = document.getElementById("forgot-msg-box");
   if (!email || !email.includes("@")) {
-    if (box) box.innerHTML = `<span style="color:#FCA5A5;">⚠️ Veuillez saisir une adresse email valide.</span>`;
+    if (box) box.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisis une adresse email valide.</span>`;
     return;
   }
   window._forgotEmail = email;
@@ -204,7 +204,7 @@ window.submitForgotConfirm = async function () {
   const code = (document.getElementById("forgot-code")?.value || "").trim();
   const new_password = document.getElementById("forgot-new-pass")?.value || "";
   if (!email || !code || new_password.length < 8) {
-    return toast("Veuillez saisir votre email, le code à 6 chiffres et un nouveau mot de passe (8 caractères min).", "error");
+    return toast("Saisis ton email, le code à 6 chiffres et un nouveau mot de passe (8 caractères min).", "error");
   }
   setSyncStatus(true, "Réinitialisation...");
   try {
@@ -225,7 +225,7 @@ window.submitChangeMyPassword = async function () {
   const confirm_password = document.getElementById("chg-conf-pass")?.value || "";
   const msgEl = document.getElementById("chg-pass-msg");
   if (!current_password || new_password.length < 8) {
-    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisissez votre mot de passe actuel et un nouveau (8 caractères min).</span>`;
+    if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Saisis ton mot de passe actuel et un nouveau (8 caractères min).</span>`;
     return;
   }
   if (new_password !== confirm_password) {
@@ -239,7 +239,7 @@ window.submitChangeMyPassword = async function () {
     document.getElementById("chg-cur-pass").value = "";
     document.getElementById("chg-new-pass").value = "";
     document.getElementById("chg-conf-pass").value = "";
-    if (msgEl) msgEl.innerHTML = `<span style="color:#34D399;">✅ Mot de passe modifié. Vos autres appareils ont été déconnectés.</span>`;
+    if (msgEl) msgEl.innerHTML = `<span style="color:#34D399;">✅ Mot de passe modifié. Tes autres appareils ont été déconnectés.</span>`;
   } catch (e) {
     if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ ${escapeHtml(e.message)}</span>`;
   }
@@ -251,7 +251,7 @@ window.submitBetaRegister = async function () {
   const email = document.getElementById("reg-email").value.trim();
   const password = document.getElementById("reg-pass").value;
   if (!invite_code) return toast("Le code d'invitation Bêta est requis.", "error");
-  if (!email || password.length < 8) return toast("Veuillez saisir un email valide et un mot de passe (8 caractères min).", "error");
+  if (!email || password.length < 8) return toast("Saisis un email valide et un mot de passe (8 caractères min).", "error");
   setSyncStatus(true, "Inscription...");
   try {
     const res = await apiCall("auth_register", { invite_code, display_name, email, password });
@@ -272,7 +272,7 @@ window.submitBetaRegister = async function () {
 };
 
 window.exportLibraryCsv = function () {
-  if (!state.books.length) return toast("Votre bibliothèque est vide.", "error");
+  if (!state.books.length) return toast("Ta bibliothèque est vide.", "error");
   const cols = [
     "title", "author", "series_name", "series_volume", "status", "page_count", "current_page",
     "audio_duration_minutes", "audio_current_minutes", "format", "genres", "fantasy_subgenres", "tags",
@@ -325,13 +325,13 @@ window.submitBetaFeedback = async function () {
   const statusEl = document.getElementById("fb-status-msg");
   const message = (msgEl?.value || "").trim();
   if (message.length < 3) {
-    if (statusEl) statusEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Écrivez au moins quelques mots.</span>`;
+    if (statusEl) statusEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ Écris au moins quelques mots.</span>`;
     return;
   }
   try {
     await apiCall("submit_feedback", { category: cat, message });
     if (msgEl) msgEl.value = "";
-    if (statusEl) statusEl.innerHTML = `<span style="color:#34D399;">✅ Merci ! Votre retour a bien été transmis.</span>`;
+    if (statusEl) statusEl.innerHTML = `<span style="color:#34D399;">✅ Merci ! Ton retour a bien été transmis.</span>`;
   } catch (e) {
     if (statusEl) statusEl.innerHTML = `<span style="color:#FCA5A5;">⚠️ ${escapeHtml(e.message)}</span>`;
   }
@@ -386,8 +386,8 @@ window.openAccountModal = function () {
             <option value="Bug">Bug / problème</option>
             <option value="Coup de cœur">Coup de cœur</option>
           </select>
-          <label for="fb-message">Votre message</label>
-          <textarea id="fb-message" rows="3" placeholder="Décrivez votre idée ou le problème rencontré…"></textarea>
+          <label for="fb-message">Ton message</label>
+          <textarea id="fb-message" rows="3" placeholder="Décris ton idée ou le problème rencontré…"></textarea>
           <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="window.submitBetaFeedback()">Envoyer</button>
           <div id="fb-status-msg" style="margin-top:6px;font-size:0.8rem;"></div>
         </div>
@@ -562,7 +562,7 @@ window.saveAdminBetaSettings = async function () {
 };
 
 window.adminResetUserPass = async function (targetId, name) {
-  const newPass = await promptDialog("Communiquez-le à la personne : elle pourra le changer ensuite.", { title: `Nouveau mot de passe pour ${name}`, label: "Mot de passe temporaire (8 caractères min.)", type: "text" });
+  const newPass = await promptDialog("Communique-le à la personne : elle pourra le changer ensuite.", { title: `Nouveau mot de passe pour ${name}`, label: "Mot de passe temporaire (8 caractères min.)", type: "text" });
   if (!newPass || newPass.trim().length < 8) return;
   try {
     await apiCall("admin_reset_password", { target_user_id: targetId, new_password: newPass.trim() });
@@ -579,7 +579,7 @@ window.adminDeleteUser = async function (targetId, name) {
 };
 
 window.deleteMyBetaAccount = async function () {
-  const password = await promptDialog("Votre compte, vos livres, sessions et notes seront définitivement effacés. Pensez à exporter vos données avant.", { title: "Supprimer mon compte", label: "Mot de passe", type: "password", confirmLabel: "Supprimer définitivement" });
+  const password = await promptDialog("Ton compte, tes livres, sessions et notes seront définitivement effacés. Pense à exporter tes données avant.", { title: "Supprimer mon compte", label: "Mot de passe", type: "password", confirmLabel: "Supprimer définitivement" });
   if (!password) return;
   try {
     await apiCall("delete_my_account", { password });
@@ -590,7 +590,7 @@ window.deleteMyBetaAccount = async function () {
 };
 
 window.logoutEverywhere = async function () {
-  if (!(await confirmDialog("Vous devrez vous reconnecter sur chaque appareil, y compris celui-ci.", { title: "Déconnecter tous vos appareils ?", confirmLabel: "Déconnecter" }))) return;
+  if (!(await confirmDialog("Tu devras te reconnecter sur chaque appareil, y compris celui-ci.", { title: "Déconnecter tous tes appareils ?", confirmLabel: "Déconnecter" }))) return;
   try {
     await apiCall("auth_logout_everywhere", {});
   } catch {}
@@ -599,7 +599,7 @@ window.logoutEverywhere = async function () {
 
 window.logoutUser = async function (force = false) {
   const waiting = window.pendingCount ? window.pendingCount() : 0;
-  if (!force && waiting > 0 && !(await confirmDialog(`${waiting} enregistrement(s) n'ont pas encore été envoyés (hors ligne). Ils seront perdus si vous vous déconnectez maintenant.`, { title: "Se déconnecter quand même ?", confirmLabel: "Se déconnecter", danger: true }))) {
+  if (!force && waiting > 0 && !(await confirmDialog(`${waiting} enregistrement(s) n'ont pas encore été envoyés (hors ligne). Ils seront perdus si tu te déconnectes maintenant.`, { title: "Se déconnecter quand même ?", confirmLabel: "Se déconnecter", danger: true }))) {
     return;
   }
   window.closeModal();

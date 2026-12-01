@@ -220,8 +220,8 @@ function renderStatsSummaryTab() {
     box.innerHTML = `
       <div class="card empty-state">
         <div class="empty-state-icon">${icon("chart", { size: 30 })}</div>
-        <h3>Vos statistiques apparaîtront ici</h3>
-        <p>Lancez le chrono pendant votre lecture ou importez votre historique Goodreads / Babelio pour voir vos chiffres dès maintenant.</p>
+        <h3>Tes statistiques apparaîtront ici</h3>
+        <p>Lance le chrono pendant ta lecture ou importe ton historique Goodreads / Babelio pour voir tes chiffres dès maintenant.</p>
         <div class="empty-state-actions">
           <button class="btn btn-primary" onclick="window.switchTab('reading')">${icon("play")} Lancer une session</button>
           <button class="btn" onclick="window.openCsvImportModal()">${icon("upload")} Importer un CSV</button>
@@ -243,7 +243,7 @@ function renderStatsSummaryTab() {
     : "Pas encore de lecture cette semaine";
   const heroSub = week.minutes > 0
     ? `${week.pages} pages${trend !== null ? ` · ${trend >= 0 ? "+" : ""}${trend} % vs semaine passée` : ""}`
-    : "Lancez le chrono : quelques minutes suffisent.";
+    : "Lance le chrono : quelques minutes suffisent.";
 
   // --- Anneaux d'objectifs
   const bookPct = goalBooks > 0 ? Math.round((finishedYear.length / goalBooks) * 100) : 0;
@@ -303,10 +303,10 @@ function renderStatsSummaryTab() {
       ${ringHtml(bookPct, "#A78BFA", `${finishedYear.length}${goalBooks ? ` / ${goalBooks}` : ""}`, `Livres ${now.getFullYear()}`)}
       ${ringHtml(minPct, "#34D399", `${today.minutes} / ${goalMin} min`, "Aujourd'hui")}
     </div>
-    ${goalBooks > 0 && finishedYear.length > 0 && finishedYear.length < goalBooks ? `<div class="ring-note">Au rythme actuel, vous finirez environ <b>${projected}</b> livres en ${now.getFullYear()}.</div>` : ""}
+    ${goalBooks > 0 && finishedYear.length > 0 && finishedYear.length < goalBooks ? `<div class="ring-note">Au rythme actuel, tu finiras environ <b>${projected}</b> livres en ${now.getFullYear()}.</div>` : ""}
 
     <div class="card">
-      <div class="card-title">Votre semaine</div>
+      <div class="card-title">Ta semaine</div>
       <div class="week-bars" role="img" aria-label="${days.map((d) => `${d.label} ${d.minutes} minutes`).join(", ")}">
         ${days.map((d, i) => `
           <div class="week-bar">
@@ -701,7 +701,7 @@ function renderStatsRhythmTab() {
 
     <div class="chart-card">
       <div class="chart-title">Activité Journalière (Pages & Minutes)</div>
-      <div class="chart-sub">14 derniers jours actifs — Survolez ou touchez une barre pour voir les livres lus</div>
+      <div class="chart-sub">14 derniers jours actifs — Survole ou touche une barre pour voir les livres lus</div>
       <div id="plot-daily-activity" class="chart-box"></div>
     </div>
 
@@ -717,8 +717,8 @@ function renderStatsRhythmTab() {
       </div>
       ${palBooks.length > 0 ? `
         <div style="margin-top:8px;font-size:0.9rem;line-height:1.6;">
-          📄 <b>${pagesRemainingPal} pages</b> à lire pour terminer votre sélection mensuelle.<br/>
-          ⏱️ Temps estimé nécessaire : <b style="color:#38BDF8;">~${hoursNeeded.toFixed(1)} heures</b> (sur base de votre vitesse Focus de ${refFocusSpeed.toFixed(1)} p/h).<br/>
+          📄 <b>${pagesRemainingPal} pages</b> à lire pour terminer ta sélection mensuelle.<br/>
+          ⏱️ Temps estimé nécessaire : <b style="color:#38BDF8;">~${hoursNeeded.toFixed(1)} heures</b> (sur base de ta vitesse Focus de ${refFocusSpeed.toFixed(1)} p/h).<br/>
           📅 Objectif quotidien restant : <b style="color:#34D399;">${dailyPagesNeeded.toFixed(1)} pages / jour</b> pendant les ${daysLeft} jours restants ce mois-ci.
         </div>
       ` : `<div style="margin-top:6px;font-size:0.86rem;color:var(--muted);">Aucun livre non terminé dans la PAL de ce mois.</div>`}
@@ -858,7 +858,7 @@ function renderStatsCatalogTab(books) {
 
     <div class="chart-card">
       <div class="chart-title">Top 10 des Genres</div>
-      <div class="chart-sub">Survolez une barre pour voir les ouvrages associés</div>
+      <div class="chart-sub">Survole une barre pour voir les ouvrages associés</div>
       <div id="plot-genres" class="chart-box"></div>
     </div>
 
@@ -870,7 +870,7 @@ function renderStatsCatalogTab(books) {
 
     <div class="chart-card">
       <div class="chart-title">Top 15 des Tags & Tropes</div>
-      <div class="chart-sub">Treemap proportionnelle aux occurrences dans vos livres</div>
+      <div class="chart-sub">Treemap proportionnelle aux occurrences dans tes livres</div>
       <div id="plot-tags" class="chart-box"></div>
     </div>
 
@@ -1117,7 +1117,7 @@ function renderStatsRatingsTab(books) {
     </div>
 
     <div class="chart-card">
-      <div class="chart-title">Note Communauté vs Votre Note Personnelle</div>
+      <div class="chart-title">Note communauté vs ta note personnelle</div>
       <div class="chart-sub">Comparaison avec la ligne d'accord parfait (y = x)</div>
       <div id="plot-correlation" class="chart-box"></div>
     </div>
@@ -1189,7 +1189,7 @@ function renderStatsRatingsTab(books) {
           y: bothRated.map((b) => b.rating_global),
           text: bothRated.map((b) => `${b.title} (${b.author})`),
           marker: { size: 10, color: "#38BDF8" },
-          hovertemplate: "<b>%{text}</b><br>Communauté : %{x}/5<br>Votre note : %{y}/5<extra></extra>"
+          hovertemplate: "<b>%{text}</b><br>Communauté : %{x}/5<br>Ta note : %{y}/5<extra></extra>"
         },
         {
           type: "scatter",
@@ -1202,13 +1202,13 @@ function renderStatsRatingsTab(books) {
       ],
       getBasePlotlyLayout({
         xaxis: { title: "Note Communauté (/5)", range: [2.2, 5.1], gridcolor: "#334155" },
-        yaxis: { title: "Votre Note (/5)", range: [1.0, 5.2], gridcolor: "#334155" },
+        yaxis: { title: "Ta note (/5)", range: [1.0, 5.2], gridcolor: "#334155" },
         margin: { l: 48, r: 20, t: 15, b: 70 }
       }),
       { displayModeBar: false, responsive: true }
     );
   } else {
-    document.getElementById("plot-correlation").innerHTML = `<div style="text-align:center;color:var(--muted);padding:40px;">Ajoutez une note communauté sur vos livres notés pour voir la corrélation.</div>`;
+    document.getElementById("plot-correlation").innerHTML = `<div style="text-align:center;color:var(--muted);padding:40px;">Ajoute une note communauté sur tes livres notés pour voir la corrélation.</div>`;
   }
 }
 

@@ -92,13 +92,13 @@ export async function handleApiRequest(req) {
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error("[config]", err.message);
-      return { status: 500, data: { ok: false, error: "Le serveur est mal configuré. Réessayez plus tard." } };
+      return { status: 500, data: { ok: false, error: "Le serveur est mal configuré. Réessaie plus tard." } };
     }
     console.error("[api]", (req && req.query && req.query.action) || (req && req.body && req.body.action), err);
     // Indice de diagnostic : uniquement pour les erreurs de programmation JS (jamais pour les erreurs SQL ou réseau)
     const jsBug = err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError;
     const safe = jsBug ? `${err.name}: ${String(err.message).replace(/\s+/g, " ").slice(0, 120)}` : String((err && err.name) || "Error");
-    return { status: 500, data: { ok: false, error: `Erreur serveur inattendue (${safe}). Réessayez dans un instant.` } };
+    return { status: 500, data: { ok: false, error: `Erreur serveur inattendue (${safe}). Réessaie dans un instant.` } };
   }
 }
 
@@ -123,7 +123,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   await ensureSchema(connStr);
   const auth = await authenticateRequest(extractToken(headers), connStr, env);
   if (!auth) {
-    return { status: 401, data: { ok: false, auth_required: true, error: "Session expirée, veuillez vous reconnecter." } };
+    return { status: 401, data: { ok: false, auth_required: true, error: "Session expirée, reconnecte-toi." } };
   }
   const user = auth.user;
   const userId = user.uid;

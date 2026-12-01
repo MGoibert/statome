@@ -187,7 +187,7 @@ function renderSagasResultsHtml(resultsEl) {
 
   resultsEl.innerHTML = `
     <div style="font-size:0.78rem;color:var(--muted);margin-bottom:10px;"><b>${sagas.length}</b> saga(s) suivie(s)</div>
-    ${html || `<div style="text-align:center;color:var(--muted);padding:30px;">Aucune saga trouvée. Renseignez le champ « Série / Saga » sur vos livres !</div>`}
+    ${html || `<div style="text-align:center;color:var(--muted);padding:30px;">Aucune saga trouvée. Renseigne le champ « Série / Saga » sur tes livres !</div>`}
   `;
 }
 
@@ -459,7 +459,7 @@ window.openPalPickerModal = function (redraw = true) {
       <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
     </div>
     <div style="font-size:0.8rem;color:var(--muted);margin:6px 0 10px;">
-      Choisissez votre humeur : StaTome pioche 3 candidats dans votre bibliothèque « À lire ».
+      Choisis ton humeur : StaTome pioche 3 candidats dans ta bibliothèque « À lire ».
     </div>
 
     <div class="grid-2" style="gap:8px;margin-bottom:8px;">
@@ -494,7 +494,7 @@ window.openPalPickerModal = function (redraw = true) {
     </div>
 
     <div style="font-size:0.76rem;color:var(--muted);margin-bottom:8px;">
-      <b>${totalMatches}</b> livre(s) éligible(s) dans votre PAL :
+      <b>${totalMatches}</b> livre(s) éligible(s) dans ta PAL :
     </div>
 
     <div style="display:grid;gap:10px;margin-bottom:12px;">
@@ -530,7 +530,7 @@ window.openPalPickerModal = function (redraw = true) {
               </div>
             `;
           }).join("")
-        : `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.83rem;">Aucun livre « À lire » ne correspond à ces critères. Essayez d'élargir un filtre !</div>`
+        : `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.83rem;">Aucun livre « À lire » ne correspond à ces critères. Essaie d'élargir un filtre !</div>`
       }
     </div>
 
@@ -694,7 +694,7 @@ function renderReleasesRadarHtml(resultsEl) {
         <div style="min-width:0;flex:1;">
           <div style="font-weight:800;font-size:0.92rem;color:var(--primary-light);">📅 Radar des Sorties VF</div>
           <div style="font-size:0.76rem;color:var(--muted);margin-top:2px;">
-            Veille sur vos sagas commencées (${r.tracked_sagas_count || 0}) et vos auteurs suivis (${trackedAuthors.length}).
+            Veille sur tes sagas commencées (${r.tracked_sagas_count || 0}) et tes auteurs suivis (${trackedAuthors.length}).
           </div>
         </div>
         <button type="button" class="btn" style="padding:6px 10px;font-size:0.76rem;flex-shrink:0;" onclick="window.loadReleasesRadar(true)" ${state.radarLoading ? "disabled" : ""}>
@@ -715,7 +715,7 @@ function renderReleasesRadarHtml(resultsEl) {
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔔 ${escapeHtml(a.name)}</span>
                 <span style="cursor:pointer;color:#FCA5A5;font-weight:800;flex-shrink:0;" title="Ne plus suivre cet auteur" onclick="window.removeRadarAuthor('${escapeJsAttr(a.name)}')">✕</span>
               </span>
-            `).join("") || `<span style="font-size:0.75rem;color:var(--muted);">Aucun auteur suivi pour l'instant — recherchez un auteur ci-dessus ou cliquez sur « 🔔 Suivre » depuis la fiche d'un livre.</span>`}
+            `).join("") || `<span style="font-size:0.75rem;color:var(--muted);">Aucun auteur suivi pour l'instant — recherche un auteur ci-dessus ou touche « 🔔 Suivre » depuis la fiche d'un livre.</span>`}
           </div>
         </div>
       </details>
@@ -748,7 +748,7 @@ function renderReleasesRadarHtml(resultsEl) {
       ${upcoming.length === 0 && recent.length === 0 && !state.radarLoading ? `
         <div class="card" style="text-align:center;padding:26px 16px;color:var(--muted);font-size:0.84rem;">
           Aucune nouvelle parution VF non possédée détectée pour le moment.<br/>
-          <span style="font-size:0.76rem;">Vous pouvez rechercher et suivre vos auteurs favoris dans « 🔔 Gérer mes auteurs suivis » !</span>
+          <span style="font-size:0.76rem;">Tu peux rechercher et suivre tes auteurs favoris dans « 🔔 Gérer mes auteurs suivis » !</span>
         </div>
       ` : ""}
     ` : ""}
@@ -997,9 +997,9 @@ function renderLibraryResultsOnly() {
         ? ` • ${magInProg[0].is_hs ? `HS ${magInProg[0].number}` : `T.${magInProg[0].number}`} en cours`
         : "";
       const footer = isMag
-        ? `<div style="font-size:0.72rem;color:#FBBF24;margin-top:4px;">📰 ${magIssues.length} numéro(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${magInProg.length ? ` • ${magInProg.length} en cours` : ""}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer"}</div>`
+        ? `<div style="font-size:0.72rem;color:#FBBF24;margin-top:4px;">📰 ${magIssues.length} numéro(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${magInProg.length ? ` • ${magInProg.length} en cours` : ""}${magHs ? ` • ${magHs} HS` : ""}` : " — touche pour gérer"}</div>`
         : (isGraphic
-          ? `<div style="font-size:0.72rem;color:#E879F9;margin-top:4px;">🗯️ ${magIssues.length} tome(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${graphicInProgLbl}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer les tomes"}</div>`
+          ? `<div style="font-size:0.72rem;color:#E879F9;margin-top:4px;">🗯️ ${magIssues.length} tome(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${graphicInProgLbl}${magHs ? ` • ${magHs} HS` : ""}` : " — touche pour gérer les tomes"}</div>`
           : (st === "En cours"
             ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
                <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${escapeHtml(bookProgress(b).label)} (${pct}%)</div>`
@@ -1041,7 +1041,7 @@ function renderLibraryResultsOnly() {
       ${showPickerHint ? `<button class="btn" style="padding:5px 10px;font-size:0.75rem;color:var(--primary-light);border-color:rgba(129,140,248,0.4);" onclick="window.openPalPickerModal(true)">🎲 Que lire maintenant ?</button>` : ""}
     </div>
     <div class="lib-grid">
-      ${cardsHtml || `<div style="text-align:center;color:var(--muted);padding:30px;">Aucun livre ne correspond à vos filtres.</div>`}
+      ${cardsHtml || `<div style="text-align:center;color:var(--muted);padding:30px;">Aucun livre ne correspond à tes filtres.</div>`}
     </div>
   `;
   autoProbeMissingMagazineAnchors(filtered);

@@ -272,7 +272,7 @@
         <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
       </div>
       <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;line-height:1.45;">
-        Importez en 1 clic vos livres depuis <b>Goodreads</b>, <b>The StoryGraph</b>, <b>Babelio</b> ou un fichier Excel/CSV. Les doublons déjà dans StaTome sont automatiquement ignorés.
+        Importe en 1 clic tes livres depuis <b>Goodreads</b>, <b>The StoryGraph</b>, <b>Babelio</b> ou un fichier Excel/CSV. Les doublons déjà dans StaTome sont automatiquement ignorés.
       </div>
 
       <input type="file" id="csv-import-file" accept=".csv,text/csv,text/plain" style="display:none;" onchange="window.handleCsvImportFile(event)" />
@@ -329,7 +329,7 @@
         previewEl.innerHTML = `
           <div style="padding:10px;border-radius:10px;background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.35);font-size:0.82rem;color:#6EE7B7;">
             ✅ Source détectée : <b>${esc(source)}</b>.<br/>
-            Tous les livres de ce fichier (${skippedDupes}) sont déjà présents dans votre bibliothèque !
+            Tous les livres de ce fichier (${skippedDupes}) sont déjà présents dans ta bibliothèque !
           </div>
         `;
         return;

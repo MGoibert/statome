@@ -602,7 +602,7 @@
         <button class="btn ${!canShare && total === 1 ? "btn-primary" : ""}" style="padding:9px;font-size:0.82rem;" onclick="window.downloadCurrentStorySlide()">⬇️ ${total > 1 ? "Télécharger cette slide" : "Télécharger PNG"}</button>
       </div>
       <div style="font-size:0.72rem;color:var(--muted);text-align:center;margin-top:7px;">
-        ${total > 1 ? "👈 Glissez horizontalement pour parcourir les slides • " : ""}Format HD 1080×1920 prêt pour Instagram / TikTok.
+        ${total > 1 ? "👈 Glisse horizontalement pour parcourir les slides • " : ""}Format HD 1080×1920 prêt pour Instagram / TikTok.
       </div>
     `, { replaceTop: true });
   }
@@ -699,7 +699,7 @@
     window.openModal(`
       <div style="text-align:center;padding:28px 14px;">
         <div style="font-size:2.4rem;margin-bottom:10px;">🎨</div>
-        <div style="font-weight:700;font-size:1rem;">Génération de votre Story HD...</div>
+        <div style="font-weight:700;font-size:1rem;">Génération de ta Story HD…</div>
         <div style="font-size:0.82rem;color:var(--muted);margin-top:6px;">${esc(label)}</div>
       </div>
     `, { push: true });

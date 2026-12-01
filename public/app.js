@@ -387,12 +387,12 @@ async function rawApiCall(action, payload) {
   try {
     data = await resp.json();
   } catch {
-    const err = new Error("Le serveur ne répond pas correctement. Réessayez.");
+    const err = new Error("Le serveur ne répond pas correctement. Réessaie.");
     err.network = resp.status >= 500;
     throw err;
   }
   if (resp.status === 401 || data.auth_required) {
-    const err = new Error(data.error || "Session expirée, veuillez vous reconnecter.");
+    const err = new Error(data.error || "Session expirée, reconnecte-toi.");
     err.authRequired = true;
     throw err;
   }
@@ -689,7 +689,7 @@ window.syncFromServer = async function (manual = false) {
     setSyncStatus(false, waiting > 0 ? `Hors ligne · ${waiting} en attente` : "Hors ligne");
     if (manual) {
       toast(err.network
-        ? "Pas de connexion pour le moment. Vos lectures restent sur cet appareil et seront envoyées automatiquement."
+        ? "Pas de connexion pour le moment. Tes lectures restent sur cet appareil et seront envoyées automatiquement."
         : err.message, err.network ? "info" : "error", 4500);
     }
   }
@@ -1789,15 +1789,15 @@ window.openGoalsModal = function (tab = "goals") {
             : `<div class="streak-next">Palier maximal atteint, bravo !</div>`}
           ${isWeekly
             ? `<div class="streak-next">Cette semaine : <b>${g.sg.thisWeekDays}</b> / ${g.sg.weeklyTarget} jours lus</div>`
-            : (g.sg.readToday ? `<div class="streak-next" style="color:#6EE7B7;">Flamme entretenue aujourd'hui</div>` : `<div class="streak-next" style="color:#FCD34D;">Lisez un peu aujourd'hui pour entretenir la flamme</div>`)}
+            : (g.sg.readToday ? `<div class="streak-next" style="color:#6EE7B7;">Flamme entretenue aujourd'hui</div>` : `<div class="streak-next" style="color:#FCD34D;">Lis un peu aujourd'hui pour entretenir la flamme</div>`)}
         </div>
       </div>
       ${isWeekly ? `
         <div class="goal-help">
-          Une semaine est validée dès que vous lisez
+          Une semaine est validée dès que tu lis
           <input class="goal-target" type="number" id="goal-weekly-days" min="1" max="7" value="${cfg.weekly_days_target || 4}" aria-label="Jours par semaine" onchange="window.updateWeeklyDaysTarget(this.value)" />
           jours sur 7.
-        </div>` : `<div class="goal-help">Un jour de lecture de plus et la flamme grandit. Vous avez jusqu'à minuit.</div>`}
+        </div>` : `<div class="goal-help">Un jour de lecture de plus et la flamme grandit. Tu as jusqu'à minuit.</div>`}
     </div>
 
     <div class="goal-section">

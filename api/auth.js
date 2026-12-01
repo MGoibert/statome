@@ -170,7 +170,7 @@ function clientIp(headers) {
 
 export const isRateLimited = isRateLimitedDb;
 
-const TOO_MANY = httpError(429, "Trop de tentatives. Patientez quelques minutes avant de réessayer.");
+const TOO_MANY = httpError(429, "Trop de tentatives. Patiente quelques minutes avant de réessayer.");
 
 // ------------------------------------------
 // Réglages Bêta
@@ -230,7 +230,7 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
     }
     const email = String(body.email || "").trim().toLowerCase();
     const pwIssue = passwordProblem(body.password);
-    if (!email.includes("@")) return httpError(400, "Veuillez saisir un email valide.");
+    if (!email.includes("@")) return httpError(400, "Saisis un email valide.");
     if (pwIssue) return httpError(400, pwIssue);
     const rows = await neonQuery(
       connStr,
@@ -262,11 +262,11 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
 
   if (action === "auth_forgot_request") {
     const email = String(body.email || "").trim().toLowerCase();
-    if (!email.includes("@")) return httpError(400, "Veuillez saisir une adresse email valide.");
+    if (!email.includes("@")) return httpError(400, "Saisis une adresse email valide.");
     if (await isRateLimited(connStr, `forgot:ip:${ip}`, 5, 3600)) return TOO_MANY;
     const resendKey = (env && env.RESEND_API_KEY) || "";
     if (!resendKey) {
-      return httpError(503, "L'envoi d'email n'est pas encore activé. Contactez le support pour réinitialiser votre mot de passe.");
+      return httpError(503, "L'envoi d'email n'est pas encore activé. Contacte le support pour réinitialiser ton mot de passe.");
     }
     const rows = await neonQuery(
       connStr,
@@ -294,18 +294,18 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
           body: JSON.stringify({
             from: fromAddr,
             to: [u.email],
-            subject: "StaTome — Votre code de réinitialisation",
+            subject: "StaTome — Ton code de réinitialisation",
             html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:14px;">
               <h2 style="margin:0 0 12px;color:#818cf8;">StaTome</h2>
               <p>Bonjour ${escapeEmailHtml(u.display_name || "")},</p>
-              <p>Voici votre code à 6 chiffres pour réinitialiser votre mot de passe (valable <b>15 minutes</b>) :</p>
+              <p>Voici ton code à 6 chiffres pour réinitialiser ton mot de passe (valable <b>15 minutes</b>) :</p>
               <div style="font-size:32px;font-weight:800;letter-spacing:8px;text-align:center;padding:16px;margin:18px 0;background:#1e293b;border-radius:10px;color:#38bdf8;">${code}</div>
-              <p style="font-size:12px;color:#94a3b8;">Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.</p>
+              <p style="font-size:12px;color:#94a3b8;">Si tu n'es pas à l'origine de cette demande, ignore simplement cet email.</p>
             </div>`
           })
         });
         if (!emailResp.ok) {
-          return httpError(502, "Impossible d'envoyer l'email pour le moment. Réessayez plus tard.");
+          return httpError(502, "Impossible d'envoyer l'email pour le moment. Réessaie plus tard.");
         }
       }
     }
@@ -318,19 +318,19 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
   if (action === "auth_forgot_confirm") {
     const email = String(body.email || "").trim().toLowerCase();
     const code = String(body.code || "").replace(/\D/g, "");
-    if (!email || code.length !== 6) return httpError(400, "Veuillez saisir votre email et le code à 6 chiffres reçu.");
+    if (!email || code.length !== 6) return httpError(400, "Saisis ton email et le code à 6 chiffres reçu.");
     const pwIssue = passwordProblem(body.new_password);
     if (pwIssue) return httpError(400, pwIssue);
     if (await isRateLimited(connStr, `forgot_confirm:ip:${ip}`, 15, 3600)) return TOO_MANY;
     const rows = await neonQuery(connStr, "SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1", [email]);
     const u = rows[0];
     if (!u || !u.reset_code_hash || !u.reset_code_expires_at) {
-      return httpError(400, "Code invalide ou expiré. Demandez un nouveau code.");
+      return httpError(400, "Code invalide ou expiré. Demande un nouveau code.");
     }
     const expMs = new Date(u.reset_code_expires_at).getTime();
     if (isNaN(expMs) || Date.now() > expMs || Number(u.reset_attempts || 0) >= 5) {
       await neonQuery(connStr, "UPDATE users SET reset_code_hash = NULL, reset_code_expires_at = NULL, reset_attempts = 0 WHERE id = $1", [Number(u.id)]);
-      return httpError(400, "Code expiré ou trop de tentatives. Demandez un nouveau code.");
+      return httpError(400, "Code expiré ou trop de tentatives. Demande un nouveau code.");
     }
     const providedBuf = crypto.createHash("sha256").update(code).digest();
     const storedBuf = Buffer.from(String(u.reset_code_hash), "hex");
@@ -367,7 +367,7 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
       return httpError(403, "Code d'invitation invalide.");
     }
     const email = String(body.email || "").trim().toLowerCase();
-    if (!email.includes("@")) return httpError(400, "Veuillez saisir un email valide.");
+    if (!email.includes("@")) return httpError(400, "Saisis un email valide.");
     const pwIssue = passwordProblem(body.password);
     if (pwIssue) return httpError(400, pwIssue);
     const rows = await neonQuery(
@@ -378,7 +378,7 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
        RETURNING id, email, display_name, is_admin, plan, token_version`,
       [email, hashPassword(body.password), String(body.display_name || email.split("@")[0]).trim()]
     );
-    if (!rows.length) return httpError(400, "Impossible de créer un compte avec cet email. Essayez de vous connecter.");
+    if (!rows.length) return httpError(400, "Impossible de créer un compte avec cet email. Essaie de te connecter.");
     return sessionResponse(rows[0], connStr, env);
   }
 
@@ -410,7 +410,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
     const rawCat = String(body.category || "Idée").trim();
     const category = ["Idée", "Bug", "Coup de cœur"].includes(rawCat) ? rawCat : "Idée";
     const message = String(body.message || "").trim().slice(0, 2000);
-    if (message.length < 3) return httpError(400, "Veuillez écrire un message (3 caractères minimum).");
+    if (message.length < 3) return httpError(400, "Écris un message (3 caractères minimum).");
     await neonQuery(
       connStr,
       "INSERT INTO beta_feedback (user_id, user_email, user_name, category, message) VALUES ($1, $2, $3, $4, $5)",
@@ -421,7 +421,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
 
   if (action === "auth_change_password") {
     const pwIssue = passwordProblem(body.new_password);
-    if (!body.current_password) return httpError(400, "Saisissez votre mot de passe actuel.");
+    if (!body.current_password) return httpError(400, "Saisis ton mot de passe actuel.");
     if (pwIssue) return httpError(400, pwIssue);
     const rows = await neonQuery(connStr, "SELECT password_hash FROM users WHERE id = $1 LIMIT 1", [userId]);
     if (!rows.length || !verifyPassword(String(body.current_password), rows[0].password_hash)) {
@@ -443,7 +443,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
   }
 
   if (action === "delete_my_account") {
-    if (isAdmin) return httpError(400, "Un compte administrateur ne peut pas se supprimer lui-même. Retirez d'abord ses droits.");
+    if (isAdmin) return httpError(400, "Un compte administrateur ne peut pas se supprimer lui-même. Retire d'abord ses droits.");
     const rows = await neonQuery(connStr, "SELECT password_hash FROM users WHERE id = $1 LIMIT 1", [userId]);
     if (!rows.length || !verifyPassword(String(body.password || ""), rows[0].password_hash)) {
       return httpError(401, "Mot de passe incorrect.");
@@ -544,7 +544,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
 
   if (action === "admin_delete_user") {
     const targetId = Number(body.target_user_id);
-    if (!targetId || targetId === userId) return httpError(400, "Impossible de supprimer votre propre compte d'ici.");
+    if (!targetId || targetId === userId) return httpError(400, "Impossible de supprimer ton propre compte d'ici.");
     const target = await neonQuery(connStr, "SELECT is_admin FROM users WHERE id = $1", [targetId]);
     if (target[0] && pgBool(target[0].is_admin)) return httpError(400, "Impossible de supprimer un compte administrateur.");
     await deleteUserEverywhere(connStr, targetId);

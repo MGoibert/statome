@@ -34,7 +34,7 @@ function renderReadingView() {
         <div class="empty-state-icon">${icon("book-open", { size: 30 })}</div>
         ${isNewReader ? `
           <h3>Bienvenue sur StaTome</h3>
-          <p>Commencez par ajouter vos livres : scannez un code-barres, cherchez un titre, ou importez votre bibliothèque Goodreads, StoryGraph ou Babelio.</p>
+          <p>Commence par ajouter tes livres : scanne un code-barres, cherche un titre, ou importe ta bibliothèque Goodreads, StoryGraph ou Babelio.</p>
           <div class="empty-state-actions">
             <button class="btn btn-primary" onclick="window.switchTab('add');window.setAddMode('camera')">${icon("scan")} Scanner un livre</button>
             <button class="btn" onclick="window.switchTab('add');window.setAddMode('search')">${icon("search")} Chercher un titre</button>
@@ -42,7 +42,7 @@ function renderReadingView() {
           </div>
         ` : `
           <h3>Aucune lecture en cours</h3>
-          <p>Choisissez votre prochaine lecture pour lancer le chrono.</p>
+          <p>Choisis ta prochaine lecture pour lancer le chrono.</p>
           ${toRead.length > 0 ? `
             <div class="empty-state-actions">
               ${toRead.map((b) => `<button class="btn" onclick="window.startPickedBook(${b.id})">${icon("play")} ${escapeHtml(b.title)}</button>`).join("")}
@@ -166,7 +166,7 @@ function renderReadingView() {
     const nextNum = window.nextGraphicTomeNumber(book);
     graphicTomeBannerHtml = `
       <div class="series-uptodate">
-        <div><b>Tous vos tomes sont lus.</b> Le tome ${nextNum} est sorti ?</div>
+        <div><b>Tous tes tomes sont lus.</b> Le tome ${nextNum} est sorti ?</div>
         <div class="series-uptodate-actions">
           <button type="button" class="btn btn-primary" onclick="window.addNextGraphicTome(${book.id})">${icon("plus", { size: 16 })} Commencer le tome ${nextNum}</button>
           <button type="button" class="btn" onclick="window.quickUpdateBookStatus(${book.id}, 'Terminé')">${icon("check", { size: 16 })} Série finie</button>
@@ -207,7 +207,7 @@ function renderReadingView() {
   const timerColor = isRunning ? "#34D399" : (curSec > 0 ? "#F59E0B" : "#F8FAFC");
   const statusText = isRunning
     ? (isAudio ? "Écoute en cours" : (isFoc ? "Lecture en cours · Focus" : "Lecture en cours · Détente"))
-    : (curSec > 0 ? "En pause : reprenez ou enregistrez" : "Prêt à démarrer");
+    : (curSec > 0 ? "En pause : reprends ou enregistre" : "Prêt à démarrer");
 
   let validationHtml = "";
   if (!isRunning && curSec > 0) {
@@ -301,8 +301,8 @@ function renderReadingView() {
     : useAudioTracking
     ? `<b>${formatAudioHM(audioMinsLeft)}</b> d'écoute restantes`
     : (isAudio
-      ? "Ajoutez la durée totale dans la fiche pour suivre l'écoute en heures."
-      : `<b>${pagesLeft} p.</b> restantes · environ <b>${estFocusStr}</b> à votre rythme <span class="muted-help" title="${escapeHtml(chillHint)}">(${Math.round(refFocusSpeed)} p/h)</span>`);
+      ? "Ajoute la durée totale dans la fiche pour suivre l'écoute en heures."
+      : `<b>${pagesLeft} p.</b> restantes · environ <b>${estFocusStr}</b> à ton rythme <span class="muted-help" title="${escapeHtml(chillHint)}">(${Math.round(refFocusSpeed)} p/h)</span>`);
 
   el.innerHTML = `
     ${renderStreakGoalsBannerHtml()}
@@ -340,14 +340,14 @@ function renderReadingView() {
       </div>
       <div class="mode-hint">
         ${isGraphicBook
-          ? "Manga / BD : compte dans vos objectifs, sans fausser votre vitesse de lecture."
+          ? "Manga / BD : compte dans tes objectifs, sans fausser ta vitesse de lecture."
           : (isFoc
-            ? "Lecture concentrée : sert à calculer votre vitesse."
-            : "Lecture fragmentée (transports, interruptions) : vos pages comptent, votre vitesse n'est pas faussée.")}
+            ? "Lecture concentrée : sert à calculer ta vitesse."
+            : "Lecture fragmentée (transports, interruptions) : tes pages comptent, ta vitesse n'est pas faussée.")}
       </div>
     ` : `
       <div class="mode-hint" style="margin-bottom:10px;">
-        Écoute audio : compte dans vos objectifs, sans fausser votre vitesse de lecture.
+        Écoute audio : compte dans tes objectifs, sans fausser ta vitesse de lecture.
       </div>
     `}
 

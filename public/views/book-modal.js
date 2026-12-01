@@ -138,7 +138,7 @@ window.openFinishBookModal = function (bookId) {
       <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
     </div>
     <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
-      💡 Laissez tous les curseurs à 0.0 pour clôturer sans attribuer de note.
+      💡 Laisse tous les curseurs à 0.0 pour clôturer sans attribuer de note.
     </div>
 
     <label>Date de fin de lecture</label>
@@ -146,8 +146,8 @@ window.openFinishBookModal = function (bookId) {
 
     ${renderRatingSlidersHtml(book, "fin")}
 
-    <label>Votre avis & critique finale</label>
-    <textarea id="fin-review" rows="3" placeholder="Ce que vous avez pensé de cette œuvre...">${escapeHtml(book.final_review || "")}</textarea>
+    <label>Ton avis & critique finale</label>
+    <textarea id="fin-review" rows="3" placeholder="Ce que tu as pensé de cette œuvre…">${escapeHtml(book.final_review || "")}</textarea>
 
     ${(!isMagazineFormat(book.format) && authorOrderAgnosticKeyClient(book.author || "").length >= 3 && !/\b(inconnu|collectif|redaction|anonyme)\b/.test(authorOrderAgnosticKeyClient(book.author || ""))) ? `
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(129,140,248,0.35);cursor:pointer;color:var(--text);font-size:0.81rem;">
@@ -212,7 +212,7 @@ window.openQuickNoteModal = function (bookId) {
       </div>
     </div>
     <label>Contenu *</label>
-    <textarea id="m-note-content" rows="4" placeholder="Votre citation ou réflexion..."></textarea>
+    <textarea id="m-note-content" rows="4" placeholder="Ta citation ou réflexion…"></textarea>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
       <button class="btn btn-primary" onclick="window.saveQuickNote(${book.id})">💾 Enregistrer</button>
       <button class="btn" onclick="window.closeModal()">Fermer</button>
@@ -530,7 +530,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           <div style="background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.5);border-radius:10px;padding:10px;margin-bottom:8px;">
             <div style="font-weight:700;font-size:0.84rem;color:#FB7185;">⚠️ Numéro incohérent détecté (n° ${magRel.suspectNumber})</div>
             <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">
-              Le numéro actuel estimé est <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}). Le <b>n° ${magRel.suspectNumber}</b> ne semble pas encore paru (cliquez sur sa pastille ci-dessous pour le modifier ou le supprimer).
+              Le numéro actuel estimé est <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}). Le <b>n° ${magRel.suspectNumber}</b> ne semble pas encore paru (touche sa pastille ci-dessous pour le modifier ou le supprimer).
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
               <button type="button" class="btn btn-primary" style="padding:6px 11px;font-size:0.76rem;" onclick="window.quickAddExpectedMagazineIssue(${book.id}, 'À lire')">➕ Ajouter ${escapeHtml(nextLbl)}</button>
@@ -542,7 +542,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
         const nextLbl = magRel.nextNumber ? `n° ${magRel.nextNumber}` : "nouveau numéro";
         let dueWhen = "";
         if (magRel.hasAnchor) {
-          dueWhen = `Actuel estimé : <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}) • Votre dernier en liste : ${magRel.lastNumber !== null ? `<b>n° ${magRel.lastNumber}</b>` : "<i>aucun</i>"}.`;
+          dueWhen = `Actuel estimé : <b>n° ${magRel.currentEstNum}</b> (${escapeHtml(magRel.currentEstLabel)}) • Ton dernier en liste : ${magRel.lastNumber !== null ? `<b>n° ${magRel.lastNumber}</b>` : "<i>aucun</i>"}.`;
         } else {
           dueWhen = magRel.mode === "month"
             ? `Attendu : <b>${escapeHtml(magRel.nextLabel)}</b> (dernier : ${magRel.lastNumber ? `n° ${magRel.lastNumber}, ` : ""}${escapeHtml(magRel.lastLabel)}).`
@@ -572,7 +572,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       } else if (magRel.status === "needs_date") {
         releaseBannerHtml = `
           <div style="background:rgba(129,140,248,0.12);border:1px solid rgba(129,140,248,0.35);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:0.75rem;color:var(--muted);">
-            <div>📅 Indiquez un numéro repère et ${isMonthMode ? "son mois" : "sa date"} de parution ci-dessous pour activer l'alerte.</div>
+            <div>📅 Indique un numéro repère et ${isMonthMode ? "son mois" : "sa date"} de parution ci-dessous pour activer l'alerte.</div>
             ${magRel.lastNumber !== null ? `<button type="button" class="btn" style="margin-top:6px;padding:5px 10px;font-size:0.74rem;" onclick="window.markLatestIssueAsCurrent(${book.id})">✅ Le n° ${magRel.lastNumber} est celui de ${isMonthMode ? "ce mois-ci" : "cette semaine"}</button>` : ""}
           </div>
         `;
@@ -729,7 +729,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
 
       ${regIssues.length === 0 && hsIssues.length === 0 ? `
         <div style="text-align:center;color:var(--muted);font-size:0.82rem;padding:18px 8px;">
-          ${isGraphicBook ? "Aucun tome dans ce filtre. Ajoutez votre premier tome ou une plage ci-dessus !" : "Aucun numéro dans ce filtre. Ajoutez votre premier numéro ci-dessus !"}
+          ${isGraphicBook ? "Aucun tome dans ce filtre. Ajoute ton premier tome ou une plage ci-dessus !" : "Aucun numéro dans ce filtre. Ajoute ton premier numéro ci-dessus !"}
         </div>
       ` : ""}
     `;
@@ -835,7 +835,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       ${sagaBooks.length > 0 ? `
         <div style="margin-bottom:10px;padding:10px 12px;background:rgba(15,23,42,0.58);border-radius:11px;border:1px solid var(--border);">
           <div style="font-weight:700;font-size:0.8rem;color:var(--primary-light);margin-bottom:6px;">
-            🐉 Saga « ${escapeHtml(book.series_name)} » (${sagaBooks.length} dans votre biblio)
+            🐉 Saga « ${escapeHtml(book.series_name)} » (${sagaBooks.length} dans ta biblio)
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
             ${sagaBooks.map((sb) => {
@@ -941,7 +941,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
               <label style="margin:0;">Mon résumé (facultatif)</label>
               <button type="button" class="summary-toggle-btn" style="padding:0;" onclick="window.refreshBookSummary(${book.id})">Recharger le résumé éditeur</button>
             </div>
-            <textarea id="m-ed-summary" rows="3" style="margin-top:4px;" placeholder="Laissez vide pour afficher le résumé de l'éditeur.">${escapeHtml(book.summary || "")}</textarea>
+            <textarea id="m-ed-summary" rows="3" style="margin-top:4px;" placeholder="Laisse vide pour afficher le résumé de l'éditeur.">${escapeHtml(book.summary || "")}</textarea>
           ` : ""}
 
           <div class="grid-2" style="margin-top:4px;">
@@ -1017,8 +1017,8 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     tabBody = `
       
       ${renderRatingSlidersHtml(book, "ed")}
-      <label>Votre critique / avis final</label>
-      <textarea id="ed-final-review" rows="4" placeholder="Votre critique complète...">${escapeHtml(book.final_review || "")}</textarea>
+      <label>Ta critique / avis final</label>
+      <textarea id="ed-final-review" rows="4" placeholder="Ta critique complète…">${escapeHtml(book.final_review || "")}</textarea>
       <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.saveBookRatings(${book.id})">
         ${icon("check")} Enregistrer mon avis
       </button>
@@ -1048,7 +1048,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           <input type="number" id="md-note-chap" value="" placeholder="Opt." />
         </div>
       </div>
-      <textarea id="md-note-content" rows="2" style="margin-top:8px;" placeholder="Votre citation ou réflexion..."></textarea>
+      <textarea id="md-note-content" rows="2" style="margin-top:8px;" placeholder="Ta citation ou réflexion…"></textarea>
       <button class="btn btn-primary" style="width:100%;margin-top:8px;padding:9px;" onclick="window.addNoteFromDetail(${book.id})">
         Enregistrer la note
       </button>
@@ -1506,7 +1506,7 @@ window.addMagazineIssue = async function (bookId) {
   if (!book) return;
   const isGraphic = isGraphicSeriesFormat(book.format);
   const num = (document.getElementById("mag-add-num")?.value || "").trim();
-  if (!num) return toast(isGraphic ? "Veuillez saisir un numéro de tome (ex: 12)." : "Veuillez saisir un numéro (ex: 584).", "error");
+  if (!num) return toast(isGraphic ? "Saisis un numéro de tome (ex : 12)." : "Saisis un numéro (ex : 584).", "error");
   const is_hs = Boolean(document.getElementById("mag-add-hs")?.checked);
   const status = document.getElementById("mag-add-status")?.value || "À lire";
   const title = (document.getElementById("mag-add-title")?.value || "").trim();
@@ -1552,7 +1552,7 @@ window.addMagazineIssueRange = async function (bookId) {
   const status = document.getElementById("mag-range-status")?.value || "Terminé";
   const omitFinishDate = isGraphic && Boolean(document.getElementById("mag-range-past")?.checked);
   if (isNaN(from) || isNaN(to) || to < from || to - from > 200) {
-    return toast("Saisissez une plage valide (max 200 tomes/numéros à la fois).", "error");
+    return toast("Saisis une plage valide (max 200 tomes/numéros à la fois).", "error");
   }
   const issues = Array.isArray(book.magazine_issues) ? [...book.magazine_issues] : [];
   const existingNums = new Set(issues.filter((i) => !i.is_hs).map((i) => String(i.number)));
@@ -1679,7 +1679,7 @@ window.enrichGraphicSeriesVolumes = async function (bookId) {
     slot.innerHTML = `
       ${updatedCount > 0 ? `<div style="font-size:0.74rem;color:#34D399;margin-bottom:6px;">✅ ${updatedCount} tome(s) enrichi(s) avec leur nombre de pages réel !</div>` : ""}
       ${missing.length > 0 ? `
-        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:5px;">🆕 <b>${missing.length}</b> tome(s) paru(s) non encore dans votre liste :</div>
+        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:5px;">🆕 <b>${missing.length}</b> tome(s) paru(s) non encore dans ta liste :</div>
         <div style="display:grid;gap:5px;max-height:190px;overflow-y:auto;">
           ${missing.slice(0, 12).map((ev, i) => `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;background:rgba(15,23,42,0.7);border:1px solid var(--border);font-size:0.75rem;">
@@ -2000,7 +2000,7 @@ window.returnLoanedBook = async function (bookId) {
 window.startBookReread = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  if (!(await confirmDialog("Votre lecture précédente (date et note) sera archivée sans être écrasée.", { title: `Relire « ${book.title} » ?`, confirmLabel: "Démarrer la relecture" }))) {
+  if (!(await confirmDialog("Ta lecture précédente (date et note) sera archivée sans être écrasée.", { title: `Relire « ${book.title} » ?`, confirmLabel: "Démarrer la relecture" }))) {
     return;
   }
   const hist = Array.isArray(book.read_history) ? [...book.read_history] : [];

@@ -280,14 +280,14 @@ function renderAddView() {
             📸 Allumer la caméra pour scanner
           </button>
           <div style="font-size:0.82rem;color:var(--muted);margin-top:8px;">
-            Pointez la caméra vers le code-barres ISBN au dos du livre : la fiche se remplit toute seule !
+            Pointe la caméra vers le code-barres ISBN au dos du livre : la fiche se remplit toute seule !
           </div>
         ` : `
           <button class="btn btn-danger" style="width:100%;margin-bottom:8px;" onclick="window.stopBarcodeCamera()">
             🛑 Éteindre la caméra
           </button>
           <div style="font-size:0.8rem;color:var(--primary-light);margin-bottom:6px;">
-            📹 Visée en direct : placez le code-barres du livre face à l'objectif...
+            📹 Visée en direct : place le code-barres du livre face à l'objectif...
           </div>
         `}
         <div class="scanner-viewport" style="display:${state.cameraActive ? "block" : "none"};">
@@ -319,7 +319,7 @@ function renderAddView() {
           </div>
         ` : ""}
         <div id="scanner-slow-hint" style="display:${state.cameraActive && state.cameraSlowHint ? "block" : "none"};margin-top:8px;padding:8px 10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);border-radius:8px;font-size:0.8rem;color:#fde68a;text-align:left;">
-          💡 <b>Astuce :</b> passez en zoom <b>2x</b> en tenant le livre à 20 cm (pour une mise au point nette), ou utilisez le bouton <b>Photo</b> ci-dessous.
+          💡 <b>Astuce :</b> passe en zoom <b>2x</b> en tenant le livre à 20 cm (pour une mise au point nette), ou utilise le bouton <b>Photo</b> ci-dessous.
         </div>
         <div style="margin-top:10px;">
           <input type="file" id="barcode-photo-input" accept="image/*" capture="environment" style="display:none;" onchange="window.handleBarcodePhoto(event)" />
@@ -911,7 +911,7 @@ function formatCameraError(err) {
   if (isInApp) {
     return {
       title: "Navigateur intégré détecté (WhatsApp / Instagram...)",
-      hint: "Les navigateurs intégrés aux messageries bloquent souvent l'appareil photo. Ouvrez ce lien directement dans Safari (iPhone) ou Chrome (Android).",
+      hint: "Les navigateurs intégrés aux messageries bloquent souvent l'appareil photo. Ouvre ce lien directement dans Safari (iPhone) ou Chrome (Android).",
       tech: name || msg
     };
   }
@@ -925,27 +925,27 @@ function formatCameraError(err) {
   if (/NotAllowedError|PermissionDenied/i.test(name + " " + msg)) {
     return {
       title: "Accès à la caméra refusé",
-      hint: "Autorisez la caméra dans les réglages de Safari / Chrome (icône cadenas ou « Aa » dans la barre d'adresse), puis réessayez.",
+      hint: "Autorise la caméra dans les réglages de Safari / Chrome (icône cadenas ou « Aa » dans la barre d'adresse), puis réessaie.",
       tech: name || msg
     };
   }
   if (/NotFoundError|DevicesNotFound/i.test(name + " " + msg)) {
     return {
       title: "Aucune caméra détectée",
-      hint: "Votre appareil ne semble pas exposer de caméra compatible au navigateur.",
+      hint: "Ton appareil ne semble pas exposer de caméra compatible au navigateur.",
       tech: name || msg
     };
   }
   if (/NotReadableError|TrackStartError|AbortError/i.test(name + " " + msg)) {
     return {
       title: "Caméra déjà utilisée",
-      hint: "Une autre application utilise peut-être déjà la caméra. Fermez-la et réessayez.",
+      hint: "Une autre application utilise peut-être déjà la caméra. Ferme-la et réessaie.",
       tech: name || msg
     };
   }
   return {
     title: "Impossible de démarrer la caméra",
-    hint: "Essayez de recharger la page, d'ouvrir l'app dans Safari/Chrome, ou utilisez la recherche par titre.",
+    hint: "Essaie de recharger la page, d'ouvrir l'app dans Safari/Chrome, ou utilise la recherche par titre.",
     tech: name ? `${name}: ${msg}` : msg
   };
 }
@@ -1138,7 +1138,7 @@ window.handleBarcodePhoto = async function (event) {
       setSyncStatus(false, "Prêt");
       state.cameraError = {
         title: "Code détecté mais ce n'est pas un ISBN de livre",
-        hint: `Code lu : ${lastRawCode}. Photographiez bien le code-barres commençant par 978 ou 979.`,
+        hint: `Code lu : ${lastRawCode}. Photographie bien le code-barres commençant par 978 ou 979.`,
         tech: ""
       };
       renderAddView();
@@ -1149,7 +1149,7 @@ window.handleBarcodePhoto = async function (event) {
     setSyncStatus(false, "Prêt");
     state.cameraError = {
       title: "Code-barres non détecté sur la photo",
-      hint: "Prenez la photo à environ 15–20 cm pour qu'elle soit bien nette et sans reflet sur les barres, ou utilisez la recherche par titre.",
+      hint: "Prends la photo à environ 15–20 cm pour qu'elle soit bien nette et sans reflet sur les barres, ou utilise la recherche par titre.",
       tech: (err && err.message) || String(err || "")
     };
     renderAddView();
@@ -1644,7 +1644,7 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "", detectedPage
   const pagesArg = detectedPages && Number(detectedPages) > 0 ? Number(detectedPages) : "null";
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
-      <h3 style="margin:0;color:#FBBF24;">⚠️ Déjà dans votre bibliothèque</h3>
+      <h3 style="margin:0;color:#FBBF24;">⚠️ Déjà dans ta bibliothèque</h3>
       <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
     </div>
     <div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:12px;">
@@ -1657,13 +1657,13 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "", detectedPage
     <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;">
       ${isGraphic
         ? (detectedIssueNumber
-          ? `Cette série est déjà dans votre bibliothèque ! Voulez-vous ouvrir sa fiche pour ajouter le tome <b>${escapeHtml(detectedIssueNumber)}</b>${detectedPages ? ` (${Number(detectedPages)} p.)` : ""} ?`
-          : "Cette série Manga / BD existe déjà. Voulez-vous ouvrir sa fiche pour gérer ses tomes ?")
+          ? `Cette série est déjà dans ta bibliothèque ! Veux-tu ouvrir sa fiche pour ajouter le tome <b>${escapeHtml(detectedIssueNumber)}</b>${detectedPages ? ` (${Number(detectedPages)} p.)` : ""} ?`
+          : "Cette série Manga / BD existe déjà. Veux-tu ouvrir sa fiche pour gérer ses tomes ?")
         : (isMag
           ? (detectedIssueNumber
-            ? `Voulez-vous ouvrir la fiche existante pour y ajouter le numéro <b>${escapeHtml(detectedIssueNumber)}</b>, ou créer quand même une nouvelle fiche ?`
-            : "Cette revue existe déjà. Voulez-vous ouvrir sa fiche pour gérer ses numéros, ou créer quand même un doublon ?")
-          : "Ce livre est déjà enregistré. Voulez-vous ouvrir sa fiche existante ou continuer l'ajout malgré tout ?")}
+            ? `Veux-tu ouvrir la fiche existante pour y ajouter le numéro <b>${escapeHtml(detectedIssueNumber)}</b>, ou créer quand même une nouvelle fiche ?`
+            : "Cette revue existe déjà. Veux-tu ouvrir sa fiche pour gérer ses numéros, ou créer quand même un doublon ?")
+          : "Ce livre est déjà enregistré. Veux-tu ouvrir sa fiche existante ou continuer l'ajout malgré tout ?")}
     </div>
     <div style="display:flex;flex-direction:column;gap:8px;">
       <button type="button" class="btn btn-primary" onclick="window.openDuplicateExistingBook(${existing.id}, '${safeIssue}', ${pagesArg})">
@@ -1752,10 +1752,10 @@ function ensureDraftVisible(queryText = "", warnings = []) {
       ? "aucune clé API configurée (GOOGLE_BOOKS_API_KEY) : le quota anonyme de Google est épuisé"
       : (warnings.includes("google_books_quota")
         ? "quota de la clé atteint"
-        : `erreur de Google (${(errW || "").split(":")[1] || "motif inconnu"}) : vérifiez la clé et ses restrictions`);
+        : `erreur de Google (${(errW || "").split(":")[1] || "motif inconnu"}) : vérifie la clé et ses restrictions`);
     toast(`Admin : Google Books indisponible, ${why}.`, "error", 9000);
   } else if (!isCode) {
-    toast("Aucune information trouvée : vérifiez la fiche et complétez-la.", "info", 5500);
+    toast("Aucune information trouvée : vérifie la fiche et complète-la.", "info", 5500);
   }
   return true;
 }
@@ -1867,7 +1867,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
-    toast(`Informations complémentaires indisponibles${e && e.message ? ` (${e.status ? e.status + " : " : ""}${String(e.message).slice(0, 110)})` : ""} : vérifiez la fiche et complétez-la.`, "info", 7000);
+    toast(`Informations complémentaires indisponibles${e && e.message ? ` (${e.status ? e.status + " : " : ""}${String(e.message).slice(0, 110)})` : ""} : vérifie la fiche et complète-la.`, "info", 7000);
   }
 };
 
@@ -2020,7 +2020,7 @@ async function submitNewBookNow() {
   if (!d.title.trim()) return toast("Le titre du livre est obligatoire.", "error");
   const dupBook = findExistingLibraryDuplicate(d.title, d.isbn, d.series_name, d.series_volume);
   if (dupBook && state.confirmedDupTitle !== normalizeDupTitle(dupBook.title) && state.confirmedDupTitle !== normalizeDupTitle(d.title)) {
-    if (!(await confirmDialog(`« ${dupBook.title} » est déjà dans votre bibliothèque (${dupBook.status}).`, { title: "Ajouter un doublon ?", confirmLabel: "Ajouter quand même" }))) {
+    if (!(await confirmDialog(`« ${dupBook.title} » est déjà dans ta bibliothèque (${dupBook.status}).`, { title: "Ajouter un doublon ?", confirmLabel: "Ajouter quand même" }))) {
       return;
     }
   }

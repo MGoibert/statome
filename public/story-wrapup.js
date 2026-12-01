@@ -636,7 +636,7 @@
     const w = window.STATOME_WRAPUP.compute({ books, sessions: st.sessions || [], mode, now, goals: st.goals });
     if (!w.hasData) {
       window.closeModal();
-      toast(`Rien à raconter pour ${w.shortLabel} : lancez le chrono ou terminez un livre, puis revenez !`, "info", 5000);
+      toast(`Rien à raconter pour ${w.shortLabel} : lance le chrono ou termine un livre, puis reviens !`, "info", 5000);
       return;
     }
 
