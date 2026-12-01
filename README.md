@@ -36,8 +36,15 @@ app_suivi_lecture/
 │   │   ├── taxonomy.js     # Genres, sous-genres, tropes, statuts (navigateur + Worker)
 │   │   ├── text.js         # Outils texte communs (séries, résumés, normalisation) (navigateur + Worker)
 │   │   ├── utils.js        # Utilitaires navigateur (XSS, dates, Apple Books FR)
-│   │   └── ui.js           # Icônes SVG, toasts, boîtes de dialogue
-│   ├── views/              # reading, library, add-book, stats, book-modal, account-auth
+│   │   ├── ui.js           # Icônes SVG, toasts, boîtes de dialogue, couvertures
+│   │   ├── a11y.js         # Accessibilité appliquée à chaque écran (clavier, libellés, onglets)
+│   │   ├── charts.js       # Graphiques légers HTML/SVG des Stats (hors-ligne)
+│   │   ├── dna.js, gaming.js, wrapup.js  # ADN lecteur, niveaux/séries/succès/quêtes, bilans des stories
+│   ├── views/
+│   │   ├── reading.js, library.js, stats.js, account-auth.js
+│   │   ├── add-book.js     # Ajouter : vue et formulaire  (+ scanner.js, add-search.js)
+│   │   └── book-modal.js   # Fiche livre  (+ book-sessions.js, book-summary.js, book-volumes.js)
+│   ├── story-wrapup.js     # Stories du mois / de l'année
 │   ├── export-cards.js     # ADN lecteur & stories 1080×1920
 │   └── csv-import.js       # Import Goodreads / StoryGraph / Babelio / générique
 ├── scripts/                # dev-server, screenshots, stamp-version, dump-schema, check-syntax

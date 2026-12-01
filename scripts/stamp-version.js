@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const FILES = ["public/index.html", "public/sw.js", "public/manifest.json", "public/views/add-book.js"];
+const FILES = ["public/index.html", "public/sw.js", "public/manifest.json", "public/views/scanner.js"];
 
 export function stampVersion(rootDir, version) {
   const safe = String(version).replace(/[^0-9a-z]/gi, "").slice(0, 12) || "dev";
