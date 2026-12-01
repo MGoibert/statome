@@ -2177,9 +2177,18 @@ async function submitNewBookNow() {
 
   setSyncStatus(true, "Ajout...");
   try {
+    // Identifiant d'appareil (renvoi sans doublon) et numéro provisoire si le livre doit attendre le réseau
+    const tempId = -Date.now();
+    payload.client_uuid = newClientUuid();
+    payload._temp_id = tempId;
     const added = await apiCall("add_book", payload);
+    if (added && added.queued) {
+      window.addPendingLocalBook(payload, tempId);
+      toast("Pas de connexion : le livre est ajouté sur cet appareil et sera envoyé dès le retour du réseau.", "info", 6000);
+    }
     // Le résumé éditeur n'est pas stocké côté serveur : on le garde dans le cache local de l'appareil
-    if (added && added.id && (d.summary || "").trim()) window.setCachedSummary(added.id, d.summary.trim(), "Apple Books");
+    const bookIdForCache = added && added.queued ? tempId : added && added.id;
+    if (bookIdForCache && (d.summary || "").trim()) window.setCachedSummary(bookIdForCache, d.summary.trim(), "Apple Books");
     state.searchResults = [];
     state.autocompleteResults = [];
     state.extSearchQuery = "";

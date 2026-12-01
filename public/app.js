@@ -337,7 +337,7 @@ function getAuthUser() {
 // Les sessions et notes portent un `client_uuid` : un rejeu ne crée jamais de doublon côté serveur.
 const OUTBOX_KEY = "statome_outbox_v1";
 const QUEUEABLE_ACTIONS = new Set([
-  "add_session", "add_note", "update_book", "delete_session", "delete_note", "update_session", "update_note",
+  "add_book", "add_session", "add_note", "update_book", "delete_session", "delete_note", "update_session", "update_note",
   "save_goals", "save_radar_prefs", "save_timer", "clear_timer"
 ]);
 
@@ -418,6 +418,16 @@ async function apiCall(action, payload = null) {
       return { ok: true, queued: true };
     }
   }
+  // Livre ajouté hors-ligne puis supprimé avant l'envoi : on retire de la file son ajout et tout ce qui le concerne
+  if (action === "delete_book" && payload && Number(payload.book_id) < 0) {
+    const temp = Number(payload.book_id);
+    saveOutbox(loadOutbox().filter((op) => !(op.payload && (Number(op.payload.book_id) === temp || Number(op.payload._temp_id) === temp))));
+    state.books = state.books.filter((b) => b.id !== temp);
+    state.sessions = state.sessions.filter((s) => Number(s.book_id) !== temp);
+    state.notes = state.notes.filter((n) => Number(n.book_id) !== temp);
+    saveLocalCache();
+    return { ok: true, queued: true };
+  }
   // Corriger une session / note encore en file d'attente : on modifie directement l'envoi prévu
   if ((action === "update_session" || action === "update_note") && payload && payload.client_uuid) {
     const box = loadOutbox();
@@ -484,7 +494,11 @@ async function flushOutbox() {
     while (box.length > 0) {
       const op = box[0];
       try {
-        await rawApiCall(op.action, op.payload);
+        const res = await rawApiCall(op.action, op.payload);
+        // Livre créé hors-ligne : son numéro provisoire est remplacé partout par le vrai
+        if (op.action === "add_book" && op.payload && Number(op.payload._temp_id) < 0 && res && res.id) {
+          remapTempBookId(Number(op.payload._temp_id), Number(res.id));
+        }
       } catch (err) {
         if (err.network) return false;
         if (err.authRequired) throw err;
@@ -508,6 +522,45 @@ async function flushOutbox() {
   }
 }
 window.flushOutbox = flushOutbox;
+
+/** Remplace le numéro provisoire (négatif) d'un livre ajouté hors-ligne par son vrai numéro, partout. */
+function remapTempBookId(tempId, realId) {
+  const box = loadOutbox();
+  for (const op of box) {
+    if (op.payload && Number(op.payload.book_id) === tempId) op.payload.book_id = realId;
+  }
+  saveOutbox(box);
+  for (const b of state.books) if (b.id === tempId) { b.id = realId; delete b.pending; }
+  for (const s of state.sessions) if (Number(s.book_id) === tempId) s.book_id = realId;
+  for (const n of state.notes) if (Number(n.book_id) === tempId) n.book_id = realId;
+  if (Number(state.timer.bookId) === tempId) { state.timer.bookId = realId; saveLocalTimer(); }
+  if (Number(state.selectedBookId) === tempId) state.selectedBookId = realId;
+  if (Number(state.bookModalId) === tempId) state.bookModalId = realId;
+  try { if (window.moveCachedSummary) window.moveCachedSummary(tempId, realId); } catch {}
+  saveLocalCache();
+}
+
+/**
+ * Livre ajouté sans connexion : visible tout de suite (numéro provisoire négatif, marqué « en attente »),
+ * envoyé au retour du réseau.
+ */
+function addPendingLocalBook(payload, tempId) {
+  const arr = (v) => (Array.isArray(v) ? v : String(v || "").split(",").map((s) => s.trim()).filter(Boolean));
+  state.books.unshift({
+    ...payload,
+    id: tempId,
+    pending: true,
+    genres: arr(payload.genres),
+    tags: arr(payload.tags),
+    fantasy_subgenres: arr(payload.fantasy_subgenres),
+    current_page: Number(payload.current_page || 0),
+    page_count: Math.max(1, Number(payload.page_count || 1)),
+    magazine_issues: Array.isArray(payload.magazine_issues) ? payload.magazine_issues : [],
+    created_at: new Date().toISOString()
+  });
+  saveLocalCache();
+}
+window.addPendingLocalBook = addPendingLocalBook;
 
 window.addEventListener("online", () => window.syncFromServer(false));
 document.addEventListener("visibilitychange", () => {

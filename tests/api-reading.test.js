@@ -220,3 +220,12 @@ test("corriger une note : contenu, type et page ; une note vide est refusée", a
   assert.deepEqual([n.content, n.note_type, n.page_number], ["Version corrigée", "Commentaire", 15]);
   assert.equal((await c.call("update_note", { note_id: n.id, content: "   " })).status, 400);
 });
+
+test("ajout de livre rejoué (même client_uuid, ex. hors-ligne) : un seul livre créé", async () => {
+  const payload = { title: "Livre Hors Ligne", author: "A", page_count: 200, status: "Bibliothèque", client_uuid: "book-uuid-1" };
+  const a = await c.call("add_book", payload);
+  const b = await c.call("add_book", payload);
+  assert.equal(a.ok, true);
+  assert.equal(b.id, a.id);
+  assert.equal((await c.call("bootstrap")).books.filter((x) => x.title === "Livre Hors Ligne").length, 1);
+});

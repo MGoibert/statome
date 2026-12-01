@@ -971,6 +971,7 @@ function renderLibraryResultsOnly() {
       const pct = bookProgress(b).pct;
       const cover = renderCover({ url: b.cover_url, title: b.title, w: 64, h: 96, radius: 8 });
       const rating = b.rating_global ? `<span style="color:#FBBF24;font-size:0.78rem;font-weight:700;flex-shrink:0;">⭐ ${Number(b.rating_global).toFixed(2).replace(/\.?0+$/, "")}/5</span>` : "";
+      const pendingTag = b.pending ? `<span class="pending-tag" title="Ajouté sans connexion : sera envoyé au retour du réseau">en attente</span>` : "";
       const series = b.series_name
         ? `<div style="font-size:0.75rem;color:var(--primary-light);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(b.series_name)}${b.series_volume ? ` • T.${b.series_volume}` : ""}</div>`
         : "";
@@ -1016,7 +1017,7 @@ function renderLibraryResultsOnly() {
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;gap:4px;">
               <div style="display:flex;flex-wrap:wrap;gap:3px;align-items:center;min-width:0;">
                 <span class="status-badge" style="background:${col}22;color:${col};border:1px solid ${col}55;">${escapeHtml(st)}</span>
-                ${rereadTag}${magRelBadge}
+                ${rereadTag}${magRelBadge}${pendingTag}
               </div>
               ${rating}
             </div>

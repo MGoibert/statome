@@ -1183,6 +1183,15 @@ function setCachedSummary(bookId, text, source) {
 }
 window.setCachedSummary = setCachedSummary;
 
+/** Un livre ajouté hors-ligne reçoit son vrai numéro : son résumé mis de côté le suit. */
+window.moveCachedSummary = function (fromId, toId) {
+  const cache = readSummaryCache();
+  if (!cache[String(fromId)]) return;
+  cache[String(toId)] = cache[String(fromId)];
+  delete cache[String(fromId)];
+  try { localStorage.setItem(SUMMARY_CACHE_KEY, JSON.stringify(cache)); } catch {}
+};
+
 /** Résumé à afficher : personnel en priorité, sinon résumé éditeur en cache (avec sa source). */
 function getDisplaySummary(book) {
   if (!book) return null;

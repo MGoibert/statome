@@ -94,3 +94,39 @@ test("chrono : refus définitif du serveur → le chrono est restauré, rien n'e
   assert.equal(r.sessions, 0, "pas de session fantôme");
   assert.equal(r.pending, 0);
 });
+
+test("ajout de livre hors connexion : visible tout de suite, sessions possibles, envoyé une seule fois au retour du réseau", async () => {
+  const { page, errors } = ctx;
+  await login(page);
+  await setOffline(true);
+  const local = await page.evaluate(async () => {
+    window.switchTab("add");
+    window.resetAddDraft();
+    Object.assign(window.state.addDraft, { title: "Livre de Librairie Hors Ligne", author: "Autrice X", page_count: 250, status: "En cours" });
+    window.syncAddDraft = () => {};
+    await window.submitNewBook();
+    const b = window.state.books.find((x) => x.title === "Livre de Librairie Hors Ligne");
+    // on lit déjà dessus, toujours sans réseau
+    await window.recordSession({ bookId: b.id, startPage: 0, endPage: 20, durationMin: 15, isFocused: true });
+    return { id: b.id, pending: b.pending, queue: window.pendingCount() };
+  });
+  assert.ok(local.id < 0, "numéro provisoire");
+  assert.equal(local.pending, true);
+  assert.equal(local.queue, 2, "ajout + session en file");
+  await setOffline(false);
+  await page.evaluate(() => window.syncFromServer(false));
+  await wait(300);
+  const after = await page.evaluate(async () => {
+    const boot = await window.apiCall("bootstrap");
+    const books = boot.books.filter((b) => b.title === "Livre de Librairie Hors Ligne");
+    const s = boot.sessions.filter((x) => books[0] && x.book_id === books[0].id);
+    for (const b of books) await window.apiCall("delete_book", { book_id: b.id });
+    await window.syncFromServer(false);
+    return { count: books.length, sessions: s.length, realId: books[0] && books[0].id, queue: window.pendingCount() };
+  });
+  assert.equal(after.count, 1, "un seul livre créé");
+  assert.ok(after.realId > 0);
+  assert.equal(after.sessions, 1, "la session hors-ligne est rattachée au vrai livre");
+  assert.equal(after.queue, 0);
+  assert.deepEqual(errors, []);
+});

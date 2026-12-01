@@ -642,6 +642,12 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const checked = sanitizeBookFields(body);
     if (!checked.ok) return { status: 400, data: { ok: false, error: checked.error } };
     Object.assign(body, checked.data);
+    // Renvoi d'un ajout fait hors-ligne (même client_uuid) : on renvoie le livre déjà créé, sans doublon
+    const clientUuid = body.client_uuid ? String(body.client_uuid).slice(0, 64) : null;
+    if (clientUuid) {
+      const existing = await neonQuery(connStr, "SELECT id FROM books WHERE user_id = $1 AND client_uuid = $2 LIMIT 1", [userId, clientUuid]);
+      if (existing.length) return { status: 200, data: { ok: true, id: Number(existing[0].id), replayed: true } };
+    }
     const status = normalizeBookStatus(body.status);
     const { localDateStr } = computeLocalDayInfo(new Date().toISOString(), body.tz_offset_min);
     const genresJson = JSON.stringify(Array.isArray(body.genres) ? body.genres : parseJsonArray(body.genres || ""));
@@ -691,6 +697,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       ]
     );
     const newId = rows[0] ? Number(rows[0].id) : null;
+    if (newId && clientUuid) {
+      await neonQuery(connStr, "UPDATE books SET client_uuid = $1 WHERE id = $2 AND user_id = $3", [clientUuid, newId, userId]);
+    }
     if (newId && Array.isArray(body.magazine_issues) && body.magazine_issues.length > 0) {
       await saveBookVolumes(connStr, userId, newId, body.magazine_issues);
     }

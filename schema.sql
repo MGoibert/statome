@@ -1,4 +1,4 @@
--- StaTome — schéma PostgreSQL complet (version 8)
+-- StaTome — schéma PostgreSQL complet (version 9)
 -- Fichier GÉNÉRÉ par `npm run schema` à partir de api/migrations.js : ne pas modifier à la main.
 -- Les migrations s'appliquent automatiquement au démarrage du Worker (api/db.js → ensureSchema).
 
@@ -131,10 +131,12 @@ CREATE TABLE books (
   summary text,
   popularity_count integer,
   popularity_source text,
+  client_uuid text,
   CONSTRAINT fk_books_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT books_pkey PRIMARY KEY (id)
 );
 CREATE INDEX idx_books_user ON public.books USING btree (user_id);
+CREATE UNIQUE INDEX idx_books_user_client_uuid ON public.books USING btree (user_id, client_uuid) WHERE (client_uuid IS NOT NULL);
 
 CREATE TABLE catalog_cache (
   query_key text NOT NULL,

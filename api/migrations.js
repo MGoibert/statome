@@ -285,6 +285,15 @@ export const MIGRATIONS = [
       "ALTER TABLE active_timer ADD COLUMN IF NOT EXISTS session_started_ms DOUBLE PRECISION",
       "ALTER TABLE active_timer ADD COLUMN IF NOT EXISTS last_end_ms DOUBLE PRECISION"
     ]
+  },
+  {
+    version: 9,
+    name: "books_client_uuid",
+    statements: [
+      // Ajout de livre hors-ligne : identifiant fourni par l'appareil, pour qu'un renvoi ne crée jamais de doublon
+      "ALTER TABLE books ADD COLUMN IF NOT EXISTS client_uuid TEXT",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_books_user_client_uuid ON books(user_id, client_uuid) WHERE client_uuid IS NOT NULL"
+    ]
   }
 ];
 

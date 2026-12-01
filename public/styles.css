@@ -2181,3 +2181,5 @@ button.sync-badge {
 .carnet-type { font-weight: 800; color: var(--primary-light); }
 .carnet-actions { margin-left: auto; display: inline-flex; gap: 4px; }
 .btn-icon-sm { padding: 6px 8px; min-width: 32px; min-height: 32px; }
+
+.pending-tag { display: inline-block; font-size: 0.68rem; font-weight: 800; color: #fbbf24; border: 1px dashed rgba(251, 191, 36, 0.6); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: middle; }
