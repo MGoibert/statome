@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
   "/shared/dna.js?v=dev",
   "/shared/gaming.js?v=dev",
   "/shared/wrapup.js?v=dev",
+  "/shared/charts.js?v=dev",
   "/app.js?v=dev",
   "/views/reading.js?v=dev",
   "/views/library.js?v=dev",

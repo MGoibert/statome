@@ -119,7 +119,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Chart Card — Title in HTML so it NEVER overlaps with Plotly legends */
+/* Cartes de graphiques (shared/charts.js) */
 .chart-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -147,7 +147,6 @@ body {
 
 .chart-box {
   width: 100%;
-  min-height: 300px;
 }
 
 /* Book Zen Card */
@@ -2183,3 +2182,51 @@ button.sync-badge {
 .btn-icon-sm { padding: 6px 8px; min-width: 32px; min-height: 32px; }
 
 .pending-tag { display: inline-block; font-size: 0.68rem; font-weight: 800; color: #fbbf24; border: 1px dashed rgba(251, 191, 36, 0.6); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: middle; }
+
+/* ---------- Graphiques légers (shared/charts.js) ---------- */
+.ch-wrap { display: grid; gap: 10px; }
+.ch-empty { text-align: center; color: var(--muted); padding: 28px 10px; font-size: 0.86rem; }
+.ch-detail { min-height: 1.6em; font-size: 0.8rem; color: #cbd5e1; padding: 8px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.5); }
+.ch-detail ul { margin: 4px 0 0; padding-left: 18px; }
+.ch-detail li { margin: 1px 0; }
+.ch-hint { color: var(--muted); }
+.ch-barsh { display: grid; gap: 6px; }
+.ch-barh { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 2px 4px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ch-barh:hover, .ch-barh.is-picked { background: rgba(255, 255, 255, 0.05); }
+.ch-barh-label { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-barh-track { height: 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.ch-barh-fill { display: block; height: 100%; border-radius: 999px; }
+.ch-barh-value { font-size: 0.8rem; font-weight: 800; min-width: 1.6em; text-align: right; }
+.ch-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.75rem; color: var(--muted); }
+.ch-legend i, .ch-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.ch-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; align-items: end; height: 170px; }
+.ch-col { display: grid; grid-template-rows: 1fr auto; gap: 4px; height: 100%; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.ch-col:hover, .ch-col.is-picked { background: rgba(255, 255, 255, 0.05); }
+.ch-col-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 100%; }
+.ch-col-bar { width: 42%; max-width: 22px; border-radius: 4px 4px 0 0; }
+.ch-col-label { font-size: 0.66rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-donut-wrap { grid-template-columns: minmax(130px, 170px) 1fr; align-items: center; }
+.ch-donut-wrap .ch-detail { grid-column: 1 / -1; }
+.ch-donut { width: 100%; max-width: 170px; }
+.ch-arc { cursor: pointer; transition: stroke-width 0.15s; }
+.ch-arc:hover, .ch-arc.is-picked, .ch-arc:focus { stroke-width: 32; outline: none; }
+.ch-donut-total { fill: #f8fafc; font-size: 26px; font-weight: 900; }
+.ch-donut-sub { fill: #94a3b8; font-size: 11px; }
+.ch-donut-legend { display: grid; gap: 4px; min-width: 0; }
+.ch-leg { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px; min-height: 30px; padding: 2px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; }
+.ch-leg span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-leg:hover, .ch-leg.is-picked { background: rgba(255, 255, 255, 0.05); }
+.ch-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ch-chip { border: 1px solid; border-radius: 999px; padding: 5px 11px; color: inherit; font: inherit; cursor: pointer; }
+.ch-chip b { margin-left: 4px; opacity: 0.8; }
+.ch-chip.is-picked { outline: 2px solid #fbbf24; }
+.ch-radar { width: 100%; max-width: 360px; display: block; margin: 0 auto; }
+.ch-radar-label { fill: #cbd5e1; font-size: 11px; font-weight: 700; }
+.ch-radar-val { fill: #fbbf24; font-size: 11px; font-weight: 800; }
+.ch-scatter { width: 100%; max-width: 460px; display: block; margin: 0 auto; }
+.ch-axis { fill: #64748b; font-size: 10px; }
+.ch-axis-title { fill: #94a3b8; font-size: 10px; }
+.ch-dot { fill: #38bdf8; fill-opacity: 0.85; stroke: #0f172a; stroke-width: 1.5; cursor: pointer; }
+.ch-dot:hover, .ch-dot.is-picked, .ch-dot:focus { fill: #fbbf24; outline: none; }
+@media (max-width: 420px) { .ch-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .ch-donut-legend { width: 100%; } }
+.ch-detail:empty { display: none; }

@@ -3,30 +3,8 @@
  */
 
 // ==========================================
-// 4. VUE STATISTIQUES (5 SOUS-ONGLETS + CHARGEMENT À LA DEMANDE PLOTLY)
+// 4. VUE STATISTIQUES (sous-onglets ; graphiques légers de shared/charts.js, utilisables hors-ligne)
 // ==========================================
-const PLOTLY_CDN_URL = "https://cdn.plot.ly/plotly-2.32.0.min.js";
-// Empreinte SRI du fichier ci-dessus : à recalculer si la version change
-//   curl -s URL | openssl dgst -sha384 -binary | openssl base64 -A
-const PLOTLY_SRI = "sha384-7TVmlZWH60iKX5Uk7lSvQhjtcgw2tkFjuwLcXoRSR4zXTyWFJRm9aPAguMh7CIra";
-
-async function ensurePlotlyAndRender(expectedTab, renderFn) {
-  if (typeof Plotly !== "undefined") return true;
-  const ok = await loadScriptOnce(PLOTLY_CDN_URL, PLOTLY_SRI);
-  if (!ok || typeof Plotly === "undefined") {
-    document.querySelectorAll(".chart-box").forEach((el) => {
-      if (!el.innerHTML.trim()) {
-        el.innerHTML = `<div style="text-align:center;color:var(--muted);padding:32px;font-size:0.82rem;">📡 Graphiques interactifs indisponibles hors-ligne.</div>`;
-      }
-    });
-    return false;
-  }
-  if (state.activeTab === "stats" && state.statsSubTab === expectedTab) {
-    renderFn();
-  }
-  return false;
-}
-
 function getFilteredBooksForStats() {
   const now = new Date();
   const curMonth = localMonthKey(now);
@@ -632,28 +610,8 @@ window.shiftCalOffset = function (type, delta) {
 };
 
 // ------------------------------------------
-// 4.2 SOUS-ONGLET RYTHME & PAL (FOCUS vs DÉTENTE + PLOTS + PROJECTION PAL)
+// 4.2 SOUS-ONGLET RYTHME & PAL (FOCUS vs DÉTENTE + GRAPHIQUES + PROJECTION PAL)
 // ------------------------------------------
-function getBasePlotlyLayout(extra = {}) {
-  return {
-    paper_bgcolor: "rgba(0,0,0,0)",
-    plot_bgcolor: "rgba(0,0,0,0)",
-    font: { color: "#F8FAFC", family: "-apple-system, BlinkMacSystemFont, sans-serif", size: 11 },
-    margin: { l: 42, r: 22, t: 16, b: 64 },
-    xaxis: { gridcolor: "#334155", zerolinecolor: "#334155", automargin: true },
-    yaxis: { gridcolor: "#334155", zerolinecolor: "#334155", automargin: true },
-    legend: {
-      orientation: "h",
-      yanchor: "top",
-      y: -0.22,
-      xanchor: "center",
-      x: 0.5,
-      font: { size: 11 }
-    },
-    ...extra
-  };
-}
-
 function renderStatsRhythmTab() {
   const box = document.getElementById("stats-subview-container");
   const { globalFocusSpeed, globalChillSpeed, focusCount, chillCount, refFocusSpeed } = computeSpeeds();
@@ -704,7 +662,7 @@ function renderStatsRhythmTab() {
 
     <div class="chart-card">
       <div class="chart-title">Activité Journalière (Pages & Minutes)</div>
-      <div class="chart-sub">14 derniers jours actifs — Survole ou touche une barre pour voir les livres lus</div>
+      <div class="chart-sub">14 derniers jours actifs — touche une colonne pour voir les livres lus</div>
       <div id="plot-daily-activity" class="chart-box"></div>
     </div>
 
@@ -728,12 +686,9 @@ function renderStatsRhythmTab() {
     </div>
   `;
 
-  if (typeof Plotly === "undefined") {
-    ensurePlotlyAndRender("rhythm", renderStatsRhythmTab);
-    return;
-  }
+  const C = window.STATOME_CHARTS;
 
-  // Plot 1: Daily Reading Activity
+  // Activité des 14 derniers jours actifs : pages et minutes (deux échelles), livres lus au toucher
   const byDate = {};
   state.sessions.forEach((s) => {
     const dk = toDateKey(s.start_time);
@@ -744,44 +699,18 @@ function renderStatsRhythmTab() {
     if (s.book_title) byDate[dk].books.add(s.book_title);
   });
   const sortedDates = Object.keys(byDate).sort().slice(-14);
-  const xLabels = sortedDates.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
-  const yPages = sortedDates.map((d) => byDate[d].pages);
-  const yMin = sortedDates.map((d) => Math.round(byDate[d].min * 10) / 10);
-  const hoverBooks = sortedDates.map((d) => Array.from(byDate[d].books).map((b) => `<br>• ${escapeHtml(b)}`).join(""));
-
-  Plotly.newPlot(
-    "plot-daily-activity",
-    [
-      {
-        x: xLabels,
-        y: yPages,
-        name: "Pages lues",
-        type: "bar",
-        marker: { color: "#6366F1" },
-        customdata: hoverBooks,
-        hovertemplate: "<b>%{x}</b><br>Pages : <b>%{y} p.</b><br><b>Livres :</b>%{customdata}<extra></extra>"
-      },
-      {
-        x: xLabels,
-        y: yMin,
-        name: "Minutes lues",
-        type: "scatter",
-        mode: "lines+markers",
-        yaxis: "y2",
-        marker: { size: 7, color: "#38BDF8" },
-        line: { width: 3, color: "#38BDF8" },
-        hovertemplate: "<b>%{x}</b><br>Temps : <b>%{y} min</b><extra></extra>"
-      }
-    ],
-    getBasePlotlyLayout({
-      yaxis: { title: "Pages", gridcolor: "#334155" },
-      yaxis2: { title: "Min", overlaying: "y", side: "right", showgrid: false },
-      margin: { l: 42, r: 42, t: 16, b: 68 }
-    }),
-    { displayModeBar: false, responsive: true }
+  document.getElementById("plot-daily-activity").innerHTML = C.columns(
+    sortedDates.map((d) => ({
+      label: d.slice(8, 10),
+      title: `${d.slice(8, 10)}/${d.slice(5, 7)}`,
+      values: [byDate[d].pages, Math.round(byDate[d].min)],
+      lines: Array.from(byDate[d].books)
+    })),
+    [{ name: "Pages", color: "#6366F1", unit: "p." }, { name: "Minutes", color: "#38BDF8", unit: "min" }],
+    { emptyMsg: "Lance le chrono : ton activité s'affichera ici." }
   );
 
-  // Plot 2: Weekday vs Weekend (vitesse calculée sur les romans uniquement, hors audio/manga/BD/revues)
+  // Semaine vs week-end (vitesse calculée sur les romans uniquement, hors audio/manga/BD/revues)
   const excludedSpdIds = new Set(
     state.books
       .filter((b) => isAudioFormat(b.format) || isMagazineFormat(b.format) || isGraphicOrMangaBook(b))
@@ -789,43 +718,22 @@ function renderStatsRhythmTab() {
   );
   const wkSessions = state.sessions.filter((s) => !s.is_weekend);
   const weSessions = state.sessions.filter((s) => s.is_weekend);
-  const wkNovelSessions = wkSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
-  const weNovelSessions = weSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
   const avg = (arr, field) => (arr.length > 0 ? Math.round((arr.reduce((a, s) => a + Number(s[field] || 0), 0) / arr.length) * 10) / 10 : 0);
-
-  const cats = ["Semaine (Lun-Ven)", "Week-end (Sam-Dim)"];
-  const durMeans = [avg(wkSessions, "duration_minutes"), avg(weSessions, "duration_minutes")];
-  const spdMeans = [avg(wkNovelSessions, "pages_per_hour"), avg(weNovelSessions, "pages_per_hour")];
-
-  Plotly.newPlot(
-    "plot-weekday-weekend",
-    [
-      {
-        x: cats,
-        y: durMeans,
-        name: "Durée moy. (min)",
-        type: "bar",
-        marker: { color: "#818CF8" },
-        text: durMeans.map((v) => `${v} min`),
-        textposition: "auto"
-      },
-      {
-        x: cats,
-        y: spdMeans,
-        name: "Vitesse moy. (p/h)",
-        type: "bar",
-        marker: { color: "#34D399" },
-        text: spdMeans.map((v) => `${v} p/h`),
-        textposition: "auto"
-      }
-    ],
-    getBasePlotlyLayout({ barmode: "group" }),
-    { displayModeBar: false, responsive: true }
-  );
+  const wkNovel = wkSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
+  const weNovel = weSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
+  document.getElementById("plot-weekday-weekend").innerHTML = state.sessions.length === 0
+    ? `<div class="ch-empty">Pas encore de session enregistrée.</div>`
+    : C.columns(
+      [
+        { label: "Semaine (lun.–ven.)", values: [avg(wkSessions, "duration_minutes"), avg(wkNovel, "pages_per_hour")], lines: [`${wkSessions.length} session(s)`] },
+        { label: "Week-end (sam.–dim.)", values: [avg(weSessions, "duration_minutes"), avg(weNovel, "pages_per_hour")], lines: [`${weSessions.length} session(s)`] }
+      ],
+      [{ name: "Durée moyenne", color: "#818CF8", unit: "min" }, { name: "Vitesse moyenne", color: "#34D399", unit: "p/h" }]
+    );
 }
 
 // ------------------------------------------
-// 4.3 SOUS-ONGLET CATALOGUE & GENRES (6 PLOTS PLOTLY)
+// 4.3 SOUS-ONGLET CATALOGUE & GENRES (6 GRAPHIQUES)
 // ------------------------------------------
 function renderStatsCatalogTab(books) {
   const box = document.getElementById("stats-subview-container");
@@ -861,7 +769,7 @@ function renderStatsCatalogTab(books) {
 
     <div class="chart-card">
       <div class="chart-title">Top 10 des Genres</div>
-      <div class="chart-sub">Survole une barre pour voir les ouvrages associés</div>
+      <div class="chart-sub">Touche une barre pour voir les livres associés</div>
       <div id="plot-genres" class="chart-box"></div>
     </div>
 
@@ -873,7 +781,7 @@ function renderStatsCatalogTab(books) {
 
     <div class="chart-card">
       <div class="chart-title">Top 15 des Tags & Tropes</div>
-      <div class="chart-sub">Treemap proportionnelle aux occurrences dans tes livres</div>
+      <div class="chart-sub">Plus l'étiquette est grande, plus elle revient dans tes livres</div>
       <div id="plot-tags" class="chart-box"></div>
     </div>
 
@@ -896,192 +804,35 @@ function renderStatsCatalogTab(books) {
     </div>
   `;
 
-  if (typeof Plotly === "undefined") {
-    ensurePlotlyAndRender("catalog", () => renderStatsCatalogTab(getFilteredBooksForStats()));
-    return;
-  }
-
-  const buildPreview = (titles) => {
-    const sample = titles.slice(0, 4).map((t) => `<br>• ${escapeHtml(t)}`).join("");
-    return titles.length > 4 ? `${sample}<br><i>... et ${titles.length - 4} autre(s)</i>` : sample;
+  const C = window.STATOME_CHARTS;
+  // Regroupe les livres par valeur(s) : { valeur: [titres…] }, trié du plus fréquent au moins fréquent
+  const groupBy = (valuesOf, labelOf = (b) => b.title) => {
+    const map = {};
+    for (const b of books) {
+      for (const raw of valuesOf(b)) {
+        const k = String(raw || "").trim();
+        if (!k || k === "Aucun") continue;
+        if (!map[k]) map[k] = [];
+        const l = labelOf(b);
+        if (!map[k].includes(l)) map[k].push(l);
+      }
+    }
+    return Object.entries(map).sort((x, y) => y[1].length - x[1].length).map(([label, lines]) => ({ label, value: lines.length, lines }));
   };
 
-  // 1. Genres
-  const genreMap = {};
-  books.forEach((b) => {
-    (b.genres || []).forEach((g) => {
-      const k = g.trim();
-      if (!k) return;
-      if (!genreMap[k]) genreMap[k] = [];
-      if (!genreMap[k].includes(b.title)) genreMap[k].push(b.title);
-    });
-  });
-  const sortedGenres = Object.entries(genreMap).sort((a, b) => a[1].length - b[1].length).slice(-10);
-  Plotly.newPlot(
-    "plot-genres",
-    [
-      {
-        type: "bar",
-        orientation: "h",
-        y: sortedGenres.map((x) => x[0]),
-        x: sortedGenres.map((x) => x[1].length),
-        text: sortedGenres.map((x) => x[1].length),
-        textposition: "auto",
-        customdata: sortedGenres.map((x) => buildPreview(x[1])),
-        marker: { color: "#6366F1" },
-        hovertemplate: "<b>%{y}</b> : %{x} livre(s)<br>%{customdata}<extra></extra>"
-      }
-    ],
-    getBasePlotlyLayout({ showlegend: false, margin: { l: 110, r: 20, t: 12, b: 36 } }),
-    { displayModeBar: false, responsive: true }
-  );
+  document.getElementById("plot-genres").innerHTML = C.barsH(groupBy((b) => b.genres || []).slice(0, 10), { color: "#6366F1" });
+  document.getElementById("plot-subgenres").innerHTML = C.barsH(groupBy((b) => b.fantasy_subgenres || []), { color: "#D946EF", emptyMsg: "Aucun sous-genre sur ce périmètre." });
+  document.getElementById("plot-tags").innerHTML = C.chips(groupBy((b) => b.tags || []).slice(0, 20));
+  document.getElementById("plot-countries").innerHTML = C.donut(groupBy((b) => [b.author_country || "Inconnu"], (b) => `${b.title} (${b.author || "?"})`));
+  document.getElementById("plot-formats").innerHTML = C.donut(groupBy((b) => [b.format || "Broché"]));
 
-  // 2. Fantasy Subgenres
-  const subgMap = {};
-  books.forEach((b) => {
-    (b.fantasy_subgenres || []).forEach((s) => {
-      const k = s.trim();
-      if (!k || k === "Aucun") return;
-      if (!subgMap[k]) subgMap[k] = [];
-      if (!subgMap[k].includes(b.title)) subgMap[k].push(b.title);
-    });
-  });
-  const sortedSubg = Object.entries(subgMap).sort((a, b) => a[1].length - b[1].length);
-  Plotly.newPlot(
-    "plot-subgenres",
-    [
-      {
-        type: "bar",
-        orientation: "h",
-        y: sortedSubg.length ? sortedSubg.map((x) => x[0]) : ["Aucun sous-genre"],
-        x: sortedSubg.length ? sortedSubg.map((x) => x[1].length) : [0],
-        text: sortedSubg.map((x) => x[1].length),
-        textposition: "auto",
-        customdata: sortedSubg.map((x) => buildPreview(x[1])),
-        marker: { color: "#D946EF" },
-        hovertemplate: "<b>%{y}</b> : %{x} livre(s)<br>%{customdata}<extra></extra>"
-      }
-    ],
-    getBasePlotlyLayout({ showlegend: false, margin: { l: 130, r: 20, t: 12, b: 36 } }),
-    { displayModeBar: false, responsive: true }
-  );
-
-  // 3. Tags Treemap
-  const tagMap = {};
-  books.forEach((b) => {
-    (b.tags || []).forEach((t) => {
-      const k = t.trim();
-      if (!k) return;
-      if (!tagMap[k]) tagMap[k] = [];
-      if (!tagMap[k].includes(b.title)) tagMap[k].push(b.title);
-    });
-  });
-  const sortedTags = Object.entries(tagMap).sort((a, b) => b[1].length - a[1].length).slice(0, 15);
-  if (sortedTags.length > 0) {
-    Plotly.newPlot(
-      "plot-tags",
-      [
-        {
-          type: "treemap",
-          labels: sortedTags.map((x) => x[0]),
-          parents: sortedTags.map(() => ""),
-          values: sortedTags.map((x) => x[1].length),
-          customdata: sortedTags.map((x) => buildPreview(x[1])),
-          textinfo: "label+value",
-          hovertemplate: "<b>%{label}</b> : %{value} livre(s)<br>%{customdata}<extra></extra>"
-        }
-      ],
-      getBasePlotlyLayout({ margin: { l: 10, r: 10, t: 10, b: 10 } }),
-      { displayModeBar: false, responsive: true }
-    );
-  } else {
-    document.getElementById("plot-tags").innerHTML = `<div style="text-align:center;color:var(--muted);padding:40px;">Aucun tag/trope renseigné sur ce périmètre.</div>`;
-  }
-
-  // 4. Author Countries Donut
-  const countryMap = {};
-  books.forEach((b) => {
-    const c = b.author_country || "Inconnu";
-    if (!countryMap[c]) countryMap[c] = [];
-    countryMap[c].push(`${b.title} (${b.author})`);
-  });
-  const sortedCountries = Object.entries(countryMap).sort((a, b) => b[1].length - a[1].length);
-  Plotly.newPlot(
-    "plot-countries",
-    [
-      {
-        type: "pie",
-        hole: 0.45,
-        labels: sortedCountries.map((x) => x[0]),
-        values: sortedCountries.map((x) => x[1].length),
-        customdata: sortedCountries.map((x) => buildPreview(x[1])),
-        textinfo: "percent",
-        hovertemplate: "<b>%{label}</b> : %{value} livre(s) (%{percent})<br>%{customdata}<extra></extra>"
-      }
-    ],
-    getBasePlotlyLayout({
-      margin: { l: 20, r: 20, t: 15, b: 75 },
-      legend: { orientation: "h", yanchor: "top", y: -0.15, xanchor: "center", x: 0.5 }
+  const sizeCats = [["< 300 p.", 0, 300, "#38BDF8"], ["300–499 p.", 300, 500, "#818CF8"], ["500–799 p.", 500, 800, "#A855F7"], ["800 p. et +", 800, Infinity, "#EC4899"]];
+  document.getElementById("plot-book-sizes").innerHTML = C.barsH(
+    sizeCats.map(([label, lo, hi, color]) => {
+      const list = books.filter((b) => { const p = Number(b.page_count || 0); return p >= lo && p < hi; }).map((b) => `${b.title} (${Number(b.page_count || 0)} p.)`);
+      return { label, value: list.length, lines: list, color };
     }),
-    { displayModeBar: false, responsive: true }
-  );
-
-  // 5. Formats Pie
-  const fmtMap = {};
-  books.forEach((b) => {
-    const f = b.format || "Broché";
-    if (!fmtMap[f]) fmtMap[f] = [];
-    fmtMap[f].push(b.title);
-  });
-  const sortedFmts = Object.entries(fmtMap).sort((a, b) => b[1].length - a[1].length);
-  Plotly.newPlot(
-    "plot-formats",
-    [
-      {
-        type: "pie",
-        hole: 0.35,
-        labels: sortedFmts.map((x) => x[0]),
-        values: sortedFmts.map((x) => x[1].length),
-        customdata: sortedFmts.map((x) => buildPreview(x[1])),
-        textinfo: "percent",
-        hovertemplate: "<b>%{label}</b> : %{value} livre(s) (%{percent})<br>%{customdata}<extra></extra>"
-      }
-    ],
-    getBasePlotlyLayout({
-      margin: { l: 20, r: 20, t: 15, b: 75 },
-      legend: { orientation: "h", yanchor: "top", y: -0.15, xanchor: "center", x: 0.5 }
-    }),
-    { displayModeBar: false, responsive: true }
-  );
-
-  // 6. Book Sizes
-  const sizeCats = ["< 300 p.", "300–499 p.", "500–799 p.", "800+ p."];
-  const sizeMap = { "< 300 p.": [], "300–499 p.": [], "500–799 p.": [], "800+ p.": [] };
-  books.forEach((b) => {
-    const p = Number(b.page_count || 0);
-    const label = `${b.title} (${p} p.)`;
-    if (p < 300) sizeMap["< 300 p."].push(label);
-    else if (p < 500) sizeMap["300–499 p."].push(label);
-    else if (p < 800) sizeMap["500–799 p."].push(label);
-    else sizeMap["800+ p."].push(label);
-  });
-
-  Plotly.newPlot(
-    "plot-book-sizes",
-    [
-      {
-        type: "bar",
-        x: sizeCats,
-        y: sizeCats.map((c) => sizeMap[c].length),
-        text: sizeCats.map((c) => sizeMap[c].length),
-        textposition: "auto",
-        marker: { color: ["#38BDF8", "#818CF8", "#A855F7", "#EC4899"] },
-        customdata: sizeCats.map((c) => buildPreview(sizeMap[c])),
-        hovertemplate: "<b>%{x}</b> : %{y} livre(s)<br>%{customdata}<extra></extra>"
-      }
-    ],
-    getBasePlotlyLayout({ showlegend: false, margin: { l: 38, r: 20, t: 15, b: 40 } }),
-    { displayModeBar: false, responsive: true }
+    { emptyMsg: "Aucun livre sur ce périmètre." }
   );
 }
 
@@ -1114,8 +865,8 @@ function renderStatsRatingsTab(books) {
     </div>
 
     <div class="chart-card">
-      <div class="chart-title">Profil d'Évaluation (Moyenne des 5 Sous-Critères)</div>
-      <div class="chart-sub">Rythme • Personnages • Worldbuilding • Plume • Intrigue (/5)</div>
+      <div class="chart-title">Profil d'évaluation (moyenne des 5 critères)</div>
+      <div class="chart-sub">Rythme • Personnages • Univers • Plume • Intrigue (/5)</div>
       <div id="plot-radar" class="chart-box"></div>
     </div>
 
@@ -1126,14 +877,10 @@ function renderStatsRatingsTab(books) {
     </div>
   `;
 
-  if (typeof Plotly === "undefined") {
-    ensurePlotlyAndRender("ratings", () => renderStatsRatingsTab(getFilteredBooksForStats()));
-    return;
-  }
-
+  const C = window.STATOME_CHARTS;
   if (rated.length === 0) {
-    document.getElementById("plot-radar").innerHTML = `<div style="text-align:center;color:var(--muted);padding:40px;">Aucun livre évalué dans ce périmètre.</div>`;
-    document.getElementById("plot-correlation").innerHTML = `<div style="text-align:center;color:var(--muted);padding:40px;">Aucun livre évalué dans ce périmètre.</div>`;
+    document.getElementById("plot-radar").innerHTML = `<div class="ch-empty">Aucun livre évalué dans ce périmètre.</div>`;
+    document.getElementById("plot-correlation").innerHTML = `<div class="ch-empty">Aucun livre évalué dans ce périmètre.</div>`;
     return;
   }
 
@@ -1141,78 +888,21 @@ function renderStatsRatingsTab(books) {
     const vals = rated.map((b) => b[field]).filter((v) => v !== null && v !== undefined && Number(v) > 0);
     return vals.length > 0 ? Math.round((vals.reduce((a, b) => a + Number(b), 0) / vals.length) * 100) / 100 : 0;
   };
-
-  const rVals = [
-    meanCrit("rating_pacing"),
-    meanCrit("rating_chars"),
-    meanCrit("rating_world"),
-    meanCrit("rating_writing"),
-    meanCrit("rating_plot")
-  ];
-  rVals.push(rVals[0]);
-  const rCats = ["Rythme", "Personnages", "Worldbuilding", "Plume", "Intrigue", "Rythme"];
-
-  Plotly.newPlot(
-    "plot-radar",
-    [
-      {
-        type: "scatterpolar",
-        r: rVals,
-        theta: rCats,
-        fill: "toself",
-        fillcolor: "rgba(99, 102, 241, 0.3)",
-        line: { color: "#818CF8", width: 2 },
-        hovertemplate: "<b>%{theta}</b> : %{r:.2f} / 5<extra></extra>"
-      }
-    ],
-    {
-      paper_bgcolor: "rgba(0,0,0,0)",
-      font: { color: "#F8FAFC", size: 11 },
-      polar: {
-        bgcolor: "rgba(0,0,0,0)",
-        radialaxis: { visible: true, range: [0, 5], gridcolor: "#334155", linecolor: "#334155" },
-        angularaxis: { gridcolor: "#334155" }
-      },
-      margin: { l: 45, r: 45, t: 25, b: 25 },
-      showlegend: false
-    },
-    { displayModeBar: false, responsive: true }
-  );
+  document.getElementById("plot-radar").innerHTML = C.radar([
+    { label: "Rythme", value: meanCrit("rating_pacing") },
+    { label: "Personnages", value: meanCrit("rating_chars") },
+    { label: "Univers", value: meanCrit("rating_world") },
+    { label: "Plume", value: meanCrit("rating_writing") },
+    { label: "Intrigue", value: meanCrit("rating_plot") }
+  ]);
 
   const bothRated = rated.filter((b) => b.popularity_score !== null && b.popularity_score !== undefined && Number(b.popularity_score) > 0);
-  if (bothRated.length > 0) {
-    Plotly.newPlot(
-      "plot-correlation",
-      [
-        {
-          type: "scatter",
-          mode: "markers",
-          name: "Livres notés",
-          x: bothRated.map((b) => b.popularity_score),
-          y: bothRated.map((b) => b.rating_global),
-          text: bothRated.map((b) => `${b.title} (${b.author})`),
-          marker: { size: 10, color: "#38BDF8" },
-          hovertemplate: "<b>%{text}</b><br>Communauté : %{x}/5<br>Ta note : %{y}/5<extra></extra>"
-        },
-        {
-          type: "scatter",
-          mode: "lines",
-          name: "Accord parfait (y=x)",
-          x: [2, 5],
-          y: [2, 5],
-          line: { color: "#64748B", dash: "dash" }
-        }
-      ],
-      getBasePlotlyLayout({
-        xaxis: { title: "Note Communauté (/5)", range: [2.2, 5.1], gridcolor: "#334155" },
-        yaxis: { title: "Ta note (/5)", range: [1.0, 5.2], gridcolor: "#334155" },
-        margin: { l: 48, r: 20, t: 15, b: 70 }
-      }),
-      { displayModeBar: false, responsive: true }
-    );
-  } else {
-    document.getElementById("plot-correlation").innerHTML = `<div style="text-align:center;color:var(--muted);padding:40px;">Ajoute une note communauté sur tes livres notés pour voir la corrélation.</div>`;
-  }
+  document.getElementById("plot-correlation").innerHTML = bothRated.length > 0
+    ? C.scatter(
+      bothRated.map((b) => ({ x: Number(b.popularity_score), y: Number(b.rating_global), label: `${b.title} (${b.author || "?"})` })),
+      { xMin: 2, xMax: 5, yMin: 1, yMax: 5, xLabel: "Note communauté (/5)", yLabel: "Ta note (/5)" }
+    )
+    : `<div class="ch-empty">Ajoute une note communauté sur tes livres notés pour voir la comparaison.</div>`;
 }
 
 // ------------------------------------------

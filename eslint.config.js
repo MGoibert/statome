@@ -12,7 +12,7 @@ import globals from "globals";
 
 const FRONT_SCRIPTS = [
   "public/shared/taxonomy.js", "public/shared/text.js", "public/shared/utils.js", "public/shared/ui.js",
-  "public/shared/dna.js", "public/shared/gaming.js", "public/shared/wrapup.js",
+  "public/shared/dna.js", "public/shared/gaming.js", "public/shared/wrapup.js", "public/shared/charts.js",
   "public/app.js", "public/views/reading.js", "public/views/library.js", "public/views/add-book.js",
   "public/views/stats.js", "public/views/book-modal.js", "public/views/account-auth.js",
   "public/export-cards.js", "public/story-wrapup.js", "public/csv-import.js"
@@ -53,8 +53,8 @@ export default [
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: "script",
-      // Bibliothèques chargées à la demande : Plotly (CDN) et ZBar (public/zbar-wasm.js)
-      globals: { ...globals.browser, ...sharedFrontGlobals(), Plotly: "readonly", zbarWasm: "readonly" }
+      // Bibliothèque chargée à la demande : ZBar (public/zbar-wasm.js)
+      globals: { ...globals.browser, ...sharedFrontGlobals(), zbarWasm: "readonly" }
     },
     rules: { "no-undef": "error" }
   },
