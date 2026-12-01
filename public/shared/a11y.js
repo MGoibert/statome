@@ -27,11 +27,18 @@
     return !/[\p{L}\p{N}]/u.test(textOf(el));
   }
 
+  /** Le nœud lui-même (s'il correspond) et ses descendants qui correspondent. */
+  function within(scope, selector) {
+    const found = Array.from(scope.querySelectorAll(selector));
+    if (scope.matches && scope.matches(selector)) found.unshift(scope);
+    return found;
+  }
+
   function enhance(scope) {
     if (!scope || !scope.querySelectorAll) return;
 
     // 1. Éléments cliquables non natifs → boutons accessibles au clavier
-    for (const el of scope.querySelectorAll("[onclick]")) {
+    for (const el of within(scope, "[onclick]")) {
       if (el.matches(NATIVE) || el.closest("svg")) continue;
       if (!el.hasAttribute("role")) el.setAttribute("role", "button");
       if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
@@ -40,7 +47,7 @@
     }
 
     // 2. Boutons icône sans nom : on reprend leur info-bulle
-    for (const b of scope.querySelectorAll("button")) {
+    for (const b of within(scope, "button")) {
       if (needsName(b)) {
         const name = b.title || b.getAttribute("data-label") || "";
         if (name) b.setAttribute("aria-label", name);
@@ -48,7 +55,7 @@
     }
 
     // 3. Libellés reliés à leur champ
-    for (const label of scope.querySelectorAll("label:not([for])")) {
+    for (const label of within(scope, "label:not([for])")) {
       if (label.querySelector("input, select, textarea")) continue; // champ déjà contenu dans le libellé
       let next = label.nextElementSibling;
       while (next && !next.matches("input, select, textarea") && next.tagName === "BR") next = next.nextElementSibling;
@@ -58,7 +65,7 @@
     }
 
     // 4. Groupes d'onglets
-    for (const list of scope.querySelectorAll('[role="tablist"]')) {
+    for (const list of within(scope, '[role="tablist"]')) {
       for (const tab of list.querySelectorAll(":scope > button, :scope > .pill")) {
         tab.setAttribute("role", "tab");
         tab.setAttribute("aria-selected", String(tab.classList.contains("active") || tab.getAttribute("aria-pressed") === "true"));
@@ -75,17 +82,28 @@
     el.click();
   });
 
+  // On ne repasse que sur les éléments AJOUTÉS (un texte qui change, comme le chrono chaque seconde, ne coûte rien)
+  const pending = new Set();
   let scheduled = false;
-  const run = () => { scheduled = false; enhance(document.body); };
-  const schedule = () => {
-    if (scheduled) return;
-    scheduled = true;
-    (root.requestAnimationFrame || setTimeout)(run);
+  const run = () => {
+    scheduled = false;
+    const nodes = Array.from(pending);
+    pending.clear();
+    for (const n of nodes) if (n.isConnected) enhance(n);
   };
+  function onMutations(mutations) {
+    for (const m of mutations) {
+      for (const n of m.addedNodes) if (n.nodeType === 1) pending.add(n);
+    }
+    if (pending.size > 0 && !scheduled) {
+      scheduled = true;
+      (root.requestAnimationFrame || setTimeout)(run);
+    }
+  }
 
   function start() {
     enhance(document.body);
-    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

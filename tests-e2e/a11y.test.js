@@ -53,3 +53,30 @@ test("puces de genre : annoncées comme boutons à bascule (aria-pressed)", asyn
   });
   if (ok) assert.deepEqual([ok[0], ["true", "false"].includes(ok[1])], ["button", true]);
 });
+
+test("accessibilité : seuls les éléments ajoutés sont analysés (le chrono qui défile ne coûte rien)", async () => {
+  const { page } = ctx;
+  const r = await page.evaluate(async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    let calls = 0;
+    const real = window.STATOME_A11Y.enhance;
+    // on compte les analyses de la PAGE ENTIÈRE : il ne doit plus y en avoir après le démarrage
+    const orig = Element.prototype.querySelectorAll;
+    Element.prototype.querySelectorAll = function (...a) { if (this === document.body) calls++; return orig.apply(this, a); };
+    // un texte qui change toutes les 50 ms (comme le chrono)
+    host.textContent = "0";
+    for (let i = 1; i <= 10; i++) { host.textContent = String(i); await new Promise((res) => setTimeout(res, 20)); }
+    // un élément cliquable ajouté : il est bien rendu accessible
+    host.insertAdjacentHTML("beforeend", '<div class="lib-card" onclick="void 0">Carte</div>');
+    await new Promise((res) => setTimeout(res, 100));
+    const card = host.querySelector(".lib-card");
+    const res = { calls, role: card.getAttribute("role"), tab: card.tabIndex };
+    Element.prototype.querySelectorAll = orig;
+    host.remove();
+    return res;
+  });
+  assert.equal(r.calls, 0, "aucune analyse de la page entière");
+  assert.equal(r.role, "button");
+  assert.equal(r.tab, 0);
+});

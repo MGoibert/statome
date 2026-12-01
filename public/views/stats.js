@@ -591,7 +591,6 @@ function renderStatsCalendarTab() {
   }
 
   box.innerHTML = `
-    ${storyBarHtml()}
     <div class="card">
       <div class="grid-3" style="margin-bottom:12px;">
         <button class="btn ${mode === "month" ? "btn-primary" : ""}" aria-pressed="${mode === "month"}" onclick="window.setCalMode('month')">Mois</button>

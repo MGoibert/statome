@@ -102,7 +102,7 @@ node scripts/screenshots.js out/   # captures mobiles des écrans principaux
 - **Lecture** : chrono persistant Focus / Détente, pages / % liseuse / h:min audio, vitesse réelle, temps restant, date cible, sessions manuelles datées. Fonctionne hors-ligne : les sessions sont envoyées au retour du réseau.
 - **Ajout rapide** : scan ISBN/ISSN, recherche par titre ou lien (Amazon, Audible, Kobo, Fnac…), classification automatique, détection des doublons, import CSV.
 - **Bibliothèque** : livres, sagas (tomes manquants), radar des sorties, piocheur de PAL, prêts, relectures ; **séries manga/BD et magazines** suivis tome par tome / numéro par numéro.
-- **Stats** : résumé, calendriers en couvertures, ADN lecteur, rythme, genres, notes (radar 6 critères), stories partageables.
+- **Stats** : résumé, calendriers en couvertures, ADN lecteur, rythme, genres, notes (radar des 5 critères détaillés), stories partageables.
 - **Compte** : export CSV/JSON, restauration de sauvegarde, sessions révocables, suppression complète du compte.
 
 La CI GitHub (`.github/workflows/ci.yml`) lance `check`, `lint` et `test` à chaque push sur `main` / `staging` et sur chaque pull request.
