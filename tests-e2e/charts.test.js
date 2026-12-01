@@ -27,7 +27,10 @@ test("Stats Rythme / Genres / Notes : graphiques affichés sans connexion, déta
     await new Promise((res) => setTimeout(res, 150));
     const bar = document.querySelector("#plot-genres .ch-barh");
     bar.click();
-    out.detail = document.querySelector("#plot-genres .ch-detail").innerText;
+    const tip = document.querySelector(".ch-tip");
+    out.detail = tip && !tip.hidden ? tip.innerText : "";
+    document.body.click(); // toucher ailleurs referme la bulle
+    out.closed = tip.hidden;
     return out;
   });
   await setOffline(false);
@@ -37,5 +40,6 @@ test("Stats Rythme / Genres / Notes : graphiques affichés sans connexion, déta
     assert.equal(r[tab].external, false, "aucun script externe chargé");
   }
   assert.match(r.detail, /livre/);
+  assert.equal(r.closed, true, "toucher ailleurs referme la bulle");
   assert.deepEqual(errors, []);
 });

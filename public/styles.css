@@ -2240,3 +2240,17 @@ button.sync-badge {
 .session-summary span { font-size: 0.7rem; color: var(--muted); }
 .session-span { font-size: 0.76rem; color: var(--muted); text-align: center; margin-bottom: 4px; }
 @media (max-width: 380px) { .session-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Bulle flottante des graphiques */
+.ch-tip { position: absolute; z-index: 1000; max-width: min(280px, calc(100vw - 16px)); padding: 9px 11px; border-radius: 12px; background: #0b1220; border: 1px solid rgba(148, 163, 184, 0.35); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); font-size: 0.8rem; line-height: 1.35; color: #e2e8f0; pointer-events: none; }
+.ch-tip ul { margin: 5px 0 0; padding-left: 16px; }
+.ch-tip li { margin: 1px 0; }
+.ch-tip li.more { list-style: none; margin-left: -16px; color: #94a3b8; font-style: italic; }
+/* Carte colorée des tropes */
+.ch-treemap { position: relative; width: 100%; aspect-ratio: 100 / 62; border-radius: 12px; overflow: hidden; }
+.ch-tile { position: absolute; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 6px 7px; border: 2px solid #1e293b; border-radius: 8px; color: #0f172a; font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+.ch-tile:hover, .ch-tile.is-picked, .ch-tile:focus-visible { filter: brightness(1.12); outline: 2px solid #f8fafc; outline-offset: -2px; }
+.ch-tile-label { font-size: 0.74rem; font-weight: 800; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.ch-tile-value { font-size: 0.95rem; font-weight: 900; }
+.ch-tile.is-low { flex-direction: row; align-items: center; gap: 6px; }
+.ch-tile.is-low .ch-tile-label { -webkit-line-clamp: 1; flex: 1; min-width: 0; }

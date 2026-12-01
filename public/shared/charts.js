@@ -2,8 +2,8 @@
  * StaTome — Graphiques légers (HTML + SVG), sans bibliothèque externe.
  *
  * Remplace Plotly (3,5 Mo chargés depuis un CDN) : les Stats s'affichent instantanément et fonctionnent hors-ligne.
- * Chaque fonction renvoie une chaîne HTML. Au lieu d'un survol (impossible au doigt), toucher une barre, une part ou
- * un point affiche le détail (les livres concernés) sous le graphique.
+ * Chaque fonction renvoie une chaîne HTML. Une bulle flottante montre le détail (nombre, livres concernés) :
+ * au survol de la souris sur ordinateur, au toucher sur téléphone (toucher ailleurs la referme), au focus au clavier.
  */
 (function initStaTomeCharts(root) {
   const esc = (s) => String(s === null || s === undefined ? "" : s)
@@ -12,21 +12,78 @@
   let uid = 0;
   const nextId = () => `ch${Date.now().toString(36)}${(uid++).toString(36)}`;
 
-  /** Zone de détail commune : un élément `data-detail` touché y affiche son contenu. */
-  function detailBox(id, hint) {
-    return `<div class="ch-detail" id="${id}" aria-live="polite">${hint ? `<span class="ch-hint">${esc(hint)}</span>` : ""}</div>`;
+  /** Plus de zone de détail sous le graphique : la bulle flottante la remplace. */
+  function detailBox() {
+    return "";
   }
-  function detailAttrs(id, title, lines) {
-    const html = `<b>${esc(title)}</b>${(lines || []).length ? `<ul>${lines.slice(0, 8).map((l) => `<li>${esc(l)}</li>`).join("")}${lines.length > 8 ? `<li><i>… et ${lines.length - 8} autre(s)</i></li>` : ""}</ul>` : ""}`;
-    return `data-detail="${esc(html)}" onclick="window.STATOME_CHARTS.show('${id}', this)"`;
+  /** Attributs portant le contenu de la bulle (titre + jusqu'à 5 livres). */
+  function detailAttrs(_id, title, lines) {
+    const list = lines || [];
+    const html = `<b>${esc(title)}</b>${list.length ? `<ul>${list.slice(0, 5).map((l) => `<li>${esc(l)}</li>`).join("")}${list.length > 5 ? `<li class="more">… et ${list.length - 5} autre${list.length - 5 > 1 ? "s" : ""}</li>` : ""}</ul>` : ""}`;
+    return `data-tip="${esc(html)}"`;
   }
-  function show(id, el) {
-    const box = document.getElementById(id);
-    if (!box || !el) return;
-    box.innerHTML = el.getAttribute("data-detail") || "";
-    el.closest(".ch-wrap")?.querySelectorAll(".is-picked").forEach((n) => n.classList.remove("is-picked"));
+
+  // ------------------------------------------------------------------ bulle flottante
+  let tipEl = null;
+  let pinned = null; // élément touché (téléphone) : la bulle reste jusqu'à un toucher ailleurs
+  function tip() {
+    if (!tipEl) {
+      tipEl = document.createElement("div");
+      tipEl.className = "ch-tip";
+      tipEl.setAttribute("role", "tooltip");
+      tipEl.hidden = true;
+      document.body.appendChild(tipEl);
+    }
+    return tipEl;
+  }
+  function showTip(el) {
+    const t = tip();
+    t.innerHTML = el.getAttribute("data-tip") || "";
+    t.hidden = false;
+    document.querySelectorAll(".ch-wrap .is-picked").forEach((n) => n.classList.remove("is-picked"));
     el.classList.add("is-picked");
+    // Au-dessus de l'élément, centrée, sans sortir de l'écran (en dessous s'il n'y a pas la place)
+    const r = el.getBoundingClientRect();
+    const tw = t.offsetWidth, th = t.offsetHeight, m = 8;
+    let x = r.left + r.width / 2 - tw / 2;
+    x = Math.max(m, Math.min(window.innerWidth - tw - m, x));
+    let y = r.top - th - 10;
+    if (y < m) y = Math.min(window.innerHeight - th - m, r.bottom + 10);
+    t.style.left = `${Math.round(x + window.scrollX)}px`;
+    t.style.top = `${Math.round(y + window.scrollY)}px`;
   }
+  function hideTip() {
+    if (tipEl) tipEl.hidden = true;
+    pinned = null;
+    document.querySelectorAll(".ch-wrap .is-picked").forEach((n) => n.classList.remove("is-picked"));
+  }
+  if (typeof document !== "undefined") {
+    const target = (e) => (e.target && e.target.closest ? e.target.closest(".ch-wrap [data-tip]") : null);
+    document.addEventListener("pointerover", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const el = target(e);
+      if (el) showTip(el);
+    });
+    document.addEventListener("pointerout", (e) => {
+      if (e.pointerType !== "mouse" || pinned) return;
+      const el = target(e);
+      if (el && !el.contains(e.relatedTarget)) hideTip();
+    });
+    document.addEventListener("click", (e) => {
+      const el = target(e);
+      if (el) {
+        if (pinned === el) { hideTip(); return; }
+        showTip(el);
+        pinned = el;
+      } else if (pinned || (tipEl && !tipEl.hidden)) {
+        hideTip();
+      }
+    });
+    document.addEventListener("focusin", (e) => { const el = target(e); if (el) showTip(el); });
+    document.addEventListener("focusout", (e) => { if (target(e) && !pinned) hideTip(); });
+    window.addEventListener("scroll", () => { if (tipEl && !tipEl.hidden) hideTip(); }, { passive: true });
+  }
+  function show(_id, el) { showTip(el); }
 
   const empty = (msg) => `<div class="ch-empty">${esc(msg)}</div>`;
 
@@ -115,19 +172,57 @@
     </div>`;
   }
 
-  /** Nuage d'étiquettes proportionnel (remplace la treemap des tropes). items : [{ label, value, lines? }] */
-  function chips(items, { emptyMsg = "Aucun tag ni trope renseigné sur ce périmètre." } = {}) {
-    if (!items.length) return empty(emptyMsg);
-    const id = nextId();
-    const max = Math.max(1, ...items.map((i) => i.value));
+  /**
+   * Carte proportionnelle colorée (treemap « squarified ») : chaque rectangle a une surface proportionnelle à sa valeur.
+   * items : [{ label, value, lines? }] triés du plus grand au plus petit.
+   */
+  function treemap(items, { emptyMsg = "Aucun tag ni trope renseigné sur ce périmètre.", unit = "livre" } = {}) {
+    const data = items.filter((i) => i.value > 0).sort((x, y) => y.value - x.value);
+    if (!data.length) return empty(emptyMsg);
+    const W = 100, H = 62; // proportions de la zone (largeur 100 %, hauteur fixée en CSS)
+    const total = data.reduce((a, i) => a + i.value, 0);
+    const areas = data.map((i) => ({ ...i, area: (i.value / total) * W * H }));
+    const rects = [];
+    let x = 0, y = 0, w = W, h = H;
+    const worst = (row, side) => {
+      const s = row.reduce((a, r) => a + r.area, 0);
+      const mx = Math.max(...row.map((r) => r.area)), mn = Math.min(...row.map((r) => r.area));
+      return Math.max((side * side * mx) / (s * s), (s * s) / (side * side * mn));
+    };
+    const layoutRow = (row) => {
+      const s = row.reduce((a, r) => a + r.area, 0);
+      if (w >= h) { // colonne à gauche
+        const cw = s / h;
+        let cy = y;
+        for (const r of row) { const rh = r.area / cw; rects.push({ ...r, x, y: cy, w: cw, h: rh }); cy += rh; }
+        x += cw; w -= cw;
+      } else { // ligne en haut
+        const rh = s / w;
+        let cx = x;
+        for (const r of row) { const rw = r.area / rh; rects.push({ ...r, x: cx, y, w: rw, h: rh }); cx += rw; }
+        y += rh; h -= rh;
+      }
+    };
+    let row = [];
+    for (const item of areas) {
+      const side = Math.min(w, h);
+      if (row.length === 0 || worst([...row, item], side) <= worst(row, side)) row.push(item);
+      else { layoutRow(row); row = [item]; }
+    }
+    if (row.length) layoutRow(row);
     return `<div class="ch-wrap">
-      <div class="ch-chips">
-        ${items.map((i, k) => {
-          const w = 0.78 + (i.value / max) * 0.5;
-          return `<button type="button" class="ch-chip" style="font-size:${w.toFixed(2)}rem;border-color:${PALETTE[k % PALETTE.length]}66;background:${PALETTE[k % PALETTE.length]}1f;" ${detailAttrs(id, `${i.label} · ${i.value} livre${i.value > 1 ? "s" : ""}`, i.lines)}>${esc(i.label)} <b>${i.value}</b></button>`;
+      <div class="ch-treemap" role="list">
+        ${rects.map((r, k) => {
+          const c = PALETTE[k % PALETTE.length];
+          const small = r.w < 14 || r.h < 9;
+          const label = `${r.label} · ${r.value} ${unit}${r.value > 1 ? "s" : ""}`;
+          const low = r.h < 18;
+          return `<button type="button" class="ch-tile${low ? " is-low" : ""}" role="listitem" aria-label="${esc(label)}" ${detailAttrs("", label, r.lines)}
+            style="left:${((r.x / W) * 100).toFixed(3)}%;top:${((r.y / H) * 100).toFixed(3)}%;width:${((r.w / W) * 100).toFixed(3)}%;height:${((r.h / H) * 100).toFixed(3)}%;background:${c};">
+            ${small ? "" : `<span class="ch-tile-label">${esc(r.label)}</span><span class="ch-tile-value">${r.value}</span>`}
+          </button>`;
         }).join("")}
       </div>
-      ${detailBox(id, "Touche une étiquette pour voir les livres.")}
     </div>`;
   }
 
@@ -180,5 +275,5 @@
     </div>`;
   }
 
-  root.STATOME_CHARTS = { barsH, columns, donut, chips, radar, scatter, show, PALETTE };
+  root.STATOME_CHARTS = { barsH, columns, donut, treemap, radar, scatter, show, PALETTE };
 })(typeof globalThis !== "undefined" ? globalThis : window);

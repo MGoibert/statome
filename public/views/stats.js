@@ -662,7 +662,7 @@ function renderStatsRhythmTab() {
 
     <div class="chart-card">
       <div class="chart-title">Activité Journalière (Pages & Minutes)</div>
-      <div class="chart-sub">14 derniers jours actifs — touche une colonne pour voir les livres lus</div>
+      <div class="chart-sub">14 derniers jours actifs — survole ou touche une colonne pour voir les livres lus</div>
       <div id="plot-daily-activity" class="chart-box"></div>
     </div>
 
@@ -769,7 +769,7 @@ function renderStatsCatalogTab(books) {
 
     <div class="chart-card">
       <div class="chart-title">Top 10 des Genres</div>
-      <div class="chart-sub">Touche une barre pour voir les livres associés</div>
+      <div class="chart-sub">Survole ou touche une barre pour voir les livres associés</div>
       <div id="plot-genres" class="chart-box"></div>
     </div>
 
@@ -781,7 +781,7 @@ function renderStatsCatalogTab(books) {
 
     <div class="chart-card">
       <div class="chart-title">Top 15 des Tags & Tropes</div>
-      <div class="chart-sub">Plus l'étiquette est grande, plus elle revient dans tes livres</div>
+      <div class="chart-sub">Plus la case est grande, plus le trope revient dans tes livres</div>
       <div id="plot-tags" class="chart-box"></div>
     </div>
 
@@ -822,7 +822,7 @@ function renderStatsCatalogTab(books) {
 
   document.getElementById("plot-genres").innerHTML = C.barsH(groupBy((b) => b.genres || []).slice(0, 10), { color: "#6366F1" });
   document.getElementById("plot-subgenres").innerHTML = C.barsH(groupBy((b) => b.fantasy_subgenres || []), { color: "#D946EF", emptyMsg: "Aucun sous-genre sur ce périmètre." });
-  document.getElementById("plot-tags").innerHTML = C.chips(groupBy((b) => b.tags || []).slice(0, 20));
+  document.getElementById("plot-tags").innerHTML = C.treemap(groupBy((b) => b.tags || []).slice(0, 15));
   document.getElementById("plot-countries").innerHTML = C.donut(groupBy((b) => [b.author_country || "Inconnu"], (b) => `${b.title} (${b.author || "?"})`));
   document.getElementById("plot-formats").innerHTML = C.donut(groupBy((b) => [b.format || "Broché"]));
 
