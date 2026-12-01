@@ -135,6 +135,9 @@ function renderAuthView(statusObj = null) {
           ✨ Créer mon espace Bêta-Testeur
         </button>
       `}
+      <div style="text-align:center;margin-top:16px;">
+        <a href="#" onclick="event.preventDefault();window.openLegalModal();" style="font-size:0.78rem;color:var(--muted);">Confidentialité & mentions légales</a>
+      </div>
     </div>
   `;
 }
@@ -342,6 +345,67 @@ window.adminDeleteFeedback = async function (feedbackId) {
   window.openAdminModal();
 };
 
+// ==========================================
+// CONFIDENTIALITÉ & MENTIONS LÉGALES
+// ==========================================
+/**
+ * Informations légales de l'éditeur : À COMPLÉTER par la propriétaire avant une ouverture publique / payante.
+ * Tant qu'un champ est vide, la page affiche « à compléter » à sa place.
+ */
+const LEGAL_INFO = {
+  editor: "",        // ex. « Prénom Nom, entrepreneur individuel » ou raison sociale
+  address: "",       // adresse postale (ou adresse de domiciliation)
+  siret: "",         // SIRET, si micro-entreprise / société
+  contact: "",       // email de contact
+  publication: ""    // directeur·rice de la publication (en général l'éditeur)
+};
+
+window.openLegalModal = function () {
+  const v = (s) => (s ? escapeHtml(s) : '<i style="color:#FBBF24;">à compléter</i>');
+  const h = (t) => `<h4 style="margin:16px 0 6px;color:var(--primary-light);">${t}</h4>`;
+  openModal(`
+    <div class="modal-header">
+      <h3 style="margin:0;">Confidentialité & mentions légales</h3>
+      <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
+    </div>
+    <div class="legal-text">
+      ${h("Éditeur")}
+      <p>${v(LEGAL_INFO.editor)}<br/>Adresse : ${v(LEGAL_INFO.address)}<br/>SIRET : ${v(LEGAL_INFO.siret)}<br/>
+      Contact : ${v(LEGAL_INFO.contact)}<br/>Directeur·rice de la publication : ${v(LEGAL_INFO.publication || LEGAL_INFO.editor)}</p>
+
+      ${h("Hébergement")}
+      <p>Application et serveur : Cloudflare, Inc. (Cloudflare Workers).<br/>
+      Base de données : Neon (PostgreSQL), hébergée dans l'Union européenne (Francfort).</p>
+
+      ${h("Données que StaTome conserve")}
+      <ul>
+        <li><b>Ton compte</b> : prénom, email, mot de passe (jamais en clair : seule une empreinte chiffrée est gardée).</li>
+        <li><b>Ta lecture</b> : livres, sessions, notes et citations, objectifs et préférences.</li>
+        <li><b>Sur ton appareil</b> : une copie de ces données (stockage local du navigateur) pour que l'app fonctionne hors connexion.</li>
+      </ul>
+      <p>Elles servent uniquement à faire fonctionner l'app. Elles ne sont ni vendues, ni utilisées pour de la publicité.</p>
+
+      ${h("Services tiers")}
+      <ul>
+        <li><b>Recherche de livres</b> : titre ou ISBN envoyés à la BnF, Google Books, Open Library et Apple Books (aucune donnée personnelle).</li>
+        <li><b>Classement des genres</b> : titre et résumé d'un livre analysés par Cloudflare Workers AI.</li>
+        <li><b>Mesure d'audience</b> : Cloudflare Web Analytics, sans cookie ni suivi individuel.</li>
+        <li><b>Emails</b> (mot de passe oublié) : envoyés via Resend.</li>
+      </ul>
+
+      ${h("Cookies")}
+      <p>Aucun cookie publicitaire ni de suivi. Ta connexion est gardée dans le stockage local de ton appareil.</p>
+
+      ${h("Durée de conservation")}
+      <p>Tes données sont gardées tant que ton compte existe. Tu peux tout supprimer à tout moment depuis <b>Mon compte → Zone sensible</b> : l'effacement est immédiat et définitif.</p>
+
+      ${h("Tes droits (RGPD)")}
+      <p>Tu peux accéder à tes données, les corriger, les exporter (<b>Mon compte → Sauvegarde complète</b>) ou les supprimer.
+      Pour toute question : ${v(LEGAL_INFO.contact)}. Tu peux aussi saisir la CNIL (cnil.fr).</p>
+    </div>
+  `);
+};
+
 window.openAccountModal = function () {
   const u = getAuthUser() || { name: "Lecteur", email: "", admin: false };
   const isAdmin = Boolean(u.admin);
@@ -410,6 +474,7 @@ window.openAccountModal = function () {
         </div>
       </details>
       <button class="settings-row" onclick="window.logoutEverywhere()">${icon("shield")}<span>Déconnecter tous mes appareils</span>${icon("chevron-right")}</button>
+      <button class="settings-row" onclick="window.openLegalModal()">${icon("shield")}<span>Confidentialité & mentions légales</span>${icon("chevron-right")}</button>
       ${isAdmin ? `<button class="settings-row" onclick="window.openAdminModal()">${icon("settings")}<span>Administration</span>${icon("chevron-right")}</button>` : ""}
     </div>
 

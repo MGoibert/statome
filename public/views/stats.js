@@ -6,10 +6,13 @@
 // 4. VUE STATISTIQUES (5 SOUS-ONGLETS + CHARGEMENT À LA DEMANDE PLOTLY)
 // ==========================================
 const PLOTLY_CDN_URL = "https://cdn.plot.ly/plotly-2.32.0.min.js";
+// Empreinte SRI du fichier ci-dessus : à recalculer si la version change
+//   curl -s URL | openssl dgst -sha384 -binary | openssl base64 -A
+const PLOTLY_SRI = "sha384-7TVmlZWH60iKX5Uk7lSvQhjtcgw2tkFjuwLcXoRSR4zXTyWFJRm9aPAguMh7CIra";
 
 async function ensurePlotlyAndRender(expectedTab, renderFn) {
   if (typeof Plotly !== "undefined") return true;
-  const ok = await loadScriptOnce(PLOTLY_CDN_URL);
+  const ok = await loadScriptOnce(PLOTLY_CDN_URL, PLOTLY_SRI);
   if (!ok || typeof Plotly === "undefined") {
     document.querySelectorAll(".chart-box").forEach((el) => {
       if (!el.innerHTML.trim()) {

@@ -85,7 +85,8 @@
    * Charge dynamiquement un script externe une seule fois (avec déduplication des promesses).
    */
   const scriptPromises = new Map();
-  function loadScriptOnce(src) {
+  /** Charge un script une seule fois. `integrity` (SRI) : le navigateur refuse un fichier modifié sur le CDN. */
+  function loadScriptOnce(src, integrity = "") {
     if (typeof document === "undefined") return Promise.resolve(false);
     if (scriptPromises.has(src)) return scriptPromises.get(src);
     const existing = Array.from(document.scripts).find((el) => el.getAttribute("src") === src || el.src === src);
@@ -95,6 +96,10 @@
       const s = document.createElement("script");
       s.src = src;
       s.async = true;
+      if (integrity) {
+        s.integrity = integrity;
+        s.crossOrigin = "anonymous";
+      }
       s.onload = () => {
         s.dataset.loaded = "1";
         resolve(true);

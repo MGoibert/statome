@@ -98,3 +98,5 @@ node scripts/screenshots.js out/   # captures mobiles des écrans principaux
 - **Compte** : export CSV/JSON, restauration de sauvegarde, sessions révocables, suppression complète du compte.
 
 La CI GitHub (`.github/workflows/ci.yml`) lance `check`, `lint` et `test` à chaque push sur `main` / `staging` et sur chaque pull request.
+
+**Avant une ouverture publique ou payante** : compléter `LEGAL_INFO` (éditeur, adresse, SIRET, contact) en haut de la section « Confidentialité & mentions légales » de `public/views/account-auth.js`. Tant qu'un champ est vide, la page affiche « à compléter ».
