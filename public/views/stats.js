@@ -32,11 +32,13 @@ function getFilteredBooksForStats() {
 
   if (state.statsScope === "read") {
     const readBooks = nonMagBooks.filter((b) => normalizeBookStatus(b.status) === "Terminé");
+    // Même date de fin que le Résumé et les stories : date saisie, sinon jour de la dernière session
+    const finDate = finishDateResolver();
     if (state.statsTimeFilter === "month") {
-      return readBooks.filter((b) => String(b.finished_at || "").startsWith(curMonth));
+      return readBooks.filter((b) => finDate(b).startsWith(curMonth));
     }
     if (state.statsTimeFilter === "year") {
-      return readBooks.filter((b) => String(b.finished_at || "").startsWith(String(curYear)));
+      return readBooks.filter((b) => finDate(b).startsWith(String(curYear)));
     }
     return readBooks;
   }
