@@ -60,3 +60,25 @@ test("choisir un livre avec une source réelle : titre complet conservé", async
   assert.ok(title.length > "Harry Potter".length, `titre tronqué : « ${title} »`);
   assert.deepEqual(errors, []);
 });
+
+test("ajout : un double clic ne crée qu'un livre, et la fiche suivante repart vierge", async () => {
+  const { page, errors } = ctx;
+  const res = await page.evaluate(async () => {
+    window.switchTab("add");
+    const before = window.state.books.length;
+    window.resetAddDraft();
+    Object.assign(window.state.addDraft, {
+      title: "Double Clic Test", author: "Autrice Précédente", series_name: "Saga X", series_volume: "2",
+      genres: "Fantasy", summary: "Un résumé qui ne doit pas passer au livre suivant", publisher: "Éditeur X", status: "Bibliothèque"
+    });
+    window.syncAddDraft = () => {}; // le test pilote directement le brouillon
+    await Promise.all([window.submitNewBook(), window.submitNewBook()]);
+    const added = window.state.books.filter((b) => b.title === "Double Clic Test").length;
+    const d = window.state.addDraft;
+    return { added, grew: window.state.books.length - before, author: d.author, series: d.series_name, genres: d.genres, summary: d.summary, publisher: d.publisher, title: d.title };
+  });
+  assert.equal(res.added, 1, "un seul livre créé");
+  assert.deepEqual([res.title, res.author, res.series, res.genres, res.summary, res.publisher], ["", "", "", "", "", ""]);
+  assert.deepEqual(errors, []);
+  await page.reload({ waitUntil: "networkidle0" });
+});

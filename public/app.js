@@ -47,6 +47,45 @@ const {
   fetchCommunityRatingClient
 } = window.STATOME_UTILS;
 
+/** Fiche d'ajout vierge (valeurs par défaut). */
+function newAddDraft() {
+  return {
+    isbn: "",
+    title: "",
+    author: "",
+    author_country: "",
+    series_name: "",
+    series_volume: "",
+    publisher: "",
+    publication_year: new Date().getFullYear(),
+    page_count: 320,
+    chapter_count: "",
+    price: "",
+    format: "Broché",
+    audio_duration_hours: "",
+    audio_duration_mins: "",
+    magazine_issues_raw: "",
+    magazine_issues_status: "À lire",
+    magazine_issues_past: false,
+    magazine_frequency: "",
+    magazine_est_current_num: null,
+    magazine_est_current_label: "",
+    magazine_ref_number: null,
+    magazine_ref_date: "",
+    genres: "",
+    tags: "",
+    ai_debug: "",
+    fantasy_subgenres: [],
+    popularity_score: "",
+    cover_url: "",
+    summary: "",
+    status: "Bibliothèque",
+    pal_month_name: "Aucun",
+    pal_year_val: String(new Date().getFullYear())
+  };
+}
+window.newAddDraft = newAddDraft;
+
 let state = {
   books: [],
   sessions: [],
@@ -84,40 +123,7 @@ let state = {
   cameraSlowHint: false,
   lastScannedCode: "",
   scanNotFound: "", // code scanné sans fiche trouvée
-  addDraft: {
-    isbn: "",
-    title: "",
-    author: "",
-    author_country: "",
-    series_name: "",
-    series_volume: "",
-    publisher: "",
-    publication_year: new Date().getFullYear(),
-    page_count: 320,
-    chapter_count: "",
-    price: "",
-    format: "Broché",
-    audio_duration_hours: "",
-    audio_duration_mins: "",
-    magazine_issues_raw: "",
-    magazine_issues_status: "À lire",
-    magazine_issues_past: false,
-    magazine_frequency: "",
-    magazine_est_current_num: null,
-    magazine_est_current_label: "",
-    magazine_ref_number: null,
-    magazine_ref_date: "",
-    genres: "",
-    tags: "",
-    ai_debug: "",
-    fantasy_subgenres: [],
-    popularity_score: "",
-    cover_url: "",
-    summary: "",
-    status: "Bibliothèque",
-    pal_month_name: "Aucun",
-    pal_year_val: String(new Date().getFullYear())
-  },
+  addDraft: newAddDraft(),
   quickFormatChoice: null,
   extSearchQuery: "",
   autocompleteResults: [],

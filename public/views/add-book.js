@@ -257,7 +257,7 @@ function renderAddView() {
         </div>
       </details>
 
-      <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:14px;" onclick="window.submitNewBook()">
+      <button id="add-submit-btn" class="btn btn-primary" style="width:100%;margin-top:14px;padding:14px;" onclick="window.submitNewBook()" ${state.addSubmitting ? "disabled" : ""}>
         ${icon("check")} Ajouter à ma bibliothèque
       </button>
     </div>
@@ -384,35 +384,24 @@ window.openManualBookDraft = function () {
   renderAddView();
 };
 
-window.resetAddDraft = function () {
+/**
+ * Vide la fiche d'ajout. Seuls les choix de l'utilisatrice (format, statut, PAL) sont conservés :
+ * aucune donnée du livre précédent (auteur, série, genres, résumé…) ne passe au suivant.
+ */
+window.resetAddDraft = function ({ render = true } = {}) {
   state.addFormManualOpen = false;
   state.lastScannedCode = "";
   state.scanNotFound = "";
   state.searchResults = [];
+  const keep = state.addDraft || {};
   state.addDraft = {
-    ...state.addDraft,
-    isbn: "",
-    title: "",
-    author: "",
-    series_name: "",
-    series_volume: "",
-    publisher: "",
-    price: "",
-    chapter_count: "",
-    tags: "",
-    ai_debug: "",
-    fantasy_subgenres: [],
-    popularity_score: "",
-    popularity_count: "",
-    popularity_source: "",
-    cover_url: "",
-    summary: "",
-    magazine_issues_raw: "",
-    magazine_issues_past: false,
-    magazine_est_current_num: null,
-    magazine_est_current_label: ""
+    ...window.newAddDraft(),
+    format: keep.format || "Broché",
+    status: keep.status || "Bibliothèque",
+    pal_month_name: keep.pal_month_name || "Aucun",
+    pal_year_val: keep.pal_year_val || String(new Date().getFullYear())
   };
-  renderAddView();
+  if (render) renderAddView();
 };
 
 window.setAddMode = async function (mode) {
@@ -2026,7 +2015,22 @@ window.applyEnrichedBook = function (idx) {
   renderAddView();
 };
 
+/** Un seul envoi à la fois : un double tap (ou un enrichissement lent) ne crée jamais de doublon. */
 window.submitNewBook = async function () {
+  if (state.addSubmitting) return;
+  state.addSubmitting = true;
+  const btn = document.getElementById("add-submit-btn");
+  if (btn) { btn.disabled = true; btn.dataset.label = btn.innerHTML; btn.textContent = "Ajout en cours…"; }
+  try {
+    await submitNewBookNow();
+  } finally {
+    state.addSubmitting = false;
+    const b = document.getElementById("add-submit-btn");
+    if (b) { b.disabled = false; if (b.dataset.label) b.innerHTML = b.dataset.label; }
+  }
+};
+
+async function submitNewBookNow() {
   window.syncAddDraft();
   const d = state.addDraft;
   if (!d.title.trim()) return toast("Le titre du livre est obligatoire.", "error");
@@ -2199,17 +2203,7 @@ window.submitNewBook = async function () {
     state.lastScannedCode = "";
     state.scanNotFound = "";
     state.addFormManualOpen = false;
-    state.addDraft.title = "";
-    state.addDraft.isbn = "";
-    state.addDraft.cover_url = "";
-    state.addDraft.audio_duration_hours = "";
-    state.addDraft.audio_duration_mins = "";
-    state.addDraft.magazine_issues_raw = "";
-    state.addDraft.magazine_frequency = "";
-    state.addDraft.magazine_est_current_num = null;
-    state.addDraft.magazine_est_current_label = "";
-    state.addDraft.magazine_ref_number = null;
-    state.addDraft.magazine_ref_date = "";
+    window.resetAddDraft({ render: false });
     await window.syncFromServer();
     window.switchTab(payload.status === "En cours" ? "reading" : "library");
   } catch (e) {
