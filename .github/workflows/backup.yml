@@ -1,0 +1,84 @@
+# Sauvegarde nocturne de la base Neon, chiffrée, avec VÉRIFICATION de restauration.
+#
+# Inactive tant que les deux secrets ci-dessous ne sont pas ajoutés au dépôt (Settings → Secrets and variables → Actions) :
+#   BACKUP_DATABASE_URL  adresse de connexion à la base (Neon → Connection details, option « sans pooler »)
+#   BACKUP_PASSPHRASE    mot de passe de chiffrement des sauvegardes (ex. `openssl rand -base64 32`) — à GARDER en lieu sûr
+# Sans eux, la tâche s'arrête proprement (sans erreur). Si la copie ou la restauration d'essai échoue, la tâche est
+# en échec : GitHub envoie alors un email d'alerte au propriétaire du dépôt.
+name: Sauvegarde nocturne
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    services:
+      # Base jetable pour prouver que la sauvegarde se restaure vraiment
+      scratch:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: scratch
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Configuration présente ?
+        id: cfg
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::Sauvegarde non configurée : ajoute les secrets BACKUP_DATABASE_URL et BACKUP_PASSPHRASE (voir README)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Installer le client PostgreSQL 17
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Copier la base
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          pg_dump --format=custom --no-owner --no-privileges --file statome.dump "$BACKUP_DATABASE_URL"
+          ls -lh statome.dump
+
+      - name: Vérifier que la sauvegarde se restaure (base jetable)
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          PGPASSWORD: scratch
+        run: |
+          pg_restore --no-owner --no-privileges --dbname "postgresql://postgres@localhost:5432/postgres" statome.dump
+          for t in users books reading_sessions book_notes; do
+            n=$(psql -h localhost -U postgres -t -A -c "SELECT COUNT(*) FROM $t")
+            echo "$t : $n ligne(s) restaurée(s)"
+          done
+          # La table des utilisateurs doit exister et le schéma être à jour
+          psql -h localhost -U postgres -t -A -c "SELECT MAX(version) FROM schema_migrations" | grep -E '^[0-9]+$'
+
+      - name: Chiffrer la sauvegarde
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" --symmetric --cipher-algo AES256 --output "statome-$(date -u +%F).dump.gpg" statome.dump
+          shred -u statome.dump
+          ls -lh statome-*.dump.gpg
+
+      - name: Conserver 14 jours
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: statome-sauvegarde
+          path: statome-*.dump.gpg
+          retention-days: 14
+          if-no-files-found: error

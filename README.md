@@ -108,3 +108,22 @@ node scripts/screenshots.js out/   # captures mobiles des écrans principaux
 La CI GitHub (`.github/workflows/ci.yml`) lance `check`, `lint` et `test` à chaque push sur `main` / `staging` et sur chaque pull request.
 
 **Avant une ouverture publique ou payante** : compléter `LEGAL_INFO` (éditeur, adresse, SIRET, contact) en haut de la section « Confidentialité & mentions légales » de `public/views/account-auth.js`. Tant qu'un champ est vide, la page affiche « à compléter ».
+
+---
+
+## 💾 Sauvegardes de la base (optionnel, recommandé avant d'ouvrir au public)
+
+`.github/workflows/backup.yml` copie la base Neon **chaque nuit**, la **chiffre**, vérifie qu'elle se **restaure** dans une base jetable,
+puis la garde 14 jours (onglet *Actions* → dernière exécution → *Artifacts*). Si la copie ou la restauration échoue, GitHub envoie un email.
+Tant que les deux secrets n'existent pas, la tâche ne fait rien (elle apparaît en vert avec un message).
+
+**Mise en route (une fois, 5 minutes) :**
+1. Neon → ton projet → *Connection details* → décoche *Pooled connection* → copie l'adresse `postgresql://…`.
+2. GitHub → ton dépôt → *Settings* → *Secrets and variables* → *Actions* → *New repository secret* :
+   - `BACKUP_DATABASE_URL` : l'adresse copiée ;
+   - `BACKUP_PASSPHRASE` : un mot de passe long (par exemple le résultat de `openssl rand -base64 32`). **Garde-le dans un gestionnaire de mots de passe** : sans lui, les sauvegardes sont illisibles.
+3. Onglet *Actions* → *Sauvegarde nocturne* → *Run workflow* pour l'essayer tout de suite.
+
+**Restaurer** (dans une base Neon vide) : télécharge le fichier `.dump.gpg`, puis
+`gpg --decrypt statome-AAAA-MM-JJ.dump.gpg > statome.dump` et `pg_restore --no-owner --dbname "<adresse de la nouvelle base>" statome.dump`.
+
