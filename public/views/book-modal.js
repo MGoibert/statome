@@ -1922,7 +1922,9 @@ window.saveBookEdits = async function (bookId) {
   const newStatus = normalizeBookStatus(g("m-ed-status"));
   const startedVal = g("m-ed-started").trim() || null;
   let finishedVal = g("m-ed-finished").trim() || null;
-  if (newStatus === "Terminé" && !finishedVal && (!existingBook || !existingBook.finished_at)) {
+  // Une date de fin n'est proposée que lorsque le livre PASSE à « Terminé » : modifier la fiche d'un livre déjà terminé
+  // (par exemple importé sans date) ne lui en invente pas une.
+  if (newStatus === "Terminé" && !finishedVal && (!existingBook || normalizeBookStatus(existingBook.status) !== "Terminé")) {
     finishedVal = window.defaultFinishDate(bookId);
   }
 

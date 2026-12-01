@@ -40,12 +40,17 @@
   }
 
   /** Texte tronqué avec « … » pour tenir dans maxW. */
+  /** Tronque proprement : le texte entier s'il tient, sinon le plus long début suivi de « … » qui tienne dans maxW. */
   function ellipsize(ctx, str, maxW, weight, size) {
     ctx.save();
     font(ctx, weight, size);
-    let s = String(str);
-    while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW && ctx.measureText(s).width > maxW) s = s.slice(0, -1);
-    const out = ctx.measureText(s).width > maxW ? `${s.slice(0, -1)}…` : s;
+    const full = String(str);
+    let out = full;
+    if (ctx.measureText(full).width > maxW) {
+      let s = full;
+      while (s.length > 1 && ctx.measureText(`${s.trimEnd()}…`).width > maxW) s = s.slice(0, -1);
+      out = `${s.trimEnd()}…`;
+    }
     ctx.restore();
     return out;
   }
@@ -471,24 +476,47 @@
         text(ctx, `${name} · ${n}`, bx + bw2 / 2, sy + 207, { size: 24, weight: 800, align: "center" });
       });
     }
+    // Nuances : étiquettes sur 2 lignes maximum, jamais plus larges que la carte ; le surplus devient « +N »
+    let subCardH = 200;
     if (w.subgenres.length > 0) {
-      card(ctx, 70, sy, W - 140, 200);
+      const left = 104, right = W - 104, rowH = 66, maxRows = 2;
+      const measure = (label) => { ctx.save(); font(ctx, 700, 29); const m = ctx.measureText(label).width + 52; ctx.restore(); return m; };
+      const items = w.subgenres.map((s) => {
+        const raw = `${s.name}${s.count > 1 ? ` · ${s.count}` : ""}`;
+        const label = ellipsize(ctx, raw, right - left - 52, 700, 29);
+        return { label, pw: measure(label) };
+      });
+      // Placement ligne par ligne ; ce qui ne rentre pas dans les 2 lignes est compté dans une pastille « +N »
+      const place = (list, extra) => {
+        const out = [];
+        let x = left, row = 0;
+        for (const it of list.concat(extra ? [extra] : [])) {
+          if (x + it.pw > right) { row++; x = left; }
+          if (row >= maxRows) return null;
+          out.push({ ...it, x, row });
+          x += it.pw + 14;
+        }
+        return out;
+      };
+      let shown = items.length;
+      let placed = place(items, null);
+      while (!placed && shown > 1) {
+        shown--;
+        const more = { label: `+${items.length - shown}`, pw: measure(`+${items.length - shown}`) };
+        placed = place(items.slice(0, shown), more);
+      }
+      if (!placed) placed = place(items.slice(0, 1), null) || [];
+      const rows = placed.reduce((m, it) => Math.max(m, it.row + 1), 1);
+      subCardH = 134 + rows * rowH;
+      card(ctx, 70, sy, W - 140, subCardH);
       text(ctx, "TES NUANCES", 104, sy + 58, { size: 24, weight: 800, color: t.label, spacing: 3 });
-      let px = 104, py = sy + 125;
-      w.subgenres.forEach((s) => {
-        const label = `${s.name}${s.count > 1 ? ` · ${s.count}` : ""}`;
-        ctx.save();
-        font(ctx, 700, 29);
-        const pw = ctx.measureText(label).width + 52;
-        ctx.restore();
-        if (px + pw > W - 104) { px = 104; py += 66; }
-        pill(ctx, label, px + pw / 2, py, { size: 29, bg: `rgba(${t.glow},0.22)`, border: `rgba(${t.glow},0.6)`, fg: "#FBCFE8", h: 54 });
-        px += pw + 14;
+      placed.forEach((it) => {
+        pill(ctx, it.label, it.x + it.pw / 2, sy + 125 + it.row * rowH, { size: 29, bg: `rgba(${t.glow},0.22)`, border: `rgba(${t.glow},0.6)`, fg: "#FBCFE8", h: 54 });
       });
     }
 
     // Formats, pays, taille
-    const ty = w.subgenres.length > 0 ? sy + 230 : (sizeTotal > 0 ? sy + 260 : sy);
+    const ty = w.subgenres.length > 0 ? sy + subCardH + 30 : (sizeTotal > 0 ? sy + 260 : sy);
     const tw = (W - 140 - 40) / 3;
     const fmtTotal = Math.max(1, w.formats.paper + w.formats.ebook + w.formats.audio + w.formats.graphic);
     const fmtMain = Object.entries({ Papier: w.formats.paper, Liseuse: w.formats.ebook, Audio: w.formats.audio, "Manga / BD": w.formats.graphic }).sort((a, b) => b[1] - a[1])[0];

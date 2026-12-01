@@ -789,7 +789,7 @@ window.backfillCommunityRatings = backfillCommunityRatings;
 
 /**
  * Date de fin d'un livre terminé. Une fiche « Terminé » sans date de fin (ajout direct, import, champ laissé vide)
- * ne doit pas disparaître des bilans : on se rabat sur sa dernière session de lecture, puis sur sa date d'ajout.
+ * ne doit pas disparaître des bilans : on se rabat sur sa dernière session de lecture (donnée réelle), jamais sur sa date d'ajout.
  * @returns {(b:object)=>string} `YYYY-MM-DD`, ou "" si rien n'est connu
  */
 function finishDateResolver() {
@@ -802,7 +802,8 @@ function finishDateResolver() {
   return (b) => {
     if (b && b.finished_at) return String(b.finished_at).slice(0, 10);
     if (!b || b.status !== "Terminé") return "";
-    return lastSession[Number(b.parent_book_id || b.id)] || (b.created_at ? localDateKey(b.created_at) : "");
+    // Pas de repli sur la date d'ajout : un livre importé « déjà lu » ne doit pas se voir attribuer la date de l'import
+    return lastSession[Number(b.parent_book_id || b.id)] || "";
   };
 }
 window.finishDateResolver = finishDateResolver;

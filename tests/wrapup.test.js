@@ -79,3 +79,15 @@ test("bilan de l'année et cas limites (janvier, aucune donnée)", () => {
   assert.equal(empty.favorite, null);
   assert.ok(!/NaN|undefined/.test(JSON.stringify(empty)));
 });
+
+test("bilans : un livre importé « Terminé » sans date ni session n'est attribué à aucune période", async () => {
+  const W = globalThis.STATOME_WRAPUP;
+  const books = [
+    { id: 1, title: "Importé", status: "Terminé", finished_at: null, created_at: "2026-11-30T10:00:00Z", page_count: 300, genres: ["Fantasy"] },
+    { id: 2, title: "Daté", status: "Terminé", finished_at: "2026-11-12", page_count: 200, genres: ["Fantasy"] }
+  ];
+  const nov = W.compute({ books, sessions: [], mode: "month", now: new Date("2026-11-20T12:00:00") });
+  assert.deepEqual(nov.books.map((b) => b.title), ["Daté"]);
+  const dec = W.compute({ books, sessions: [], mode: "month", now: new Date("2026-12-02T12:00:00") });
+  assert.equal(dec.books.length, 0, "la date d'ajout ne sert jamais de date de fin");
+});
