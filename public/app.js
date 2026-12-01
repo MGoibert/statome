@@ -1511,93 +1511,81 @@ function renderStreakGoalsBannerHtml(expanded = false) {
     : (enabledItems.filter((it) => it.pinned).length > 0 ? enabledItems.filter((it) => it.pinned).slice(0, 2) : enabledItems.slice(0, 2));
 
   const isWeekly = sg.streakMode === "weekly";
-  const tierNow = window.STATOME_GAMING.streakTier(isWeekly ? "weekly" : "daily", isWeekly ? sg.weeklyStreak : sg.currentStreak);
-  const streakTitle = `<span class="${(isWeekly ? sg.weeklyStreak : sg.currentStreak) > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : ""}">${tierNow.emoji}</span> ${isWeekly ? `${sg.weeklyStreak} sem.` : `${sg.currentStreak} j.`} <span style="font-size:0.78rem;font-weight:700;opacity:0.85;">${tierNow.name}</span>`;
-  const streakColor = (isWeekly ? sg.weeklyStreak : sg.currentStreak) > 0 ? (isWeekly ? "#A5B4FC" : "#F59E0B") : "var(--muted)";
-  const streakSub = isWeekly
-    ? `Record : <b>${sg.bestWeeklyStreak} sem.</b> • Cette sem. : <b style="color:${sg.thisWeekDays >= sg.weeklyTarget ? "#34D399" : "#FBBF24"};">${sg.thisWeekDays}/${sg.weeklyTarget} j.</b>`
-    : `Record : <b>${sg.bestStreak} j.</b> • ${sg.readToday ? '<span style="color:#34D399;">Lu aujourd\'hui</span>' : '<span style="color:#FBBF24;">Pas encore lu aujourd\'hui</span>'}`;
 
+  // Objectifs : version discrète (une ligne chacun, barre fine)
   const goalsGridHtml = shownItems.length > 0
-    ? `<div class="${shownItems.length === 1 ? "" : "grid-2"}" style="gap:10px;">
+    ? `<div class="rb-goals">
         ${shownItems.map((it) => {
           const ev = evaluateGoalItem(it);
           const barCol = ev.pct >= 100 ? "#10B981" : (it.metric === "books" ? "#8B5CF6" : (it.metric === "pages" ? "#38BDF8" : "var(--primary)"));
           return `
-            <div style="background:rgba(15,23,42,0.45);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);">
-              <div style="display:flex;justify-content:space-between;font-size:0.73rem;color:var(--muted);margin-bottom:3px;gap:4px;">
-                <span>${escapeHtml(it.label || `${ev.unit} (${ev.periodLbl})`)}</span>
-              </div>
-              <div style="font-size:0.85rem;margin-bottom:4px;"><b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}</b> / ${ev.target} ${ev.unit}</div>
-              <div class="progress-track" style="height:5px;"><div class="progress-fill" style="width:${ev.pct}%;background:${barCol};"></div></div>
-              ${ev.paceText ? `<div style="font-size:0.75rem;color:${ev.paceColor};margin-top:4px;font-weight:600;">${ev.paceText}</div>` : ""}
-            </div>
-          `;
+            <div class="rb-goal">
+              <div class="rb-goal-top"><span>${escapeHtml(it.label || `${ev.unit} (${ev.periodLbl})`)}</span><b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}/${ev.target}</b></div>
+              <div class="progress-track rb-goal-bar"><div class="progress-fill" style="width:${ev.pct}%;background:${barCol};"></div></div>
+              ${expanded && ev.paceText ? `<div style="font-size:0.72rem;color:${ev.paceColor};margin-top:3px;font-weight:600;">${ev.paceText}</div>` : ""}
+            </div>`;
         }).join("")}
       </div>`
-    : `<div style="font-size:0.78rem;color:var(--muted);">Aucun objectif actif. Touchez « Objectifs » pour en choisir.</div>`;
+    : "";
 
   let challengesHtml = "";
   if (expanded) {
     const activeCh = (cfg.challenges || []).filter((c) => c.enabled);
     if (activeCh.length > 0) {
       challengesHtml = `
-        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
-          <div style="font-size:0.78rem;font-weight:700;color:var(--primary-light);margin-bottom:8px;">🏆 Défis thématiques ${sg.currentYear}</div>
-          <div class="grid-2" style="gap:8px;">
-            ${activeCh.map((ch) => {
-              const ev = evaluateChallenge(ch);
-              return `
-                <div style="background:rgba(15,23,42,0.5);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);">
-                  <div style="display:flex;justify-content:space-between;font-size:0.73rem;margin-bottom:3px;">
-                    <span>${escapeHtml(ch.label)}</span>
-                    <b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}/${ev.target}</b>
-                  </div>
-                  <div class="progress-track" style="height:4px;"><div class="progress-fill" style="width:${ev.pct}%;background:${ev.pct >= 100 ? "#10B981" : "#E879F9"};"></div></div>
-                  ${ev.details.length > 0 ? `<div style="font-size:0.66rem;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(ev.details.join(" • "))}</div>` : ""}
-                </div>
-              `;
-            }).join("")}
-          </div>
-        </div>
-      `;
+        <div class="rb-goals" style="margin-top:8px;">
+          ${activeCh.map((ch) => {
+            const ev = evaluateChallenge(ch);
+            return `
+              <div class="rb-goal">
+                <div class="rb-goal-top"><span>${escapeHtml(plainLabel(ch.label))}</span><b>${ev.current}/${ev.target}</b></div>
+                <div class="progress-track rb-goal-bar"><div class="progress-fill" style="width:${ev.pct}%;background:${ev.pct >= 100 ? "#10B981" : "#E879F9"};"></div></div>
+              </div>`;
+          }).join("")}
+        </div>`;
     }
   }
 
+  // Couche « jeu » : la série est la vedette, le niveau un petit anneau, quêtes et succès une ligne de liens
   const g = gamingSnapshot();
-  const unlocked = g.achievements.filter((a) => a.unlocked);
-  const nextAch = g.achievements.filter((a) => !a.unlocked).sort((x, y) => (y.value / y.target) - (x.value / x.target))[0];
   const lv = g.level;
-  const badgeStrip = unlocked.slice(-5).reverse().map((a) => `<span class="pb-badge" title="${escapeHtml(a.name)}">${a.emoji}</span>`).join("");
+  const unlockedCount = g.achievements.filter((a) => a.unlocked).length;
+  const streakVal = isWeekly ? sg.weeklyStreak : sg.currentStreak;
+  const unit = isWeekly ? (streakVal > 1 ? "semaines" : "semaine") : (streakVal > 1 ? "jours" : "jour");
+  const anim = streakVal > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : "";
+  const status = isWeekly
+    ? `Cette semaine ${sg.thisWeekDays}/${sg.weeklyTarget} j. · record ${sg.bestWeeklyStreak} sem.`
+    : `${sg.readToday ? "Entretenue aujourd'hui" : "À entretenir aujourd'hui"} · record ${sg.bestStreak} j.`;
+  const nextTier = g.tier.next ? `encore ${g.tier.remaining} pour « ${g.tier.next.name} »` : "palier maximal";
+  const ringR = 19, ringC = 2 * Math.PI * ringR;
 
   return `
-    <div class="card player-banner">
-      <button type="button" class="player-main" onclick="window.openGoalsModal('goals')" aria-label="Niveau ${lv.level}, ${escapeHtml(lv.title)}. Ouvrir mes objectifs">
-        <span class="player-level"><small>NIV</small><b>${lv.level}</b></span>
-        <span class="player-info">
-          <span class="player-title">${escapeHtml(lv.title)}</span>
-          <span class="progress-track player-xpbar"><span class="progress-fill" style="width:${lv.pct}%;"></span></span>
-          <span class="player-xp">${lv.into} / ${lv.needed} XP pour le niveau ${lv.level + 1}</span>
-        </span>
-      </button>
-      <div class="player-chips">
-        <button type="button" class="player-chip" style="color:${streakColor};" onclick="window.openGoalsModal('goals')">
-          <span class="player-chip-main">${streakTitle}</span><span class="player-chip-sub">${streakSub}</span>
+    <div class="card rb ${isWeekly ? "rb-cosy" : "rb-flame"} ${streakVal > 0 ? "" : "rb-off"}">
+      <div class="rb-hero">
+        <button type="button" class="rb-streak" onclick="window.openGoalsModal('goals')" aria-label="Série de ${streakVal} ${unit}, palier ${escapeHtml(g.tier.name)}">
+          <span class="rb-emoji ${anim}" aria-hidden="true">${g.tier.emoji}</span>
+          <span class="rb-streak-text">
+            <span class="rb-streak-line"><b class="rb-num">${streakVal}</b> <span class="rb-unit">${unit}</span> <span class="rb-tier">${escapeHtml(g.tier.name)}</span></span>
+            <span class="rb-sub">${status}</span>
+            <span class="rb-sub rb-next">${nextTier}</span>
+          </span>
         </button>
-        <button type="button" class="player-chip" onclick="window.openGoalsModal('challenges')">
-          <span class="player-chip-main">🎯 Quêtes du mois ${g.quests.done}/${g.quests.quests.length}</span>
-          <span class="player-chip-sub">${g.quests.done === g.quests.quests.length ? "Toutes accomplies !" : `Encore ${g.quests.daysLeft} jour${g.quests.daysLeft > 1 ? "s" : ""}`}</span>
+        <button type="button" class="rb-level" onclick="window.openGoalsModal('goals')" title="Niveau ${lv.level} · ${escapeHtml(lv.title)} · ${lv.into}/${lv.needed} XP" aria-label="Niveau ${lv.level}">
+          <svg viewBox="0 0 46 46" width="46" height="46" aria-hidden="true">
+            <circle cx="23" cy="23" r="${ringR}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4"/>
+            <circle cx="23" cy="23" r="${ringR}" fill="none" stroke="#FBBF24" stroke-width="4" stroke-linecap="round"
+              stroke-dasharray="${(ringC * lv.pct / 100).toFixed(1)} ${ringC.toFixed(1)}" transform="rotate(-90 23 23)"/>
+          </svg>
+          <span class="rb-level-num"><small>niv</small>${lv.level}</span>
         </button>
-      </div>
-      <button type="button" class="player-ach" onclick="window.openGoalsModal('achievements')">
-        <span class="pb-strip">${badgeStrip || '<span class="pb-empty">Aucun succès pour l\'instant</span>'}</span>
-        <span class="pb-text"><b>${unlocked.length}/${g.achievements.length}</b> succès${nextAch ? ` · prochain : ${escapeHtml(nextAch.name)} (${nextAch.value}/${nextAch.target})` : ""}</span>
-      </button>
-      <div style="display:flex;justify-content:flex-end;margin:8px 0;">
-        <button class="btn" style="padding:6px 10px;font-size:0.8rem;" onclick="window.openGoalsModal('goals')">${icon("target", { size: 16 })} Objectifs</button>
       </div>
       ${goalsGridHtml}
       ${challengesHtml}
+      <div class="rb-links">
+        <button type="button" onclick="window.openGoalsModal('challenges')">🎯 Quêtes ${g.quests.done}/${g.quests.quests.length}</button>
+        <button type="button" onclick="window.openGoalsModal('achievements')">🏅 ${unlockedCount}/${g.achievements.length} succès</button>
+        <button type="button" onclick="window.openGoalsModal('goals')">${icon("target", { size: 14 })} Objectifs</button>
+      </div>
     </div>
   `;
 }
