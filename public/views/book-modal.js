@@ -1297,7 +1297,7 @@ window.quickUpdateBookStatus = async function (bookId, rawStatus) {
     }
   }
   saveLocalCache();
-  renderActiveView();
+  renderCurrentTab();
   window.openBookDetailModal(book.id, "info");
   await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
 };
@@ -1325,7 +1325,7 @@ window.quickUpdateBookProgress = async function (bookId) {
   const edPage = document.getElementById("m-ed-page");
   if (edPage && patch.current_page !== undefined) edPage.value = patch.current_page;
   saveLocalCache();
-  renderActiveView();
+  renderCurrentTab();
   await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
 };
 
