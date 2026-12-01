@@ -11,6 +11,9 @@ import {
 } from "./ai-classifier.js";
 
 import "../public/shared/text.js";
+import "../public/shared/taxonomy.js";
+
+const { GENRE_TAXONOMY } = globalThis.STATOME_TAXONOMY;
 
 const { looksFrenchTitle } = globalThis.STATOME_TEXT;
 
@@ -1015,15 +1018,15 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     } else {
       const probeG = `${structuredText} ${result.publisher || ""} ${combinedSummary}`.toLowerCase();
       if (/\b(?:sh[oō]nen|shueisha|weekly shonen|naruto|one piece|bleach|dragon ball|my hero academia|demon slayer|jujutsu|hunter x hunter|fullmetal|attaque des titans|attack on titan|chainsaw man|death note|fairy tail)\b/i.test(probeG)) {
-        result.fantasy_subgenres = ["Manga Shōnen"];
+        result.fantasy_subgenres = ["Manga (Shōnen)"];
       } else if (/\b(?:seinen|berserk|vinland|vagabond|monster|akira|tokyo ghoul|kingdom|20th century)\b/i.test(probeG)) {
-        result.fantasy_subgenres = ["Manga Seinen"];
+        result.fantasy_subgenres = ["Manga (Seinen)"];
       } else if (/\b(?:sh[oō]jo|josei|nana|fruits basket|sailor moon)\b/i.test(probeG)) {
-        result.fantasy_subgenres = ["Manga Shōjo / Josei"];
+        result.fantasy_subgenres = ["Manga (Shōjo / Josei)"];
       } else if (/\b(?:comics|marvel|dc comics|urban comics|panini comics|batman|spider-man|walking dead|saga)\b/i.test(probeG)) {
         result.fantasy_subgenres = ["Comics"];
       } else if (/\b(?:dupuis|dargaud|lombard|casterman|franco-belge|bande dessin[ée]e)\b/i.test(probeG)) {
-        result.fantasy_subgenres = ["BD Franco-Belge"];
+        result.fantasy_subgenres = ["Bande Dessinée Franco-Belge"];
       } else {
         result.fantasy_subgenres = [];
       }
