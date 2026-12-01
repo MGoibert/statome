@@ -10,6 +10,7 @@ import { Buffer } from "node:buffer";
 import { neonQuery, neonTransaction, ensureSchema, pgBool } from "./db.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
+export const MAX_PASSWORD_LENGTH = 256;
 const TOKEN_TTL_MS = 180 * 86400 * 1000;
 const TOKEN_REFRESH_AFTER_MS = 7 * 86400 * 1000;
 
@@ -35,8 +36,12 @@ export function hashPassword(password) {
   return `${salt}:${derived}`;
 }
 
+// Empreinte factice : un email inconnu coûte le même calcul qu'un vrai, pour ne pas révéler son existence par le temps de réponse
+const DUMMY_HASH = `${"0".repeat(32)}:${"0".repeat(128)}`;
+
 export function verifyPassword(password, storedHash) {
-  if (!storedHash || !storedHash.includes(":")) return false;
+  if (String(password || "").length > MAX_PASSWORD_LENGTH) return false;
+  if (!storedHash || !storedHash.includes(":")) storedHash = DUMMY_HASH;
   const [salt, key] = storedHash.split(":");
   const derived = crypto.scryptSync(String(password), salt, 64);
   const keyBuf = Buffer.from(key, "hex");
@@ -47,6 +52,7 @@ export function verifyPassword(password, storedHash) {
 function passwordProblem(password) {
   const p = String(password || "");
   if (p.length < MIN_PASSWORD_LENGTH) return `Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.`;
+  if (p.length > MAX_PASSWORD_LENGTH) return `Le mot de passe ne doit pas dépasser ${MAX_PASSWORD_LENGTH} caractères.`;
   if (/^(.)\1+$/.test(p) || /^(12345678|123456789|azertyui|azertyuiop|password1?|motdepasse1?|statome1?)$/i.test(p)) return "Ce mot de passe est trop simple.";
   return "";
 }
@@ -247,7 +253,8 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
       "SELECT id, email, display_name, is_admin, plan, token_version, password_hash FROM users WHERE LOWER(email) = $1 LIMIT 1",
       [email]
     );
-    if (!rows.length || !verifyPassword(String(body.password || ""), rows[0].password_hash)) {
+    const passwordOk = verifyPassword(String(body.password || ""), rows.length ? rows[0].password_hash : "");
+    if (!rows.length || !passwordOk) {
       return httpError(401, "Email ou mot de passe incorrect.");
     }
     return sessionResponse(rows[0], connStr, env);

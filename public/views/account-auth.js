@@ -603,19 +603,7 @@ window.logoutUser = async function (force = false) {
     return;
   }
   window.closeModal();
-  localStorage.removeItem(OUTBOX_KEY);
-  localStorage.removeItem("statome_cover_tries_v1");
-  localStorage.removeItem("statome_rating_tries_v1");
-  localStorage.removeItem("statome_summary_cache_v1");
-  localStorage.removeItem("statome_game_seen_v1");
-  localStorage.removeItem(AUTH_TOKEN_KEY);
-  localStorage.removeItem(AUTH_USER_KEY);
-  localStorage.removeItem(CACHE_KEY);
-  localStorage.removeItem(TIMER_KEY);
-  state.books = [];
-  state.sessions = [];
-  state.notes = [];
-  state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: true };
+  window.clearLocalUserData();
   await window.checkAuthAndBoot();
 };
 

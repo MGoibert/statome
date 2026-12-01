@@ -161,8 +161,10 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const appleHint = (body && body.apple_hint && typeof body.apple_hint === "object") ? body.apple_hint : null;
     const { best, results, warnings = [] } = await enrichBookMetadata(q, googleBooksApiKey, aiBinding, appleHint);
     if (warnings.length > 0) console.warn("[enrich] sources dégradées :", warnings.join(", "), "| requête :", q.slice(0, 60));
-    // Un résultat dégradé (Google en panne, quota…) ne doit pas être mis en cache : il resterait faux 30 jours
-    if (cacheKey && best && best.title && !skipAi && warnings.length === 0) {
+    // Un résultat dégradé (Google en panne, quota…) ne doit pas être mis en cache : il resterait faux 30 jours.
+    // Un résultat influencé par des données envoyées par l'appareil (apple_hint) non plus : la cache est partagée
+    // entre tous les comptes, un client ne doit jamais pouvoir y écrire ce qu'il veut.
+    if (cacheKey && best && best.title && !skipAi && warnings.length === 0 && !appleHint) {
       const writePromise = neonQuery(
         connStr,
         `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())

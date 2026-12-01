@@ -35,3 +35,19 @@ test("une session enregistrée hors-ligne survit à la sync et part au retour du
   assert.equal(after, before + 1, "la session est arrivée une seule fois sur le serveur");
   assert.deepEqual(errors, []);
 });
+
+test("file hors-ligne : une opération créée par un autre compte n'est jamais rejouée sur celui-ci", async () => {
+  const { page } = ctx;
+  await login(page);
+  const res = await page.evaluate(async () => {
+    const before = JSON.stringify(window.state.goals);
+    localStorage.setItem("statome_outbox_v1", JSON.stringify([
+      { action: "save_goals", payload: { annual_books: 999, daily_minutes: 1 }, queued_at: Date.now(), owner: 987654321 }
+    ]));
+    await window.syncFromServer(false);
+    const boot = await window.apiCall("bootstrap");
+    return { pending: window.pendingCount(), annual: boot.goals && boot.goals.annual_books, before };
+  });
+  assert.equal(res.pending, 0, "file vidée");
+  assert.notEqual(Number(res.annual), 999, "l'objectif de l'autre compte n'a pas été appliqué");
+});

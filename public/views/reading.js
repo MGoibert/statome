@@ -193,7 +193,7 @@ function renderReadingView() {
     if (prevNotesCount > 0) {
       prevSagaNotesHtml = `
         <div style="margin-top:6px;">
-          <button class="btn" style="padding:4px 9px;font-size:0.73rem;color:#E879F9;border-color:rgba(232,121,249,0.4);" onclick="window.openSagaNotesModal('${escapeHtml(book.series_name).replace(/'/g, "\\'")}', ${Number(book.series_volume)})">
+          <button class="btn" style="padding:4px 9px;font-size:0.73rem;color:#E879F9;border-color:rgba(232,121,249,0.4);" onclick="window.openSagaNotesModal('${escapeJsAttr(book.series_name)}', ${Number(book.series_volume)})">
             🧠 Relire mes notes des tomes précédents (${prevNotesCount})
           </button>
         </div>

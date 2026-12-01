@@ -115,3 +115,20 @@ test("les erreurs SQL ne fuient pas vers le client", async () => {
   assert.equal(r.status, 500);
   assert.ok(!/SQL|syntax|integer|Neon/i.test(r.error));
 });
+
+test("mot de passe démesuré refusé (pas de calcul scrypt sur des Mo), connexion inconnue sans court-circuit", async () => {
+  // Les tests précédents épuisent la limite de tentatives sur ce compte : on la neutralise ici
+  const env = { ...TEST_ENV, RATE_LIMIT_DISABLED: "1" };
+  const c = makeClient(env);
+  const huge = "x".repeat(300) + "A1!";
+  const r = await c.call("auth_login", { email: "owner@test.fr", password: huge });
+  assert.equal(r.status, 401);
+  const unknown = await c.call("auth_login", { email: "personne@test.fr", password: "Motdepasse-solide-1" });
+  assert.equal(unknown.status, 401);
+  assert.equal(unknown.error, r.error, "même message pour un email inconnu");
+  const a = makeClient(env);
+  a.setToken((await a.call("auth_login", { email: "owner@test.fr", password: "Motdepasse-solide-1" })).token);
+  const chg = await a.call("auth_change_password", { current_password: "Motdepasse-solide-1", new_password: "y".repeat(257) });
+  assert.equal(chg.ok, false);
+  assert.match(chg.error, /256/);
+});

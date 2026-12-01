@@ -299,6 +299,21 @@ function getAuthToken() {
   }
 }
 
+/** Efface les données locales du compte (cache, chrono, caches annexes). Partagé par la déconnexion et l'expiration. */
+function clearLocalUserData({ keepOutbox = false } = {}) {
+  const keys = [AUTH_TOKEN_KEY, AUTH_USER_KEY, CACHE_KEY, TIMER_KEY,
+    "statome_cover_tries_v1", "statome_rating_tries_v1", "statome_summary_cache_v1", "statome_game_seen_v1"];
+  if (!keepOutbox) keys.push(OUTBOX_KEY);
+  for (const k of keys) {
+    try { localStorage.removeItem(k); } catch {}
+  }
+  state.books = [];
+  state.sessions = [];
+  state.notes = [];
+  state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: true };
+}
+window.clearLocalUserData = clearLocalUserData;
+
 function getAuthUser() {
   try {
     const raw = localStorage.getItem(AUTH_USER_KEY);
@@ -408,7 +423,8 @@ async function apiCall(action, payload = null) {
     }
   }
   // Hors-ligne (ou file non vide, pour garder l'ordre) : mise en file
-  outbox.push({ action, payload: payload || {}, queued_at: Date.now() });
+  const owner = getAuthUser();
+  outbox.push({ action, payload: payload || {}, queued_at: Date.now(), owner: owner && owner.id ? Number(owner.id) : null });
   saveOutbox(outbox);
   invalidateRadarIfNeeded(action, payload);
   setSyncStatus(false, `Hors ligne · ${outbox.length} en attente`);
@@ -433,7 +449,16 @@ let flushing = null;
 async function flushOutbox() {
   if (flushing) return flushing;
   flushing = (async () => {
+    // Une opération créée par un autre compte (appareil partagé, session expirée) n'est jamais rejouée sur celui-ci
+    const me = getAuthUser();
+    const myId = me && me.id ? Number(me.id) : null;
     let box = loadOutbox();
+    const mine = box.filter((op) => !op.owner || !myId || Number(op.owner) === myId);
+    if (mine.length !== box.length) {
+      console.warn(`${box.length - mine.length} opération(s) hors-ligne d'un autre compte ignorée(s).`);
+      saveOutbox(mine);
+      box = mine;
+    }
     while (box.length > 0) {
       const op = box[0];
       try {
@@ -632,11 +657,9 @@ window.syncFromServer = async function (manual = false) {
     }, 1500);
   } catch (err) {
     if (err.authRequired) {
-      localStorage.removeItem(AUTH_TOKEN_KEY);
-      localStorage.removeItem(AUTH_USER_KEY);
-      localStorage.removeItem(CACHE_KEY);
-      localStorage.removeItem(TIMER_KEY);
-      state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: true };
+      // Session expirée : la file hors-ligne est CONSERVÉE (chaque opération connaît son compte, elle sera envoyée
+      // après la reconnexion de la même personne, et ignorée pour un autre compte). Le reste est effacé.
+      clearLocalUserData({ keepOutbox: true });
       await window.checkAuthAndBoot();
       return;
     }
