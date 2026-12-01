@@ -435,7 +435,58 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     return { status: 200, data: { ok: true } };
   }
 
+  // Correction d'une session (mauvaise page de fin, durée, date…) : vitesse et horaires recalculés
+  if (action === "update_session") {
+    const where = body.client_uuid ? "client_uuid = $1" : "id = $1";
+    const key = body.client_uuid ? String(body.client_uuid) : Number(body.session_id);
+    const rows = await neonQuery(connStr, `SELECT * FROM reading_sessions WHERE ${where} AND user_id = $2 LIMIT 1`, [key, userId]);
+    if (!rows.length) return { status: 404, data: { ok: false, error: "Session introuvable." } };
+    const cur = rows[0];
+    const num = (v, fallback) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? fallback : Number(v));
+    const startPage = Math.max(0, Math.round(num(body.start_page, Number(cur.start_page || 0))));
+    const endPage = Math.max(startPage, Math.round(num(body.end_page, Number(cur.end_page || 0))));
+    const durationMin = Math.min(24 * 60, Math.max(0.5, num(body.duration_minutes, Number(cur.duration_minutes || 1))));
+    const nowMs = Date.now();
+    const reqStart = body.started_at ? new Date(body.started_at).getTime() : new Date(cur.start_time).getTime();
+    const startMs = isNaN(reqStart) ? new Date(cur.start_time).getTime() : Math.min(nowMs, Math.max(nowMs - 366 * 86400000, reqStart));
+    // Si seuls les pages ou le mode changent, l'amplitude réelle (début → dernière pause) est conservée
+    const oldSpan = new Date(cur.end_time).getTime() - new Date(cur.start_time).getTime();
+    const keepSpan = !body.started_at && body.duration_minutes === undefined && Number.isFinite(oldSpan);
+    const endMs = startMs + Math.max(durationMin * 60000, keepSpan ? oldSpan : 0);
+    const pagesRead = endPage - startPage;
+    const startIso = new Date(startMs).toISOString();
+    const { isWeekend } = computeLocalDayInfo(startIso, body.tz_offset_min);
+    const isFocused = body.is_focused === undefined ? pgBool(cur.is_focused, true) : body.is_focused !== false;
+    await neonQuery(
+      connStr,
+      `UPDATE reading_sessions SET start_time = $1, end_time = $2, duration_minutes = $3, start_page = $4, end_page = $5,
+         pages_read = $6, pages_per_hour = $7, is_weekend = $8, is_focused = $9
+       WHERE id = $10 AND user_id = $11`,
+      [startIso, new Date(endMs).toISOString(), durationMin, startPage, endPage,
+        pagesRead, (pagesRead / durationMin) * 60, isWeekend, isFocused, Number(cur.id), userId]
+    );
+    return { status: 200, data: { ok: true } };
+  }
+
   // 7. Notes & Citations
+  if (action === "update_note") {
+    const where = body.client_uuid ? "client_uuid = $1" : "id = $1";
+    const key = body.client_uuid ? String(body.client_uuid) : Number(body.note_id);
+    const rows = await neonQuery(connStr, `SELECT * FROM book_notes WHERE ${where} AND user_id = $2 LIMIT 1`, [key, userId]);
+    if (!rows.length) return { status: 404, data: { ok: false, error: "Note introuvable." } };
+    const cur = rows[0];
+    const content = body.content === undefined ? cur.content : String(body.content || "").trim().slice(0, 5000);
+    if (!content) return { status: 400, data: { ok: false, error: "La note est vide." } };
+    const intOrNull = (v, fallback) => (v === undefined ? fallback : (v === null || v === "" || !(Number(v) > 0) ? null : Math.round(Number(v))));
+    const noteType = ["Citation", "Commentaire", "Personnage", "Théorie"].includes(body.note_type) ? body.note_type : cur.note_type;
+    await neonQuery(
+      connStr,
+      "UPDATE book_notes SET content = $1, note_type = $2, page_number = $3, chapter_number = $4 WHERE id = $5 AND user_id = $6",
+      [content, noteType, intOrNull(body.page_number, cur.page_number), intOrNull(body.chapter_number, cur.chapter_number), Number(cur.id), userId]
+    );
+    return { status: 200, data: { ok: true } };
+  }
+
   if (action === "add_note") {
     if (!(await userOwnsBook(connStr, Number(body.book_id), userId))) return BOOK_NOT_FOUND;
     const content = String(body.content || "").trim().slice(0, 5000);

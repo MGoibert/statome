@@ -2164,3 +2164,20 @@ button.sync-badge {
 .legal-text p { margin: 0 0 8px; }
 .legal-text ul { margin: 0 0 8px; padding-left: 18px; }
 .legal-text li { margin-bottom: 4px; }
+
+/* Bibliothèque : 4 modes */
+.mode-toggle.mode-toggle-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.mode-toggle.mode-toggle-4 .mode-btn { font-size: 0.76rem; padding: 9px 2px; white-space: nowrap; }
+
+/* Carnet de notes & citations */
+.carnet-types { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.carnet-list { display: grid; gap: 10px; }
+.carnet-item { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); background: rgba(15, 23, 42, 0.5); }
+.carnet-item.is-quote { border-left: 3px solid #e879f9; }
+.carnet-item.is-quote .carnet-text { font-style: italic; }
+.carnet-text { margin: 0 0 8px; font-size: 0.92rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.carnet-text mark, .carnet-meta mark { background: rgba(251, 191, 36, 0.35); color: inherit; border-radius: 3px; padding: 0 1px; }
+.carnet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.76rem; color: var(--muted); }
+.carnet-type { font-weight: 800; color: var(--primary-light); }
+.carnet-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+.btn-icon-sm { padding: 6px 8px; min-width: 32px; min-height: 32px; }

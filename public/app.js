@@ -93,7 +93,8 @@ let state = {
   activeTab: "reading",
   selectedBookId: null,
   // Bibliothèque, Sagas & Radar des Sorties
-  libViewMode: "books", // "books" | "sagas" | "releases"
+  libViewMode: "books", // "books" | "sagas" | "releases" | "notes"
+  libNotesType: "Tous",
   radarPrefs: { followed_authors: [], muted_authors: [], hidden_keys: [] },
   radarData: null,
   radarLoading: false,
@@ -336,7 +337,7 @@ function getAuthUser() {
 // Les sessions et notes portent un `client_uuid` : un rejeu ne crée jamais de doublon côté serveur.
 const OUTBOX_KEY = "statome_outbox_v1";
 const QUEUEABLE_ACTIONS = new Set([
-  "add_session", "add_note", "update_book", "delete_session", "delete_note",
+  "add_session", "add_note", "update_book", "delete_session", "delete_note", "update_session", "update_note",
   "save_goals", "save_radar_prefs", "save_timer", "clear_timer"
 ]);
 
@@ -414,6 +415,18 @@ async function apiCall(action, payload = null) {
     const kept = box.filter((op) => !(op.payload && op.payload.client_uuid === payload.client_uuid));
     if (kept.length !== box.length) {
       saveOutbox(kept);
+      return { ok: true, queued: true };
+    }
+  }
+  // Corriger une session / note encore en file d'attente : on modifie directement l'envoi prévu
+  if ((action === "update_session" || action === "update_note") && payload && payload.client_uuid) {
+    const box = loadOutbox();
+    const addAction = action === "update_session" ? "add_session" : "add_note";
+    const pending = box.find((op) => op.action === addAction && op.payload && op.payload.client_uuid === payload.client_uuid);
+    if (pending) {
+      const { client_uuid, ...fields } = payload;
+      Object.assign(pending.payload, fields);
+      saveOutbox(box);
       return { ok: true, queued: true };
     }
   }
@@ -567,6 +580,48 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     saveLocalCache();
     throw err;
   }
+};
+
+/**
+ * Corrige une session (pages, durée, date, mode) : mise à jour locale immédiate, puis serveur ou file d'attente.
+ * @param {string|number} sessionId
+ * @param {{startPage:number, endPage:number, durationMin:number, startedAtMs:number|null, isFocused:boolean}} f
+ */
+window.editSession = async function (sessionId, f) {
+  const s = state.sessions.find((x) => String(x.id) === String(sessionId));
+  if (!s) return { ok: false };
+  const duration = Math.max(0.5, Math.round(Number(f.durationMin || s.duration_minutes) * 100) / 100);
+  const startPage = Math.max(0, Math.round(Number(f.startPage)));
+  const endPage = Math.max(startPage, Math.round(Number(f.endPage)));
+  const startMs = f.startedAtMs || new Date(s.start_time).getTime();
+  Object.assign(s, {
+    start_page: startPage, end_page: endPage, pages_read: endPage - startPage, duration_minutes: duration,
+    pages_per_hour: Math.round(((endPage - startPage) / duration) * 600) / 10, is_focused: f.isFocused !== false,
+    start_time: new Date(startMs).toISOString(),
+    end_time: new Date(Math.max(startMs + duration * 60000, f.startedAtMs ? 0 : new Date(s.end_time || 0).getTime())).toISOString()
+  });
+  saveLocalCache();
+  const payload = {
+    start_page: startPage, end_page: endPage, duration_minutes: duration, is_focused: f.isFocused !== false,
+    ...(f.startedAtMs ? { started_at: new Date(f.startedAtMs).toISOString() } : {})
+  };
+  if (s.pending) return apiCall("update_session", { client_uuid: s.client_uuid, ...payload });
+  return apiCall("update_session", { session_id: Number(s.id), ...payload });
+};
+
+/** Corrige une note / citation (texte, type, page, chapitre). */
+window.editNote = async function (noteId, f) {
+  const n = state.notes.find((x) => String(x.id) === String(noteId));
+  if (!n) return { ok: false };
+  Object.assign(n, {
+    content: String(f.content || "").trim(), note_type: f.noteType || n.note_type,
+    page_number: Number(f.pageNumber) > 0 ? Number(f.pageNumber) : null,
+    chapter_number: Number(f.chapterNumber) > 0 ? Number(f.chapterNumber) : null
+  });
+  saveLocalCache();
+  const payload = { content: n.content, note_type: n.note_type, page_number: n.page_number, chapter_number: n.chapter_number };
+  if (n.pending) return apiCall("update_note", { client_uuid: n.client_uuid, ...payload });
+  return apiCall("update_note", { note_id: Number(n.id), ...payload });
 };
 
 /** Enregistre une note/citation (locale immédiate puis serveur ou file d'attente). */

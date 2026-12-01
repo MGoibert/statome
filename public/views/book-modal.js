@@ -1062,7 +1062,8 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
                 <span>${escapeHtml(n.content)}</span>
               </div>
               <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" title="Exporter en Carte Citation" onclick="window.exportQuoteStory(${n.id})">📸</button>
-              <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteNoteFromDetail('${escapeJsAttr(String(n.id))}', ${book.id})">🗑️</button>
+              <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Modifier la note" title="Modifier" onclick="window.openEditNoteModal('${escapeJsAttr(String(n.id))}', 'book')">${icon("edit", { size: 14 })}</button>
+              <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Supprimer la note" onclick="window.deleteNoteFromDetail('${escapeJsAttr(String(n.id))}', ${book.id})">🗑️</button>
             </div>
           `).join("")
         : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune note enregistrée.</div>`
@@ -1078,7 +1079,8 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
                 <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
                   <b>${dStr}</b> (${mTag}) : +${s.pages_read} p. (p.${s.start_page}→${s.end_page}) • ${s.duration_minutes} min • ⚡ ${s.pages_per_hour} p/h
                 </div>
-                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" onclick="window.deleteSessionFromDetail('${escapeJsAttr(String(s.id))}', ${book.id})">✕</button>
+                <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Corriger la session" title="Corriger" onclick="window.openEditSessionModal('${escapeJsAttr(String(s.id))}')">${icon("edit", { size: 14 })}</button>
+                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Supprimer la session" onclick="window.deleteSessionFromDetail('${escapeJsAttr(String(s.id))}', ${book.id})">✕</button>
               </div>
             `;
           }).join("")
@@ -2109,3 +2111,112 @@ window.removeBook = async function (bookId) {
   await window.syncFromServer();
 };
 
+
+// ==========================================
+// CORRIGER UNE SESSION / UNE NOTE
+// ==========================================
+const two2 = (n) => String(n).padStart(2, "0");
+
+/** Fenêtre « Corriger la session » : date, heure, durée, pages, mode. */
+window.openEditSessionModal = function (sessionId) {
+  const s = state.sessions.find((x) => String(x.id) === String(sessionId));
+  if (!s) return;
+  const book = state.books.find((b) => b.id === Number(s.book_id));
+  const d = new Date(s.start_time);
+  const dateVal = `${d.getFullYear()}-${two2(d.getMonth() + 1)}-${two2(d.getDate())}`;
+  const timeVal = `${two2(d.getHours())}:${two2(d.getMinutes())}`;
+  openModal(`
+    <div class="modal-header">
+      <h3 style="margin:0;">Corriger la session</h3>
+      <button class="btn btn-icon" onclick="window.closeEditAndReturn(${Number(s.book_id)}, 'book')" aria-label="Fermer">${icon("x")}</button>
+    </div>
+    <div style="font-size:0.85rem;color:var(--muted);margin:4px 0 10px;">${escapeHtml(book ? book.title : s.book_title || "")}</div>
+    <div class="grid-2">
+      <div><label for="es-date">Date</label><input type="date" id="es-date" value="${dateVal}" /></div>
+      <div><label for="es-time">Heure de début</label><input type="time" id="es-time" value="${timeVal}" /></div>
+      <div><label for="es-start">Page de départ</label><input type="number" min="0" id="es-start" value="${Number(s.start_page || 0)}" /></div>
+      <div><label for="es-end">Page d'arrivée</label><input type="number" min="0" id="es-end" value="${Number(s.end_page || 0)}" /></div>
+      <div><label for="es-dur">Durée (min)</label><input type="number" min="1" step="1" id="es-dur" value="${Math.round(Number(s.duration_minutes || 0))}" /></div>
+      <div><label for="es-mode">Mode</label>
+        <select id="es-mode"><option value="focus" ${s.is_focused !== false ? "selected" : ""}>Focus</option><option value="chill" ${s.is_focused === false ? "selected" : ""}>Détente</option></select>
+      </div>
+    </div>
+    <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:12px;" onclick="window.saveEditedSession('${escapeJsAttr(String(s.id))}')">Enregistrer la correction</button>
+  `);
+};
+
+window.saveEditedSession = async function (sessionId) {
+  const s = state.sessions.find((x) => String(x.id) === String(sessionId));
+  if (!s) return;
+  const g = (id) => document.getElementById(id).value;
+  const startPage = Number(g("es-start") || 0);
+  const endPage = Number(g("es-end") || 0);
+  if (endPage < startPage) return toast("La page d'arrivée doit être après la page de départ.", "error");
+  const original = new Date(s.start_time);
+  const picked = new Date(`${g("es-date")}T${g("es-time") || "12:00"}`);
+  const dateChanged = !isNaN(picked.getTime()) && Math.abs(picked.getTime() - original.getTime()) >= 60000;
+  if (dateChanged && picked.getTime() > Date.now()) return toast("La session ne peut pas être dans le futur.", "error");
+  const bookId = Number(s.book_id);
+  try {
+    await window.editSession(sessionId, {
+      startPage, endPage, durationMin: Number(g("es-dur") || s.duration_minutes),
+      startedAtMs: dateChanged ? picked.getTime() : null, isFocused: g("es-mode") !== "chill"
+    });
+    toast("Session corrigée.", "success");
+  } catch (e) {
+    toast(`Correction non enregistrée : ${e.message}`, "error", 6000);
+  }
+  await window.syncFromServer();
+  window.closeEditAndReturn(bookId, "book");
+};
+
+/** Fenêtre « Modifier la note ». `back` : retour à la fiche du livre ("book") ou au carnet ("carnet"). */
+window.openEditNoteModal = function (noteId, back = "book") {
+  const n = state.notes.find((x) => String(x.id) === String(noteId));
+  if (!n) return;
+  const types = ["Citation", "Commentaire", "Personnage", "Théorie"];
+  openModal(`
+    <div class="modal-header">
+      <h3 style="margin:0;">Modifier la note</h3>
+      <button class="btn btn-icon" onclick="window.closeEditAndReturn(${Number(n.book_id)}, '${back === "carnet" ? "carnet" : "book"}')" aria-label="Fermer">${icon("x")}</button>
+    </div>
+    <div style="font-size:0.85rem;color:var(--muted);margin:4px 0 10px;">${escapeHtml(n.book_title || "")}</div>
+    <div class="grid-3">
+      <div><label for="en-type">Type</label><select id="en-type">${types.map((t) => `<option ${t === n.note_type ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div><label for="en-page">Page</label><input type="number" min="0" id="en-page" value="${n.page_number || ""}" /></div>
+      <div><label for="en-chap">Chapitre</label><input type="number" min="0" id="en-chap" value="${n.chapter_number || ""}" /></div>
+    </div>
+    <label for="en-content">Texte</label>
+    <textarea id="en-content" rows="5">${escapeHtml(n.content || "")}</textarea>
+    <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:12px;" onclick="window.saveEditedNote('${escapeJsAttr(String(n.id))}', '${back === "carnet" ? "carnet" : "book"}')">Enregistrer</button>
+  `);
+};
+
+window.saveEditedNote = async function (noteId, back = "book") {
+  const n = state.notes.find((x) => String(x.id) === String(noteId));
+  if (!n) return;
+  const content = document.getElementById("en-content").value.trim();
+  if (!content) return toast("La note ne peut pas être vide.", "error");
+  const bookId = Number(n.book_id);
+  try {
+    await window.editNote(noteId, {
+      content, noteType: document.getElementById("en-type").value,
+      pageNumber: document.getElementById("en-page").value, chapterNumber: document.getElementById("en-chap").value
+    });
+    toast("Note modifiée.", "success");
+  } catch (e) {
+    toast(`Modification non enregistrée : ${e.message}`, "error", 6000);
+  }
+  await window.syncFromServer();
+  window.closeEditAndReturn(bookId, back);
+};
+
+window.closeEditAndReturn = function (bookId, back) {
+  if (back === "carnet") {
+    window.closeModal();
+    renderCurrentTab();
+    return;
+  }
+  window.closeModal();
+  window.openBookDetailModal(bookId, "notes");
+};

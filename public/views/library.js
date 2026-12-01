@@ -891,6 +891,10 @@ function renderLibraryResultsOnly() {
     renderReleasesRadarHtml(resultsEl);
     return;
   }
+  if (state.libViewMode === "notes") {
+    renderNotesCarnetHtml(resultsEl);
+    return;
+  }
   const curMonth = localMonthKey(new Date());
 
   let filtered = state.books.filter((b) => {
@@ -1052,6 +1056,7 @@ function renderLibraryView() {
   const isBooksMode = state.libViewMode === "books";
   const isSagas = state.libViewMode === "sagas";
   const isReleases = state.libViewMode === "releases";
+  const isNotes = state.libViewMode === "notes";
   const hasLoaned = state.books.some((b) => Boolean((b.loaned_to || "").trim()));
   const pills = ["Tous", "En cours", "À lire", ...(hasLoaned ? ["🤝 Prêtés"] : []), "Terminé", "Wishlist", "DNF"];
   const sagaCount = new Set(
@@ -1094,7 +1099,7 @@ function renderLibraryView() {
   const modeSwitchEl = document.getElementById("lib-mode-switch");
   if (modeSwitchEl) {
     modeSwitchEl.innerHTML = `
-      <div class="mode-toggle mode-toggle-3" style="margin-bottom:10px;">
+      <div class="mode-toggle mode-toggle-4" style="margin-bottom:10px;">
         <button class="mode-btn ${isBooksMode ? "active-focus" : ""}" onclick="window.setLibViewMode('books')">
           Livres (${state.books.length})
         </button>
@@ -1103,6 +1108,9 @@ function renderLibraryView() {
         </button>
         <button class="mode-btn ${isReleases ? "active-focus" : ""}" onclick="window.setLibViewMode('releases')">
           Sorties
+        </button>
+        <button class="mode-btn ${isNotes ? "active-focus" : ""}" onclick="window.setLibViewMode('notes')">
+          Citations
         </button>
       </div>
     `;
@@ -1113,7 +1121,9 @@ function renderLibraryView() {
 
   const searchInputEl = document.getElementById("lib-search-input");
   if (searchInputEl) {
-    searchInputEl.placeholder = isReleases
+    searchInputEl.placeholder = isNotes
+      ? "Chercher dans mes notes, citations et critiques…"
+      : isReleases
       ? "Filtrer les sorties par titre, auteur ou saga…"
       : (isSagas
         ? "Rechercher une saga, une série ou un auteur…"
@@ -1195,7 +1205,7 @@ function renderLibraryView() {
 }
 
 window.setLibViewMode = function (mode) {
-  state.libViewMode = ["sagas", "releases"].includes(mode) ? mode : "books";
+  state.libViewMode = ["sagas", "releases", "notes"].includes(mode) ? mode : "books";
   renderLibraryView();
 };
 
@@ -1248,3 +1258,84 @@ window.resetLibFilters = function () {
   renderLibraryView();
 };
 
+
+// ==========================================
+// CARNET : toutes mes notes, citations et critiques, avec recherche
+// ==========================================
+const CARNET_TYPES = ["Tous", "Citation", "Commentaire", "Personnage", "Théorie", "Critique"];
+
+/** Entrées du carnet : notes et citations, plus les critiques finales des livres. */
+function carnetEntries() {
+  const booksById = Object.fromEntries(state.books.map((b) => [b.id, b]));
+  const notes = (state.notes || []).map((n) => {
+    const b = booksById[Number(n.book_id)] || {};
+    return {
+      kind: "note", id: n.id, type: n.note_type || "Commentaire", text: n.content || "", bookId: Number(n.book_id),
+      title: b.title || n.book_title || "", author: b.author || "", page: n.page_number, chapter: n.chapter_number,
+      date: n.created_at || ""
+    };
+  });
+  const reviews = state.books
+    .filter((b) => String(b.final_review || "").trim())
+    .map((b) => ({ kind: "review", id: `review-${b.id}`, type: "Critique", text: b.final_review, bookId: b.id, title: b.title, author: b.author || "", date: b.finished_at || "" }));
+  return [...notes, ...reviews].sort((x, y) => String(y.date).localeCompare(String(x.date)));
+}
+
+/** Surligne les mots recherchés dans un texte déjà échappé. */
+function highlightTerms(escaped, terms) {
+  let out = escaped;
+  for (const t of terms) {
+    const safe = escapeHtml(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (safe) out = out.replace(new RegExp(`(${safe})`, "gi"), "<mark>$1</mark>");
+  }
+  return out;
+}
+
+function renderNotesCarnetHtml(el) {
+  const all = carnetEntries();
+  const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const terms = String(state.libSearch || "").trim().split(/\s+/).filter((t) => t.length >= 2);
+  const type = state.libNotesType || "Tous";
+  const list = all.filter((e) => {
+    if (type !== "Tous" && e.type !== type) return false;
+    if (terms.length === 0) return true;
+    const hay = norm(`${e.text} ${e.title} ${e.author} ${e.type}`);
+    return terms.every((t) => hay.includes(norm(t)));
+  });
+  const counts = Object.fromEntries(CARNET_TYPES.map((t) => [t, t === "Tous" ? all.length : all.filter((e) => e.type === t).length]));
+  el.innerHTML = `
+    <div class="carnet-types" role="group" aria-label="Filtrer par type">
+      ${CARNET_TYPES.filter((t) => t === "Tous" || counts[t] > 0).map((t) => `
+        <button type="button" class="pill ${type === t ? "active" : ""}" aria-pressed="${type === t}" onclick="window.setCarnetType('${t}')">${t}${counts[t] ? ` (${counts[t]})` : ""}</button>
+      `).join("")}
+    </div>
+    ${list.length === 0
+      ? `<div class="empty-state" style="padding:26px 12px;text-align:center;color:var(--muted);">
+          ${all.length === 0
+            ? "Ton carnet est vide. Ajoute des citations ou des réflexions depuis la fiche d'un livre (onglet Notes), elles apparaîtront ici."
+            : "Rien ne correspond à ta recherche."}
+        </div>`
+      : `<div class="carnet-list">
+          ${list.map((e) => `
+            <article class="carnet-item ${e.type === "Citation" ? "is-quote" : ""}">
+              <p class="carnet-text">${highlightTerms(escapeHtml(e.text), terms)}</p>
+              <div class="carnet-meta">
+                <span class="carnet-type">${escapeHtml(e.type)}</span>
+                <button type="button" class="link-btn" onclick="window.openBookDetailModal(${e.bookId}, '${e.kind === "review" ? "eval" : "notes"}')">${highlightTerms(escapeHtml(e.title), terms)}</button>
+                ${e.page ? `<span>p. ${e.page}${e.chapter ? ` · ch. ${e.chapter}` : ""}</span>` : ""}
+                <span class="carnet-actions">
+                  ${e.kind === "note" ? `
+                    <button type="button" class="btn btn-icon-sm" aria-label="Modifier" onclick="window.openEditNoteModal('${escapeJsAttr(String(e.id))}', 'carnet')">${icon("edit", { size: 14 })}</button>
+                    <button type="button" class="btn btn-icon-sm" aria-label="Créer une carte citation" onclick="window.exportQuoteStory(${Number(e.id) || 0})">${icon("share", { size: 14 })}</button>` : ""}
+                </span>
+              </div>
+            </article>
+          `).join("")}
+        </div>`}
+  `;
+}
+
+window.setCarnetType = function (t) {
+  state.libNotesType = CARNET_TYPES.includes(t) ? t : "Tous";
+  renderLibraryResultsOnly();
+};

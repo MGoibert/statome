@@ -193,3 +193,30 @@ test("Google Books : le motif exact de l'erreur remonte (clé restreinte, quota)
     }
   }
 });
+
+test("corriger une session : pages, durée et date recalculent la vitesse ; seule la sienne est modifiable", async () => {
+  await c.call("add_session", { book_id: bookId, start_page: 100, end_page: 110, duration_minutes: 10, client_uuid: "uuid-edit" });
+  let s = (await c.call("bootstrap")).sessions.find((x) => x.end_page === 110 && x.start_page === 100);
+  const r = await c.call("update_session", { session_id: s.id, end_page: 130, duration_minutes: 60, started_at: "2026-11-20T20:00:00.000Z", is_focused: false });
+  assert.equal(r.ok, true);
+  s = (await c.call("bootstrap")).sessions.find((x) => x.id === s.id);
+  assert.equal(s.pages_read, 30);
+  assert.equal(s.duration_minutes, 60);
+  assert.equal(Math.round(s.pages_per_hour), 30);
+  assert.equal(s.is_focused, false);
+  assert.equal(new Date(s.start_time).toISOString(), "2026-11-20T20:00:00.000Z");
+  // par client_uuid (session créée hors-ligne sur cet appareil)
+  assert.equal((await c.call("update_session", { client_uuid: "uuid-edit", end_page: 120 })).ok, true);
+  // une session qui n'existe pas (ou d'un autre compte) : introuvable
+  const intruder = await c.call("update_session", { session_id: 999999, end_page: 1 });
+  assert.equal(intruder.status, 404);
+});
+
+test("corriger une note : contenu, type et page ; une note vide est refusée", async () => {
+  await c.call("add_note", { book_id: bookId, content: "Premier jet", note_type: "Citation", page_number: 12, client_uuid: "note-edit" });
+  let n = (await c.call("bootstrap")).notes.find((x) => x.content === "Premier jet");
+  assert.equal((await c.call("update_note", { note_id: n.id, content: "Version corrigée", note_type: "Commentaire", page_number: 15 })).ok, true);
+  n = (await c.call("bootstrap")).notes.find((x) => x.id === n.id);
+  assert.deepEqual([n.content, n.note_type, n.page_number], ["Version corrigée", "Commentaire", 15]);
+  assert.equal((await c.call("update_note", { note_id: n.id, content: "   " })).status, 400);
+});
