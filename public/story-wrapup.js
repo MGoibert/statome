@@ -238,6 +238,9 @@
     // Hero : nombre de livres
     gradientText(ctx, String(w.count), W / 2, 560, w.count >= 100 ? 300 : 380, t);
     text(ctx, plural(w.count, "livre lu", "livres lus"), W / 2, 650, { size: 68, weight: 800, align: "center" });
+    if (w.tomeCount > 0) {
+      text(ctx, `dont ${w.tomeCount} ${plural(w.tomeCount, "tome", "tomes")} de manga / BD`, W / 2, 696, { size: 28, weight: 600, color: "#CBD5E1", align: "center" });
+    }
 
     // Comparaison avec la période précédente
     if (w.prevCount > 0 || w.count > 0) {
@@ -451,8 +454,9 @@
         ctx.fillStyle = i === 0 ? "#FBBF24" : "rgba(255,255,255,0.14)";
         ctx.fill();
         text(ctx, String(i + 1), 140, y - 1, { size: 30, weight: 900, color: i === 0 ? "#1E1B4B" : "#F8FAFC", align: "center" });
-        text(ctx, ellipsize(ctx, a.name, 600, 800, 38), 192, y, { size: 38, weight: 800 });
-        text(ctx, `${a.count} ${plural(a.count, "livre", "livres")}`, W - 104, y, { size: 30, weight: 700, color: "#CBD5E1", align: "right" });
+        text(ctx, ellipsize(ctx, a.name, a.tomes > 0 ? 450 : 600, 800, 38), 192, y, { size: 38, weight: 800 });
+        const detail = a.tomes > 0 ? `${a.count} ${plural(a.count, "œuvre", "œuvres")} · ${a.tomes} ${plural(a.tomes, "tome", "tomes")}` : `${a.count} ${plural(a.count, "livre", "livres")}`;
+        text(ctx, detail, W - 104, y, { size: 30, weight: 700, color: "#CBD5E1", align: "right" });
       });
     } else {
       text(ctx, "Aucun auteur à mettre en avant", 104, ay + 150, { size: 30, weight: 600, color: "#64748B" });
@@ -633,7 +637,7 @@
 
     const st = window.state || {};
     const books = window.expandBooksForStats ? window.expandBooksForStats(st.books || []) : (st.books || []);
-    const w = window.STATOME_WRAPUP.compute({ books, sessions: st.sessions || [], mode, now, goals: st.goals });
+    const w = window.STATOME_WRAPUP.compute({ books, sessions: st.sessions || [], mode, now, goals: st.goals, countTomes: !(st.goals && st.goals.config && st.goals.config.count_tomes === false) });
     if (!w.hasData) {
       window.closeModal();
       toast(`Rien à raconter pour ${w.shortLabel} : lance le chrono ou termine un livre, puis reviens !`, "info", 5000);

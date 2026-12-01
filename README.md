@@ -39,6 +39,7 @@ app_suivi_lecture/
 │   │   ├── ui.js           # Icônes SVG, toasts, boîtes de dialogue, couvertures
 │   │   ├── a11y.js         # Accessibilité appliquée à chaque écran (clavier, libellés, onglets)
 │   │   ├── charts.js       # Graphiques légers HTML/SVG des Stats (hors-ligne)
+│   │   ├── series.js       # Tomes vs séries : quand compter chaque tome, quand compter la série une fois
 │   │   ├── dna.js, gaming.js, wrapup.js  # ADN lecteur, niveaux/séries/succès/quêtes, bilans des stories
 │   ├── views/
 │   │   ├── reading.js, library.js, stats.js, account-auth.js

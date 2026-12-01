@@ -2254,3 +2254,4 @@ button.sync-badge {
 .ch-tile-value { font-size: 0.95rem; font-weight: 900; }
 .ch-tile.is-low { flex-direction: row; align-items: center; gap: 6px; }
 .ch-tile.is-low .ch-tile-label { -webkit-line-clamp: 1; flex: 1; min-width: 0; }
+.ch-note { margin-top: 8px; font-size: 0.74rem; color: var(--muted); text-align: center; }

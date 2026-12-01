@@ -166,6 +166,7 @@ window.state = state;
 function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30) {
   return {
     streak_mode: "daily", // "daily" | "weekly"
+    count_tomes: true, // les tomes de manga / BD comptent dans l'objectif de livres et les quêtes
     weekly_days_target: 4,
     items: [
       { id: "g_year_books", enabled: true, pinned: true, metric: "books", period: "year", target: Number(annualBooks || 24), label: "Livres cette année" },
@@ -190,6 +191,7 @@ function normalizeGoalsConfig(rawGoals) {
   if (!cfg) return base;
   return {
     streak_mode: cfg.streak_mode === "weekly" ? "weekly" : "daily",
+    count_tomes: cfg.count_tomes !== false,
     weekly_days_target: Math.max(1, Math.min(7, Number(cfg.weekly_days_target || 4))),
     items: Array.isArray(cfg.items) && cfg.items.length > 0 ? cfg.items : base.items,
     challenges: Array.isArray(cfg.challenges) && cfg.challenges.length > 0 ? cfg.challenges : base.challenges
@@ -987,6 +989,10 @@ function expandBooksForStats(booksList = state.books) {
             ...b,
             id: `${b.id}_v_${iss.id}`,
             parent_book_id: b.id,
+            parent_title: b.title,
+            tome_number: numStr,
+            // La note de la série n'est PAS recopiée sur chaque tome (elle serait comptée autant de fois que de tomes)
+            series_rating: b.rating_global ? Number(b.rating_global) : null,
             is_expanded_tome: true,
             title: `${b.title} — ${lbl}${iss.title ? ` : ${iss.title}` : ""}`,
             series_name: b.series_name || b.title,
@@ -995,7 +1001,7 @@ function expandBooksForStats(booksList = state.books) {
             current_page: Number(iss.current_page || 0),
             status: issStatus,
             finished_at: iss.finished_at || null,
-            rating_global: iss.rating ? Number(iss.rating) : (b.rating_global ? Number(b.rating_global) : null),
+            rating_global: iss.rating ? Number(iss.rating) : null,
             cover_url: iss.cover_url || b.cover_url || ""
           });
         }
@@ -1513,6 +1519,17 @@ function computeReadingStreakAndGoals() {
   };
 }
 
+/**
+ * Livres comptés dans l'objectif et les quêtes : tous les tomes de manga / BD, ou seulement les livres ordinaires
+ * et les séries entières si le réglage « Les tomes comptent » est désactivé (Objectifs).
+ */
+function booksForGoal() {
+  const all = expandBooksForStats(state.books);
+  const cfg = state.goals && state.goals.config;
+  return cfg && cfg.count_tomes === false ? all.filter((b) => !b.is_expanded_tome) : all;
+}
+window.booksForGoal = booksForGoal;
+
 function evaluateGoalItem(item) {
   const today = new Date();
   const todayKey = localDateKey(today);
@@ -1539,7 +1556,7 @@ function evaluateGoalItem(item) {
   let current = 0;
   if (item.metric === "books") {
     const fin = finishDateResolver();
-    current = expandBooksForStats(state.books).filter((b) => b.status === "Terminé" && inPeriod(fin(b))).length;
+    current = booksForGoal().filter((b) => b.status === "Terminé" && inPeriod(fin(b))).length;
   } else {
     for (const s of state.sessions) {
       if (!inPeriod(s.start_time)) continue;
@@ -1612,6 +1629,7 @@ function evaluateGoalItem(item) {
     paceColor
   };
 }
+window.evaluateGoalItem = evaluateGoalItem;
 
 function evaluateChallenge(ch) {
   const curYear = String(new Date().getFullYear());
@@ -1792,7 +1810,7 @@ function gamingSnapshot() {
   });
   const isWeekly = sg.streakMode === "weekly";
   const tier = G.streakTier(isWeekly ? "weekly" : "daily", isWeekly ? sg.weeklyStreak : sg.currentStreak);
-  const quests = G.monthlyQuests({ books, sessions });
+  const quests = G.monthlyQuests({ books: booksForGoal(), sessions });
   return { sg, level, achievements, tier, isWeekly, quests };
 }
 window.gamingSnapshot = gamingSnapshot;
@@ -1911,6 +1929,16 @@ window.openGoalsModal = function (tab = "goals") {
     <div class="goal-section">
       <div class="goal-section-title">Mes objectifs <span class="goal-hint">${icon("pin", { size: 13 })} = visible sur l'écran Lecture</span></div>
       ${cfg.items.map(goalRow).join("")}
+      <div class="goal-row" style="margin-top:6px;">
+        <div class="goal-row-top">
+          <div class="goal-row-title">Les tomes de manga / BD comptent dans l'objectif de livres</div>
+          <label class="switch" title="Compter chaque tome">
+            <input type="checkbox" ${cfg.count_tomes !== false ? "checked" : ""} aria-label="Les tomes de manga et BD comptent dans l'objectif de livres" onchange="window.setCountTomes(this.checked)" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        <div class="goal-row-meta"><span>${cfg.count_tomes !== false ? "Chaque tome terminé compte pour un livre (et pour les quêtes)." : "Seules les séries entières comptent : les tomes ne remplissent plus l'objectif."}</span></div>
+      </div>
 
       <details class="add-volume-box" style="margin-top:10px;">
         <summary>Ajouter un objectif</summary>
@@ -2011,6 +2039,13 @@ window.openGoalsModal = function (tab = "goals") {
     ${goalsModalTab === "goals" ? goalsTabHtml : (goalsModalTab === "achievements" ? achievementsTabHtml : challengesTabHtml)}
     <button class="btn btn-primary" style="width:100%;margin-top:14px;padding:13px;" onclick="window.saveGoalsConfigToServer(true)">Terminé</button>
   `);
+};
+
+window.setCountTomes = function (checked) {
+  const cfg = getGoalsConfig();
+  cfg.count_tomes = Boolean(checked);
+  window.saveGoalsConfigToServer(false);
+  window.openGoalsModal("goals");
 };
 
 window.setGoalsStreakMode = function (mode) {

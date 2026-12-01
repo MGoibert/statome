@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import "../public/shared/series.js";
 import "../public/shared/dna.js";
 
 const { buildProfile } = globalThis.STATOME_DNA;

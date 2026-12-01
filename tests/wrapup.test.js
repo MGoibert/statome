@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import "../public/shared/series.js";
 import "../public/shared/wrapup.js";
 
 const { compute } = globalThis.STATOME_WRAPUP;
@@ -51,7 +52,7 @@ test("bilan : genres, auteurs, pays, formats, tailles, records de lecture", () =
   const w = compute({ books, sessions, mode: "month", now: NOW, goals: { annual_books: 24 } });
   assert.deepEqual(w.genres.map((g) => [g.name, g.count, g.pct]), [["Fantasy", 2, 67], ["Romance", 1, 33]]);
   assert.equal(w.genreCount, 2);
-  assert.deepEqual(w.topAuthors, [{ name: "Rothfuss", count: 2 }, { name: "Hugo", count: 1 }]);
+  assert.deepEqual(w.topAuthors, [{ name: "Rothfuss", count: 2, tomes: 0 }, { name: "Hugo", count: 1, tomes: 0 }]);
   assert.deepEqual(w.countries.sort(), ["France", "États-Unis"]);
   assert.deepEqual(w.formats, { paper: 2, ebook: 0, audio: 1, graphic: 0 });
   assert.deepEqual(w.sizes, { court: 1, moyen: 1, long: 0, pave: 1 });

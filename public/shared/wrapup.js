@@ -85,6 +85,11 @@
     // ---- Période et période précédente
     const periodBooks = inPeriod(per.prefix).sort((a, b) =>
       Number(b.rating_global || 0) - Number(a.rating_global || 0) || finishedDay(b).localeCompare(finishedDay(a)));
+    // Tomes (quantité) vs séries (goûts) : les totaux comptent les tomes, les répartitions la série une fois
+    const S = root.STATOME_SERIES;
+    const works = S.collapse(periodBooks).sort((a, b) =>
+      Number(b.rating_global || 0) - Number(a.rating_global || 0) || String(finishedDay(b)).localeCompare(String(finishedDay(a))));
+    const tomeCount = S.tomeCount(periodBooks);
     const prevBooks = inPeriod(per.prefix === per.prevPrefix ? "-" : per.prevPrefix);
     const pSessions = sessionsIn(per.prefix);
     const prevSessions = sessionsIn(per.prevPrefix);
@@ -95,7 +100,7 @@
     const minutes = Math.round(sum(pSessions, (s) => s.duration_minutes));
     const prevMinutes = Math.round(sum(prevSessions, (s) => s.duration_minutes));
 
-    const rated = periodBooks.filter((b) => Number(b.rating_global) > 0);
+    const rated = works.filter((b) => Number(b.rating_global) > 0);
     const avgRating = rated.length > 0 ? Math.round((sum(rated, (b) => b.rating_global) / rated.length) * 100) / 100 : null;
 
     // ---- Activité
@@ -155,7 +160,7 @@
 
     // ---- Genres, auteurs, formats, tailles
     const genreCount = {};
-    for (const b of periodBooks) for (const g of (Array.isArray(b.genres) ? b.genres : [])) genreCount[g] = (genreCount[g] || 0) + 1;
+    for (const b of works) for (const g of (Array.isArray(b.genres) ? b.genres : [])) genreCount[g] = (genreCount[g] || 0) + 1;
     const genreRanking = Object.entries(genreCount).sort((a, b) => b[1] - a[1]);
     const genreTotal = genreRanking.reduce((a, [, c]) => a + c, 0) || 1;
     const topGenres = genreRanking.slice(0, 5).map(([name, count], i) => ({ name, count, pct: Math.round((count / genreTotal) * 100), color: GENRE_COLORS[i] }));
@@ -163,23 +168,28 @@
     if (otherCount > 0) topGenres.push({ name: "Autres", count: otherCount, pct: Math.round((otherCount / genreTotal) * 100), color: GENRE_COLORS[5] });
 
     const subCount = {};
-    for (const b of periodBooks) for (const sg of (Array.isArray(b.fantasy_subgenres) ? b.fantasy_subgenres : [])) subCount[sg] = (subCount[sg] || 0) + 1;
+    for (const b of works) for (const sg of (Array.isArray(b.fantasy_subgenres) ? b.fantasy_subgenres : [])) subCount[sg] = (subCount[sg] || 0) + 1;
     const subgenres = Object.entries(subCount).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, count]) => ({ name, count }));
 
+    // Auteurs : classés par nombre d'ŒUVRES (une série = une œuvre), avec le détail des tomes
     const authorCount = {};
-    for (const b of periodBooks) {
+    for (const b of works) {
       const a = String(b.author || "").split(/\s*(?:,|;|&)\s*/)[0].trim();
-      if (a && !/inconnu|collectif|rédaction|redaction/i.test(a)) authorCount[a] = (authorCount[a] || 0) + 1;
+      if (!a || /inconnu|collectif|rédaction|redaction/i.test(a)) continue;
+      authorCount[a] = authorCount[a] || { count: 0, tomes: 0 };
+      authorCount[a].count += 1;
+      authorCount[a].tomes += Number(b.tome_count || 0);
     }
-    const topAuthors = Object.entries(authorCount).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, count]) => ({ name, count }));
+    const topAuthors = Object.entries(authorCount).sort((a, b) => b[1].count - a[1].count || b[1].tomes - a[1].tomes)
+      .slice(0, 3).map(([name, v]) => ({ name, count: v.count, tomes: v.tomes }));
 
-    const countries = Array.from(new Set(periodBooks.map((b) => String(b.author_country || "").trim()).filter(Boolean)));
+    const countries = Array.from(new Set(works.map((b) => String(b.author_country || "").trim()).filter(Boolean)));
 
     const formats = { paper: 0, ebook: 0, audio: 0, graphic: 0 };
-    for (const b of periodBooks) formats[formatKind(b)] += 1;
+    for (const b of works) formats[formatKind(b)] += 1;
 
     const sizes = { court: 0, moyen: 0, long: 0, pave: 0 };
-    const novels = periodBooks.filter((b) => formatKind(b) !== "graphic" && Number(b.page_count) > 20);
+    const novels = works.filter((b) => formatKind(b) !== "graphic" && Number(b.page_count) > 20);
     for (const b of novels) {
       const p = Number(b.page_count);
       if (p < 300) sizes.court++; else if (p < 500) sizes.moyen++; else if (p < 800) sizes.long++; else sizes.pave++;
@@ -188,8 +198,8 @@
 
     // Lecture express : livre fini le plus vite
     let fastest = null;
-    for (const b of periodBooks) {
-      if (!b.started_at || !b.finished_at || Number(b.page_count) < 100) continue;
+    for (const b of works) {
+      if (formatKind(b) === "graphic" || !b.started_at || !b.finished_at || Number(b.page_count) < 100) continue;
       const days = Math.round((new Date(b.finished_at) - new Date(b.started_at)) / DAY_MS) + 1;
       if (days >= 1 && days <= 120 && (!fastest || days < fastest.days)) fastest = { title: b.title, days, pages: Number(b.page_count) };
     }
@@ -197,18 +207,21 @@
     // ---- Objectif annuel
     const yearPrefix = String(now.getFullYear());
     const yearTarget = Number((ctx.goals && ctx.goals.annual_books) || 0);
-    const yearDone = books.filter((b) => b.status === "Terminé" && finishedDay(b).startsWith(yearPrefix)).length;
+    // Objectif annuel : selon le réglage « Les tomes comptent » (ctx.countTomes, vrai par défaut)
+    const yearDone = books.filter((b) => b.status === "Terminé" && finishedDay(b).startsWith(yearPrefix)
+      && (ctx.countTomes !== false || !b.is_expanded_tome)).length;
 
     const dnf = books.filter((b) => b.status === "DNF").length;
-    const favorite = rated[0] || periodBooks[0] || null;
+    const favorite = rated[0] || works[0] || null;
 
     return {
       mode, label: per.label, shortLabel: per.shortLabel, prevLabel: per.prevLabel, prefix: per.prefix,
       hasData: periodBooks.length > 0 || pSessions.length > 0,
-      books: periodBooks, count: periodBooks.length, prevCount: prevBooks.length, deltaBooks: periodBooks.length - prevBooks.length,
+      books: works, count: periodBooks.length, tomeCount, workCount: works.length,
+      prevCount: prevBooks.length, deltaBooks: periodBooks.length - prevBooks.length,
       pages, prevPages: prevPagesRead, minutes, hours: round1(minutes / 60), prevMinutes,
       avgRating, ratedCount: rated.length,
-      favorite, podium: periodBooks.slice(0, 3),
+      favorite, podium: works.slice(0, 3),
       activeDays: activeDays.size, elapsedDays, daysTotal: per.daysTotal, bestStreak,
       bestDay, longest, weekday, months, bestMonth,
       sessionCount: pSessions.length, avgSessionMin: pSessions.length > 0 ? Math.round(minutes / pSessions.length) : 0,

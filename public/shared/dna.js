@@ -69,7 +69,9 @@
     const now = ctx.now || new Date();
     const books = ctx.books || [];
     const sessions = ctx.sessions || [];
-    const finished = books.filter((b) => b.status === "Terminé");
+    const S = root.STATOME_SERIES;
+    // Tomes → séries : une série entière = une œuvre pour décrire les goûts (genres, auteurs, notes, sagas)
+    const finished = S.collapse(books.filter((b) => b.status === "Terminé"));
     const dnf = books.filter((b) => b.status === "DNF");
     const totalHours = (ctx.totalMinutes || 0) / 60;
     const progress = {
@@ -108,10 +110,24 @@
     m.genreDistinct = genreRanking.length;
     m.genreMix = genreRanking.slice(0, 3).map(([g, c]) => ({ genre: g, share: genreTotal > 0 ? c / genreTotal : 0 }));
 
-    // Formats
+    // Formats : part du TEMPS de lecture par type (un tome de manga se lit en 30 min, pas comme un roman) ;
+    // à défaut de sessions, part des œuvres terminées
     const kinds = { paper: 0, ebook: 0, audio: 0, graphic: 0 };
-    for (const b of finished) kinds[formatKind(b)] += 1;
-    const kindTotal = finished.length || 1;
+    const kindOfBook = {};
+    for (const b of books) kindOfBook[Number(b.parent_book_id || b.id)] = formatKind(b);
+    let kindMinutes = 0;
+    for (const s of sessions) {
+      const k = kindOfBook[Number(s.book_id)];
+      if (!k) continue;
+      kinds[k] += Number(s.duration_minutes || 0);
+      kindMinutes += Number(s.duration_minutes || 0);
+    }
+    if (kindMinutes <= 0) {
+      for (const k of Object.keys(kinds)) kinds[k] = 0;
+      for (const b of finished) kinds[formatKind(b)] += 1;
+      kindMinutes = finished.length;
+    }
+    const kindTotal = kindMinutes || 1;
     m.share = {
       paper: kinds.paper / kindTotal, ebook: kinds.ebook / kindTotal,
       audio: kinds.audio / kindTotal, graphic: kinds.graphic / kindTotal
@@ -267,7 +283,7 @@
     add({
       id: "graphic", emoji: "🗯️", title: "Chasseur de cases",
       tagline: "Manga, BD, comics : tu lis avec les yeux et l'imagination.",
-      fact: `${pct(m.share.graphic)} % de tes lectures terminées sont des mangas ou des BD.`,
+      fact: `${pct(m.share.graphic)} % de ton temps de lecture est consacré aux mangas ou aux BD.`,
       score: enoughBooks ? score(m.share.graphic, 0.4, 0.9) : 0
     });
     add({

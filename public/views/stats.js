@@ -190,7 +190,11 @@ function renderStatsSummaryTab() {
   const year = sumSessions(sessions, yearStart);
   const finDate = finishDateResolver();
   const finished = expandBooksForStats(books).filter((b) => b.status === "Terminé" && finDate(b)).map((b) => ({ ...b, finished_at: finDate(b) }));
-  const finishedYear = finished.filter((b) => b.finished_at.startsWith(String(now.getFullYear())));
+  const finishedYearAll = finished.filter((b) => b.finished_at.startsWith(String(now.getFullYear())));
+  // Objectif de livres : selon le réglage « Les tomes comptent » (Objectifs)
+  const countTomes = !(state.goals && state.goals.config && state.goals.config.count_tomes === false);
+  const finishedYear = countTomes ? finishedYearAll : finishedYearAll.filter((b) => !b.is_expanded_tome);
+  const tomesYear = window.STATOME_SERIES.tomeCount(finishedYearAll);
   const goalBooks = Number((state.goals && state.goals.annual_books) || 0);
   const goalMin = Number((state.goals && state.goals.daily_minutes) || 0);
   const streak = computeReadingStreakAndGoals();
@@ -243,7 +247,8 @@ function renderStatsSummaryTab() {
   const maxMin = Math.max(30, ...days.map((d) => d.minutes));
 
   // --- Derniers livres terminés
-  const recent = [...finished].sort((x, y) => String(y.finished_at).localeCompare(String(x.finished_at))).slice(0, 8);
+  // Une couverture par série (pas une par tome)
+  const recent = window.STATOME_SERIES.collapse(finished).sort((x, y) => String(y.finished_at).localeCompare(String(x.finished_at))).slice(0, 8);
 
   // --- Faits marquants
   const rated = finished.filter((b) => Number(b.rating_global) > 0).sort((x, y) => Number(y.rating_global) - Number(x.rating_global));
@@ -284,6 +289,7 @@ function renderStatsSummaryTab() {
       ${ringHtml(bookPct, "#A78BFA", `${finishedYear.length}${goalBooks ? ` / ${goalBooks}` : ""}`, `Livres ${now.getFullYear()}`)}
       ${ringHtml(minPct, "#34D399", `${today.minutes} / ${goalMin} min`, "Aujourd'hui")}
     </div>
+    ${tomesYear > 0 ? `<div class="ring-note">${countTomes ? `dont <b>${tomesYear}</b> tome${tomesYear > 1 ? "s" : ""} de manga / BD` : `<b>${tomesYear}</b> tome${tomesYear > 1 ? "s" : ""} de manga / BD non comptés dans l'objectif`}</div>` : ""}
     ${goalBooks > 0 && finishedYear.length > 0 && finishedYear.length < goalBooks ? `<div class="ring-note">Au rythme actuel, tu finiras environ <b>${projected}</b> livres en ${now.getFullYear()}.</div>` : ""}
 
     <div class="card">
@@ -735,12 +741,16 @@ function renderStatsRhythmTab() {
 // ------------------------------------------
 // 4.3 SOUS-ONGLET CATALOGUE & GENRES (6 GRAPHIQUES)
 // ------------------------------------------
-function renderStatsCatalogTab(books) {
+function renderStatsCatalogTab(allBooks) {
+  const S = window.STATOME_SERIES;
+  // Répartitions : une série compte UNE fois. Pages et tailles : on garde les tomes (l'effort réel) ou on les exclut.
+  const books = S.collapse(allBooks);
+  const tomesInScope = S.tomeCount(allBooks);
   const box = document.getElementById("stats-subview-container");
   const prices = books.map((b) => Number(b.price || 0)).filter((p) => p > 0);
   const totalVal = prices.reduce((a, b) => a + b, 0);
   const avgPrice = prices.length > 0 ? totalVal / prices.length : 0;
-  const totalPages = books.reduce((a, b) => a + Number(b.page_count || 0), 0);
+  const totalPages = allBooks.reduce((a, b) => a + Number(b.page_count || 0), 0);
   const cph = computeCostPerHour(books, state.sessions);
 
   box.innerHTML = `
@@ -763,7 +773,7 @@ function renderStatsCatalogTab(books) {
       <div class="kpi-card">
         <div class="kpi-label">📄 Pagination totale</div>
         <div class="kpi-value" style="color:#818CF8;">${totalPages.toLocaleString("fr-FR")} p.</div>
-        <div class="kpi-sub">${books.length} livre(s) dans le périmètre</div>
+        <div class="kpi-sub">${books.length} livre(s) et série(s)${tomesInScope > 0 ? ` · ${tomesInScope} tome(s)` : ""}</div>
       </div>
     </div>
 
@@ -806,7 +816,7 @@ function renderStatsCatalogTab(books) {
 
   const C = window.STATOME_CHARTS;
   // Regroupe les livres par valeur(s) : { valeur: [titres…] }, trié du plus fréquent au moins fréquent
-  const groupBy = (valuesOf, labelOf = (b) => b.title) => {
+  const groupBy = (valuesOf, labelOf = (b) => S.label(b)) => {
     const map = {};
     for (const b of books) {
       for (const raw of valuesOf(b)) {
@@ -823,23 +833,28 @@ function renderStatsCatalogTab(books) {
   document.getElementById("plot-genres").innerHTML = C.barsH(groupBy((b) => b.genres || []).slice(0, 10), { color: "#6366F1" });
   document.getElementById("plot-subgenres").innerHTML = C.barsH(groupBy((b) => b.fantasy_subgenres || []), { color: "#D946EF", emptyMsg: "Aucun sous-genre sur ce périmètre." });
   document.getElementById("plot-tags").innerHTML = C.treemap(groupBy((b) => b.tags || []).slice(0, 15));
-  document.getElementById("plot-countries").innerHTML = C.donut(groupBy((b) => [b.author_country || "Inconnu"], (b) => `${b.title} (${b.author || "?"})`));
+  document.getElementById("plot-countries").innerHTML = C.donut(groupBy((b) => [b.author_country || "Inconnu"], (b) => `${S.label(b)} (${b.author || "?"})`));
   document.getElementById("plot-formats").innerHTML = C.donut(groupBy((b) => [b.format || "Broché"]));
 
+  // Tailles : les tomes de manga / BD (192 p. en moyenne) sont mis à part pour ne pas écraser la tranche « court »
   const sizeCats = [["< 300 p.", 0, 300, "#38BDF8"], ["300–499 p.", 300, 500, "#818CF8"], ["500–799 p.", 500, 800, "#A855F7"], ["800 p. et +", 800, Infinity, "#EC4899"]];
+  const sizeBooks = books.filter((b) => !S.isGraphic(b));
+  const graphicCount = books.length - sizeBooks.length;
   document.getElementById("plot-book-sizes").innerHTML = C.barsH(
     sizeCats.map(([label, lo, hi, color]) => {
-      const list = books.filter((b) => { const p = Number(b.page_count || 0); return p >= lo && p < hi; }).map((b) => `${b.title} (${Number(b.page_count || 0)} p.)`);
+      const list = sizeBooks.filter((b) => { const p = Number(b.page_count || 0); return p >= lo && p < hi; }).map((b) => `${b.title} (${Number(b.page_count || 0)} p.)`);
       return { label, value: list.length, lines: list, color };
     }),
     { emptyMsg: "Aucun livre sur ce périmètre." }
-  );
+  ) + (graphicCount > 0 ? `<div class="ch-note">+ ${graphicCount} série(s) ou album(s) manga / BD non comptés ici${tomesInScope > 0 ? ` (${tomesInScope} tomes)` : ""}</div>` : "");
 }
 
 // ------------------------------------------
 // 4.4 SOUS-ONGLET NOTES & RADAR (RADAR 5 CRITÈRES + CORRÉLATION)
 // ------------------------------------------
-function renderStatsRatingsTab(books) {
+function renderStatsRatingsTab(allBooks) {
+  // Une série = une note (moyenne de ses tomes notés), pas autant de notes que de tomes
+  const books = window.STATOME_SERIES.collapse(allBooks);
   const box = document.getElementById("stats-subview-container");
   const rated = books.filter((b) => b.rating_global !== null && b.rating_global !== undefined && Number(b.rating_global) > 0);
   const avgGlobal = rated.length > 0 ? rated.reduce((a, b) => a + Number(b.rating_global), 0) / rated.length : 0;
