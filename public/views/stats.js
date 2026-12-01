@@ -55,6 +55,25 @@ function getFilteredBooksForStats() {
   return nonMagBooks;
 }
 
+/**
+ * Boutons des stories : mois en cours, mois précédent (utile en début de mois), année en cours,
+ * et l'année précédente en début d'année.
+ */
+function storyBarHtml() {
+  const now = new Date();
+  const monthName = (offset) => new Date(now.getFullYear(), now.getMonth() - offset, 1).toLocaleDateString("fr-FR", { month: "long" });
+  const earlyInMonth = now.getDate() <= 10;
+  const btn = (label, mode, back, primary) =>
+    `<button class="btn ${primary ? "btn-primary" : ""}" onclick="window.exportWrapUpStory('${mode}', ${back})">${icon("share")} ${escapeHtml(label)}</button>`;
+  const items = [
+    btn(`Story de ${monthName(1)}`, "month", 1, earlyInMonth),
+    btn(`Story de ${monthName(0)}`, "month", 0, !earlyInMonth),
+    btn(`Story ${now.getFullYear()}`, "year", 0, false)
+  ];
+  if (now.getMonth() <= 1) items.push(btn(`Story ${now.getFullYear() - 1}`, "year", 1, now.getMonth() === 0));
+  return `<div class="story-bar">${items.join("")}</div>`;
+}
+
 function renderStatsView() {
   const el = document.getElementById("view-stats");
   const now = new Date();
@@ -186,8 +205,9 @@ function renderStatsSummaryTab() {
   const today = sumSessions(sessions, dayStart);
   const yearStart = new Date(now.getFullYear(), 0, 1).getTime();
   const year = sumSessions(sessions, yearStart);
-  const finished = books.filter((b) => b.status === "Terminé" && b.finished_at);
-  const finishedYear = finished.filter((b) => String(b.finished_at).startsWith(String(now.getFullYear())));
+  const finDate = finishDateResolver();
+  const finished = expandBooksForStats(books).filter((b) => b.status === "Terminé" && finDate(b)).map((b) => ({ ...b, finished_at: finDate(b) }));
+  const finishedYear = finished.filter((b) => b.finished_at.startsWith(String(now.getFullYear())));
   const goalBooks = Number((state.goals && state.goals.annual_books) || 0);
   const goalMin = Number((state.goals && state.goals.daily_minutes) || 0);
   const streak = computeReadingStreakAndGoals();
@@ -275,10 +295,7 @@ function renderStatsSummaryTab() {
       </div>
     </div>
 
-    <div class="story-bar">
-      <button class="btn btn-primary" onclick="window.exportWrapUpStory('month')">${icon("share")} Story du mois</button>
-      <button class="btn btn-primary" onclick="window.exportWrapUpStory('year')">${icon("share")} Story de l'année</button>
-    </div>
+    ${storyBarHtml()}
 
     <div class="rings">
       ${ringHtml(bookPct, "#A78BFA", `${finishedYear.length}${goalBooks ? ` / ${goalBooks}` : ""}`, `Livres ${now.getFullYear()}`)}
@@ -585,10 +602,7 @@ function renderStatsCalendarTab() {
   }
 
   box.innerHTML = `
-    <div class="story-bar">
-      <button class="btn btn-primary" onclick="window.exportWrapUpStory('month')">${icon("share")} Story du mois</button>
-      <button class="btn btn-primary" onclick="window.exportWrapUpStory('year')">${icon("share")} Story de l'année</button>
-    </div>
+    ${storyBarHtml()}
     <div class="card">
       <div class="grid-3" style="margin-bottom:12px;">
         <button class="btn ${mode === "month" ? "btn-primary" : ""}" aria-pressed="${mode === "month"}" onclick="window.setCalMode('month')">Mois</button>

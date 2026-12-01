@@ -780,6 +780,26 @@ async function backfillCommunityRatings() {
 }
 window.backfillCommunityRatings = backfillCommunityRatings;
 
+/**
+ * Date de fin d'un livre terminé. Une fiche « Terminé » sans date de fin (ajout direct, import, champ laissé vide)
+ * ne doit pas disparaître des bilans : on se rabat sur sa dernière session de lecture, puis sur sa date d'ajout.
+ * @returns {(b:object)=>string} `YYYY-MM-DD`, ou "" si rien n'est connu
+ */
+function finishDateResolver() {
+  const lastSession = {};
+  for (const x of state.sessions || []) {
+    const k = localDateKey(x.start_time);
+    const id = Number(x.book_id);
+    if (k && (!lastSession[id] || k > lastSession[id])) lastSession[id] = k;
+  }
+  return (b) => {
+    if (b && b.finished_at) return String(b.finished_at).slice(0, 10);
+    if (!b || b.status !== "Terminé") return "";
+    return lastSession[Number(b.parent_book_id || b.id)] || (b.created_at ? localDateKey(b.created_at) : "");
+  };
+}
+window.finishDateResolver = finishDateResolver;
+
 function expandBooksForStats(booksList = state.books) {
   const out = [];
   for (const b of booksList || []) {
@@ -1323,7 +1343,8 @@ function evaluateGoalItem(item) {
 
   let current = 0;
   if (item.metric === "books") {
-    current = expandBooksForStats(state.books).filter((b) => b.status === "Terminé" && inPeriod(b.finished_at)).length;
+    const fin = finishDateResolver();
+    current = expandBooksForStats(state.books).filter((b) => b.status === "Terminé" && inPeriod(fin(b))).length;
   } else {
     for (const s of state.sessions) {
       if (!inPeriod(s.start_time)) continue;
@@ -1399,10 +1420,8 @@ function evaluateGoalItem(item) {
 
 function evaluateChallenge(ch) {
   const curYear = String(new Date().getFullYear());
-  const yearBooks = expandBooksForStats(state.books).filter((b) => {
-    if (b.status === "Terminé" && b.finished_at && String(b.finished_at).startsWith(curYear)) return true;
-    return false;
-  });
+  const fin = finishDateResolver();
+  const yearBooks = expandBooksForStats(state.books).filter((b) => b.status === "Terminé" && fin(b).startsWith(curYear));
 
   let current = 0;
   let details = [];
@@ -1526,14 +1545,37 @@ function renderStreakGoalsBannerHtml(expanded = false) {
     }
   }
 
+  const g = gamingSnapshot();
+  const unlocked = g.achievements.filter((a) => a.unlocked);
+  const nextAch = g.achievements.filter((a) => !a.unlocked).sort((x, y) => (y.value / y.target) - (x.value / x.target))[0];
+  const lv = g.level;
+  const badgeStrip = unlocked.slice(-5).reverse().map((a) => `<span class="pb-badge" title="${escapeHtml(a.name)}">${a.emoji}</span>`).join("");
+
   return `
-    <div class="card" style="padding:12px 14px;margin-bottom:12px;border-color:rgba(99,102,241,0.35);">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span style="font-size:1.1rem;font-weight:800;color:${streakColor};">${streakTitle}</span>
-          <span style="font-size:0.74rem;color:var(--muted);">${streakSub}</span>
-        </div>
-        <button class="btn" style="padding:6px 10px;font-size:0.8rem;flex-shrink:0;" onclick="window.openGoalsModal('goals')">${icon("target", { size: 16 })} Objectifs</button>
+    <div class="card player-banner">
+      <button type="button" class="player-main" onclick="window.openGoalsModal('goals')" aria-label="Niveau ${lv.level}, ${escapeHtml(lv.title)}. Ouvrir mes objectifs">
+        <span class="player-level"><small>NIV</small><b>${lv.level}</b></span>
+        <span class="player-info">
+          <span class="player-title">${escapeHtml(lv.title)}</span>
+          <span class="progress-track player-xpbar"><span class="progress-fill" style="width:${lv.pct}%;"></span></span>
+          <span class="player-xp">${lv.into} / ${lv.needed} XP pour le niveau ${lv.level + 1}</span>
+        </span>
+      </button>
+      <div class="player-chips">
+        <button type="button" class="player-chip" style="color:${streakColor};" onclick="window.openGoalsModal('goals')">
+          <span class="player-chip-main">${streakTitle}</span><span class="player-chip-sub">${streakSub}</span>
+        </button>
+        <button type="button" class="player-chip" onclick="window.openGoalsModal('challenges')">
+          <span class="player-chip-main">🎯 Quêtes du mois ${g.quests.done}/${g.quests.quests.length}</span>
+          <span class="player-chip-sub">${g.quests.done === g.quests.quests.length ? "Toutes accomplies !" : `Encore ${g.quests.daysLeft} jour${g.quests.daysLeft > 1 ? "s" : ""}`}</span>
+        </button>
+      </div>
+      <button type="button" class="player-ach" onclick="window.openGoalsModal('achievements')">
+        <span class="pb-strip">${badgeStrip || '<span class="pb-empty">Aucun succès pour l\'instant</span>'}</span>
+        <span class="pb-text"><b>${unlocked.length}/${g.achievements.length}</b> succès${nextAch ? ` · prochain : ${escapeHtml(nextAch.name)} (${nextAch.value}/${nextAch.target})` : ""}</span>
+      </button>
+      <div style="display:flex;justify-content:flex-end;margin:8px 0;">
+        <button class="btn" style="padding:6px 10px;font-size:0.8rem;" onclick="window.openGoalsModal('goals')">${icon("target", { size: 16 })} Objectifs</button>
       </div>
       ${goalsGridHtml}
       ${challengesHtml}

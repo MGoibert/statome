@@ -66,7 +66,11 @@ test("stories : boutons « du mois » et « de l'année » dans le calendrier et
     await page.evaluate((st) => { window.closeModal(); window.switchTab("stats"); window.setStatsSubTab(st); }, sub);
     await wait(400);
     const labels = await page.$$eval("#stats-subview-container .story-bar .btn", (els) => els.map((e) => e.textContent.trim()));
-    assert.deepEqual(labels, ["Story du mois", "Story de l'année"], `${sub} : ${labels}`);
+    const now = new Date();
+    const mName = (o) => new Date(now.getFullYear(), now.getMonth() - o, 1).toLocaleDateString("fr-FR", { month: "long" });
+    const expected = [`Story de ${mName(1)}`, `Story de ${mName(0)}`, `Story ${now.getFullYear()}`];
+    if (now.getMonth() <= 1) expected.push(`Story ${now.getFullYear() - 1}`);
+    assert.deepEqual(labels, expected, `${sub} : ${labels}`);
   }
   await page.evaluate(() => window.exportWrapUpStory("month"));
   await page.waitForSelector("#story-carousel-track img", { timeout: 60000 });

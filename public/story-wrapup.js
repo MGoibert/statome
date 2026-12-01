@@ -594,9 +594,13 @@
   }
 
   // ------------------------------------------------------------------ point d'entrée
-  window.exportWrapUpStory = async function (mode = "month") {
+  /** `back` = nombre de mois (ou d'années) en arrière : 1 → le mois précédent, ou l'année précédente. */
+  window.exportWrapUpStory = async function (mode = "month", back = 0) {
     const K = window.STORY_KIT;
-    const now = new Date();
+    const today = new Date();
+    const now = back > 0
+      ? (mode === "month" ? new Date(today.getFullYear(), today.getMonth() - back, 15) : new Date(today.getFullYear() - back, 5, 15))
+      : today;
     K.showExportLoading(mode === "month" ? "Bilan du mois" : "Bilan de l'année");
 
     const st = window.state || {};

@@ -73,6 +73,10 @@ test("écran Lecture : le bandeau affiche le palier de série", async () => {
   const { page } = ctx;
   await page.evaluate(() => { window.switchTab("reading"); });
   await wait(400);
-  const banner = await page.$eval("#view-reading", (el) => el.innerText.slice(0, 200));
+  const banner = await page.$eval("#view-reading", (el) => el.innerText.slice(0, 700));
+  assert.match(banner, /NIV/);
+  assert.match(banner, /XP pour le niveau/);
+  assert.match(banner, /Quêtes du mois \d\/3/);
+  assert.match(banner, /\d+\/22 succès/);
   assert.match(banner, /Étincelle|Flamme|Brasier|Éteinte|Fournaise|Volcan|Supernova|Ciel couvert|Croissant|Premier quartier|Lune montante|Pleine lune/);
 });

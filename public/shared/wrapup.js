@@ -76,7 +76,7 @@
     }
     const finishedDay = (b) => {
       if (b.finished_at) return String(b.finished_at).slice(0, 10);
-      return lastSessionByBook[Number(b.parent_book_id || b.id)] || "";
+      return lastSessionByBook[Number(b.parent_book_id || b.id)] || (b.created_at ? dayKey(new Date(b.created_at)) : "");
     };
     const inPeriod = (prefix) => books.filter((b) => b.status === "Terminé" && finishedDay(b).startsWith(prefix));
     const sessionsIn = (prefix) => sessions.filter((s) => sessionDay(s).startsWith(prefix));

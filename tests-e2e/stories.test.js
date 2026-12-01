@@ -37,3 +37,29 @@ test("story : aucune donnée sur la période → message, pas de carrousel vide"
   assert.equal(await page.$("dialog[open] #story-carousel-track"), null);
   assert.match(await page.$eval("#toast-host", (el) => el.innerText), /Rien à raconter/);
 });
+
+test("stats : un livre « Terminé » sans date de fin apparaît quand même dans les derniers livres terminés", async () => {
+  const { page } = ctx;
+  await page.evaluate(() => {
+    const b = window.state.books.find((x) => x.status === "Terminé") || window.state.books[0];
+    window.state.books.push({ ...b, id: 987654, title: "Malice (test)", status: "Terminé", finished_at: null, parent_book_id: undefined, created_at: new Date().toISOString() });
+    window.switchTab("stats");
+    window.setStatsSubTab && window.setStatsSubTab("summary");
+  });
+  await wait(500);
+  const html = await page.$eval("#view-stats", (el) => el.innerHTML);
+  assert.match(html, /openBookDetailModal\(987654/);
+  await page.evaluate(() => { window.state.books = window.state.books.filter((x) => x.id !== 987654); });
+});
+
+test("stats : boutons de story pour le mois précédent et l'année", async () => {
+  const { page } = ctx;
+  const labels = await page.$$eval("#view-stats .story-bar .btn", (els) => els.map((e) => e.innerText.trim()));
+  const prev = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toLocaleDateString("fr-FR", { month: "long" });
+  assert.ok(labels.some((l) => l.toLowerCase().includes(`story de ${prev}`)), labels.join(" | "));
+  assert.ok(labels.some((l) => l.includes(`Story ${new Date().getFullYear()}`)), labels.join(" | "));
+  await page.evaluate(() => window.exportWrapUpStory("month", 1));
+  await wait(2500);
+  const open = await page.evaluate(() => Boolean(document.querySelector("#modal-content canvas, #modal-content img")) || /Rien à raconter/.test(document.getElementById("toast-host")?.innerText || ""));
+  assert.ok(open);
+});

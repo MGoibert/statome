@@ -1620,7 +1620,7 @@ button.sync-badge {
 
 .story-bar {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -2113,3 +2113,24 @@ button.sync-badge {
 .quest-name { font-weight:800; font-size:.92rem; display:flex; justify-content:space-between; gap:8px; }
 .quest-xp { font-size:.72rem; font-weight:700; color:#F59E0B; white-space:nowrap; }
 .quest-desc { font-size:.78rem; opacity:.8; margin:2px 0 6px; }
+
+/* Bandeau joueur de l'écran Lecture */
+.player-banner { padding: 12px 14px; margin-bottom: 12px; border-color: rgba(129, 140, 248, 0.45); background: linear-gradient(150deg, rgba(99, 102, 241, 0.16), rgba(251, 191, 36, 0.05)); }
+.player-main { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; }
+.player-level { flex: none; width: 54px; height: 54px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, #6366f1, #a855f7); box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.55), 0 4px 14px rgba(99, 102, 241, 0.4); color: #fff; line-height: 1; }
+.player-level small { font-size: 0.55rem; letter-spacing: 0.12em; opacity: 0.85; }
+.player-level b { font-size: 1.35rem; font-weight: 900; }
+.player-info { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.player-title { font-weight: 800; font-size: 1rem; }
+.player-xpbar { display: block; height: 8px; }
+.player-xp { font-size: 0.72rem; color: var(--muted); }
+.player-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+.player-chip { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(15, 23, 42, 0.45); color: inherit; font: inherit; cursor: pointer; }
+.player-chip-main { font-weight: 800; font-size: 0.92rem; }
+.player-chip-sub { font-size: 0.7rem; color: var(--muted); }
+.player-ach { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 8px; padding: 8px 10px; border-radius: 10px; border: 1px dashed rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.07); color: inherit; font: inherit; text-align: left; cursor: pointer; flex-wrap: wrap; }
+.pb-strip { display: inline-flex; gap: 4px; }
+.pb-badge { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; background: rgba(251, 191, 36, 0.18); border: 1px solid rgba(251, 191, 36, 0.5); }
+.pb-empty { font-size: 0.74rem; color: var(--muted); }
+.pb-text { font-size: 0.76rem; flex: 1; min-width: 140px; }
+.player-xpbar .progress-fill { display: block; height: 100%; background: linear-gradient(90deg, #6366f1, #fbbf24); border-radius: inherit; }
