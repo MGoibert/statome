@@ -450,7 +450,6 @@ window.syncAddDraft = function () {
   state.addDraft.popularity_score = typedPop;
   state.addDraft.tags = g("add-tags", state.addDraft.tags);
   state.addDraft.cover_url = g("add-cover", state.addDraft.cover_url);
-  state.addDraft.summary = g("add-summary", state.addDraft.summary);
   state.addDraft.status = g("add-status", state.addDraft.status);
   state.addDraft.pal_month_name = g("add-pal-m", state.addDraft.pal_month_name);
   state.addDraft.pal_year_val = g("add-pal-y", state.addDraft.pal_year_val);
@@ -572,10 +571,8 @@ function forceSyncDraftToDom() {
   setVal("add-isbn", d.isbn);
   setVal("add-year", d.publication_year);
   setVal("add-pop", d.popularity_score);
-  setVal("add-genres", d.genres);
   setVal("add-tags", d.tags);
   setVal("add-cover", d.cover_url);
-  setVal("add-summary", d.summary);
 }
 
 window.handleDetectedIsbn = async function (clean) {
@@ -1108,15 +1105,6 @@ function buildPhotoCandidateCanvases(img) {
   return canvases;
 }
 
-function canvasToFile(canvas, name = "crop.jpg") {
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => {
-      if (!blob) return resolve(null);
-      resolve(new File([blob], name, { type: "image/jpeg" }));
-    }, "image/jpeg", 0.92);
-  });
-}
-
 window.handleBarcodePhoto = async function (event) {
   const file = event && event.target && event.target.files && event.target.files[0];
   if (!file) return;
@@ -1198,13 +1186,9 @@ window.setQuickAddFormat = function (fmt) {
   state.addDraft.format = fmt;
   if (isMagazineFormat(fmt) && !state.addDraft.genres) {
     state.addDraft.genres = "Presse & Magazines";
-    const gEl = document.getElementById("add-genres");
-    if (gEl) gEl.value = "Presse & Magazines";
   } else if (isGraphicSeriesFormat(fmt)) {
     if (!state.addDraft.genres) {
       state.addDraft.genres = "Manga / BD & Graphique";
-      const gEl = document.getElementById("add-genres");
-      if (gEl) gEl.value = "Manga / BD & Graphique";
     }
     if (!state.addDraft.title && Number(state.addDraft.page_count) === 320) {
       state.addDraft.page_count = 192;
@@ -1527,7 +1511,7 @@ window.onExtSearchInput = function (val) {
       const appleFr = appleItems.filter((x) => x.is_fr);
 
       let serverItems = [];
-      // Optimisation scalabilité : on n'appelle le Worker (Goodreads) qu'en renfort si Apple Books FR renvoie < 3 résultats
+      // Optimisation : on n'appelle le Worker (BnF / Google Books) qu'en renfort si Apple Books FR renvoie < 3 résultats
       if (appleFr.length < 3) {
         const apiRes = await apiCall("quick_autocomplete", { q }).catch(() => ({ suggestions: [] }));
         if (seq !== extAutocompleteSeq) return;
@@ -1546,7 +1530,7 @@ window.onExtSearchInput = function (val) {
       };
       // 1. Éditions françaises populaires (Apple Books FR en direct du navigateur)
       for (const a of appleFr) pushUnique(a);
-      // 2. Renfort serveur (Goodreads FR puis international) uniquement si besoin
+      // 2. Renfort serveur (BnF / Google Books / Open Library) uniquement si besoin
       for (const s of serverItems.filter((x) => x.is_fr || looksFrenchText(x.title))) pushUnique(s);
       for (const s of serverItems) pushUnique(s);
       for (const a of appleItems) pushUnique(a);
@@ -1811,7 +1795,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
   });
   renderAddView();
   forceSyncDraftToDom();
-  // Si c'est une fiche-revue BnF déjà propre, ne pas l'écraser avec Goodreads !
+  // Si c'est une fiche-revue BnF déjà propre, ne pas l'écraser avec un enrichissement
   if (item.format === "Magazine / Revue") {
     state.extSearchQuery = item.title || "";
     setAddEnrichBanner("Recherche du dernier numéro paru...");
@@ -2106,7 +2090,7 @@ async function submitNewBookNow() {
     if (parsedList.length > 0) initialMagIssues = parsedList;
   }
 
-  // Pour une Série Manga / BD / Comics avec tomes saisis, enrichir automatiquement les vrais nombres de pages par tome (BnF / Goodreads)
+  // Pour une Série Manga / BD / Comics avec tomes saisis, enrichir automatiquement les vrais nombres de pages par tome (BnF / Google Books)
   if (isGraphicDraft && initialMagIssues && initialMagIssues.length > 0) {
     try {
       setSyncStatus(true, "Pages réelles des tomes...");

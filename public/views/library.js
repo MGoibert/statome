@@ -289,7 +289,7 @@ function renderSagaDetailTimeline(seriesName, externalVolumes = [], loadingExter
       </div>
       <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
     </div>
-    ${loadingExternal ? `<div style="font-size:0.76rem;color:var(--primary-light);margin-bottom:8px;">⏳ Recherche des autres tomes parus (BnF / Goodreads)...</div>` : ""}
+    ${loadingExternal ? `<div style="font-size:0.76rem;color:var(--primary-light);margin-bottom:8px;">⏳ Recherche des autres tomes parus (BnF / Google Books)…</div>` : ""}
     <div style="display:grid;gap:8px;margin-top:8px;">
       ${cardsHtml}
     </div>
@@ -642,9 +642,6 @@ function renderRadarAuthorSuggestionsBox() {
     box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);padding:6px 2px;">Aucun auteur vérifié trouvé pour « ${escapeHtml(q)} ».</div>`;
     return;
   }
-  const trackedKeys = new Set(
-    ((state.radarData && state.radarData.tracked_authors) || []).map((a) => authorAgnosticKeyClient(a.name))
-  );
   box.innerHTML = `
     <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-bottom:8px;width:100%;max-width:100%;">
       ${items.map((cand, idx) => {

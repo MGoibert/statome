@@ -1619,7 +1619,7 @@ window.enrichGraphicSeriesVolumes = async function (bookId) {
   if (!book || !slot) return;
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ Recherche BnF / Goodreads…";
+    btn.textContent = "⏳ Recherche BnF / Google Books…";
   }
   try {
     const res = await apiCall("saga_volumes", {
@@ -1701,7 +1701,7 @@ window.enrichGraphicSeriesVolumes = async function (bookId) {
       btn.disabled = false;
       btn.textContent = "🔎 Pages & tomes parus";
     }
-    slot.innerHTML = `<div style="font-size:0.74rem;color:#FCA5A5;">Impossible de joindre BnF / Goodreads pour le moment.</div>`;
+    slot.innerHTML = `<div style="font-size:0.74rem;color:#FCA5A5;">Impossible de joindre BnF / Google Books pour le moment.</div>`;
   }
 };
 
@@ -2041,8 +2041,6 @@ window.toggleModalFollowAuthor = async function (bookId) {
     btn.style.borderColor = next ? "rgba(52,211,153,0.5)" : "rgba(129,140,248,0.45)";
     btn.style.background = next ? "rgba(16,185,129,0.16)" : "rgba(99,102,241,0.14)";
   }
-  const edChk = document.getElementById("ed-follow-author");
-  if (edChk) edChk.checked = next;
   if (state.activeTab === "library" && state.libViewMode === "releases") {
     renderLibraryResultsOnly();
   }
@@ -2051,11 +2049,6 @@ window.toggleModalFollowAuthor = async function (bookId) {
 window.saveBookRatings = async function (bookId) {
   const ratings = readRatingSliders("ed");
   const final_review = document.getElementById("ed-final-review").value.trim() || null;
-  const ratedBook = state.books.find((b) => b.id === Number(bookId));
-  const followChk = document.getElementById("ed-follow-author");
-  if (ratedBook && followChk && Boolean(followChk.checked) !== window.isAuthorFollowed(ratedBook.author)) {
-    await window.setAuthorFollowed(ratedBook.author, Boolean(followChk.checked));
-  }
   window.closeModal();
   await apiCall("update_book", {
     book_id: bookId,

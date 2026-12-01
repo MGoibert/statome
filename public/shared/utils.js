@@ -170,7 +170,6 @@
   async function fetchCommunityRatingClient(title, author = "", isbn = "") {
     const cleanT = T.cleanTitleBare(title || "") || String(title || "").trim();
     if (cleanT.length < 2) return null;
-    const wantTitle = normStr(cleanT);
     const authTok = T.authorLastNameToken(normalizePrimaryAuthorClient(author || ""));
     const unknownAuthor = !authTok || /inconnu|collectif|redaction/.test(normStr(author || ""));
     const titleMatches = (t) => T.titlesMatch(t, cleanT);

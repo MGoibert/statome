@@ -715,7 +715,6 @@ async function findCoverForBook(book) {
   const bare = T.cleanTitleBare(book.title || "");
   const author = normalizePrimaryAuthorClient(book.author || "");
   const items = await fetchAppleBooksFrClient(`${bare} ${author}`.trim(), 8);
-  const wantTitle = normStr(bare);
   const authTok = T.authorLastNameToken(author);
   const unknownAuthor = !authTok || /inconnu|collectif|redaction/.test(normStr(author));
   // Une couverture se trompe sans gravité : titre identique d'abord, puis titre contenu (même auteur obligatoire)
