@@ -3,6 +3,7 @@
  * Orchestre l'authentification (`auth.js`), l'enrichissement (`enrichment.js`) et le CRUD bibliothèque (`db.js`).
  */
 import "../public/shared/taxonomy.js";
+import { sanitizeBookFields } from "./validation.js";
 import {
   neonQuery,
   neonTransaction,
@@ -587,6 +588,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   }
 
   if (action === "add_book") {
+    const checked = sanitizeBookFields(body);
+    if (!checked.ok) return { status: 400, data: { ok: false, error: checked.error } };
+    Object.assign(body, checked.data);
     const status = normalizeBookStatus(body.status);
     const { localDateStr } = computeLocalDayInfo(new Date().toISOString(), body.tz_offset_min);
     const genresJson = JSON.stringify(Array.isArray(body.genres) ? body.genres : parseJsonArray(body.genres || ""));
@@ -644,7 +648,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
 
   if (action === "update_book") {
     const bookId = Number(body.book_id);
-    const data = body.data || {};
+    const checked = sanitizeBookFields(body.data || {});
+    if (!checked.ok) return { status: 400, data: { ok: false, error: checked.error } };
+    const data = checked.data;
     const sets = [];
     const vals = [];
     let idx = 1;

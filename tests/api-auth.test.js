@@ -111,7 +111,12 @@ test("suppression de compte : mot de passe requis et effacement complet", async 
 test("les erreurs SQL ne fuient pas vers le client", async () => {
   const c = makeClient();
   c.setToken((await c.call("auth_login", { email: "owner@test.fr", password: "Motdepasse-solide-1" })).token);
-  const r = await c.call("update_book", { book_id: 1, data: { page_count: "pas-un-nombre" } });
+  // Une valeur invalide est refusée proprement (400, message clair)…
+  const bad = await c.call("update_book", { book_id: 1, data: { page_count: "pas-un-nombre" } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.error, /nombre de pages/);
+  // …et une vraie erreur SQL reste générique (identifiant hors limites)
+  const r = await c.call("update_book", { book_id: 1e12, data: { title: "x" } }); // hors des entiers Postgres
   assert.equal(r.status, 500);
   assert.ok(!/SQL|syntax|integer|Neon/i.test(r.error));
 });

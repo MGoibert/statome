@@ -86,8 +86,18 @@ async function handleApi(request, env, ctx, url) {
   });
   let body = {};
   if (request.method === "POST") {
+    // Taille maximale d'une requête : 1 Mo, sauf restauration de sauvegarde et import (gros volumes légitimes)
+    const bulk = ["restore_backup", "import_books_batch"].includes(url.searchParams.get("action") || "");
+    const maxBytes = bulk ? 25 * 1024 * 1024 : 1024 * 1024;
+    const declared = Number(request.headers.get("content-length") || 0);
+    if (declared > maxBytes) {
+      return new Response(JSON.stringify({ ok: false, error: "Requête trop volumineuse." }), { status: 413, headers: API_HEADERS });
+    }
     try {
       const text = await request.text();
+      if (text.length > maxBytes) {
+        return new Response(JSON.stringify({ ok: false, error: "Requête trop volumineuse." }), { status: 413, headers: API_HEADERS });
+      }
       if (text) body = JSON.parse(text);
     } catch {
       return new Response(JSON.stringify({ ok: false, error: "Requête invalide." }), { status: 400, headers: API_HEADERS });

@@ -80,5 +80,9 @@ test("ajout : un double clic ne crée qu'un livre, et la fiche suivante repart v
   assert.equal(res.added, 1, "un seul livre créé");
   assert.deepEqual([res.title, res.author, res.series, res.genres, res.summary, res.publisher], ["", "", "", "", "", ""]);
   assert.deepEqual(errors, []);
+  // Ménage : la base de démo est partagée par toutes les suites (les tests de couvertures attendent une couverture partout)
+  await page.evaluate(async () => {
+    for (const b of window.state.books.filter((x) => x.title === "Double Clic Test")) await window.apiCall("delete_book", { book_id: b.id });
+  });
   await page.reload({ waitUntil: "networkidle0" });
 });
