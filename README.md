@@ -50,13 +50,16 @@ app_suivi_lecture/
 
 ## ⚙️ Configuration du Worker
 
-| Variable | Obligatoire | Rôle |
-| --- | --- | --- |
-| `DATABASE_URL` / `PREVIEW_DATABASE_URL` | oui | Bases Neon production / preview (choisie au build selon la branche) |
-| `JWT_SECRET` | **oui** | Secret de signature des sessions (32 caractères min.). À créer en **secret** Cloudflare. Le changer déconnecte tout le monde. |
-| `SETUP_TOKEN` | non | Uniquement pour créer le compte propriétaire sur une base vide. |
-| `GOOGLE_BOOKS_API_KEY` | recommandé | Métadonnées, tomes de séries et résumés Google Books. |
-| `RESEND_API_KEY`, `RESEND_FROM` | non | Emails « mot de passe oublié » (expéditeur sur votre domaine). |
+| Variable | Où la définir | Obligatoire | Rôle |
+| --- | --- | --- | --- |
+| `DATABASE_URL` / `PREVIEW_DATABASE_URL` | Variables **de build** | oui | Bases Neon production / preview, choisie au build selon la branche. Les previews partagent les secrets d'exécution de la production : c'est cette injection qui isole la base de staging. |
+| `JWT_SECRET` | **Runtime**, type Secret | **oui** | Signature des sessions (32 caractères min.). Le changer déconnecte tout le monde. |
+| `GOOGLE_BOOKS_API_KEY` | **Runtime**, type Secret | recommandé | Métadonnées, tomes de séries et résumés Google Books. |
+| `RESEND_API_KEY` | **Runtime**, type Secret | non | Emails « mot de passe oublié ». |
+| `RESEND_FROM` | Variables de build | non | Adresse d'expédition (pas un secret). |
+| `SETUP_TOKEN` | Runtime, type Secret | non | Uniquement pour créer le compte propriétaire sur une base vide. |
+
+Les secrets d'exécution ne sont jamais écrits dans le code construit ni dans `wrangler.toml` (`inject-env.js` n'injecte que la base et l'adresse d'expédition). Les journaux d'erreurs sont visibles dans Cloudflare → Workers → statome → **Observability**.
 
 Générer un secret : `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 

@@ -18,6 +18,10 @@ binding = "AI"
 [previews.ai]
 binding = "AI"
 
+# Journaux du Worker (erreurs [api], [config]…) consultables dans Cloudflare → Workers → statome → Observability
+[observability]
+enabled = true
+
 # Maintenance quotidienne (purge des caches et compteurs expirés) — voir `scheduled` dans worker.js
 [triggers]
 crons = ["17 3 * * *"]
