@@ -3,7 +3,7 @@
  * Orchestre l'authentification (`auth.js`), l'enrichissement (`enrichment.js`) et le CRUD bibliothèque (`db.js`).
  */
 import "../public/shared/taxonomy.js";
-import { sanitizeBookFields } from "./validation.js";
+import { sanitizeBookFields, LIMITS, LIMIT_LABELS } from "./validation.js";
 import {
   neonQuery,
   neonTransaction,
@@ -80,6 +80,19 @@ async function userOwnsBook(connStr, bookId, userId) {
   return rows.length > 0;
 }
 
+/** Le compte atteindrait son plafond (livres, sessions ou notes) ? */
+async function overLimit(connStr, table, userId, adding = 1) {
+  const rows = await neonQuery(connStr, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = $1`, [userId]);
+  return Number(rows[0].n) + adding > LIMITS[table];
+}
+const limitReached = (table) => ({
+  status: 403,
+  data: { ok: false, error: `Limite atteinte : ${LIMITS[table].toLocaleString("fr-FR")} ${LIMIT_LABELS[table]} par compte. Écris-nous si tu as besoin de plus.` }
+});
+// Actions qui interrogent des services externes (Google Books, Apple, Open Library, BnF) : plafonnées par compte
+const EXTERNAL_ACTIONS = new Set(["quick_autocomplete", "enrich_book", "saga_volumes", "fetch_book_summary"]);
+const EXTERNAL_PER_HOUR = 600;
+
 const BOOK_NOT_FOUND = { status: 404, data: { ok: false, error: "Livre introuvable." } };
 
 /**
@@ -131,6 +144,10 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   // 3. Gestion du compte & administration
   const accountResp = await handleAccountOrAdminAction({ action, connStr, body, user, env });
   if (accountResp) return accountResp;
+
+  if (EXTERNAL_ACTIONS.has(action) && await isRateLimited(connStr, `ext:u${userId}`, EXTERNAL_PER_HOUR, 3600)) {
+    return { status: 429, data: { ok: false, error: "Trop de recherches en peu de temps. Patiente quelques minutes avant de réessayer." } };
+  }
 
   // 4. Autocomplétion & Enrichissement externe (avec cache partagé Neon)
   if (action === "quick_autocomplete") {
@@ -357,6 +374,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   if (action === "add_session") {
     const bookId = Number(body.book_id);
     if (!(await userOwnsBook(connStr, bookId, userId))) return BOOK_NOT_FOUND;
+    if (await overLimit(connStr, "reading_sessions", userId)) return limitReached("reading_sessions");
     const startPage = Number(body.start_page || 0);
     const endPage = Number(body.end_page || startPage);
     const durationMin = Math.max(Number(body.duration_minutes || 1), 0.5);
@@ -489,6 +507,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
 
   if (action === "add_note") {
     if (!(await userOwnsBook(connStr, Number(body.book_id), userId))) return BOOK_NOT_FOUND;
+    if (await overLimit(connStr, "book_notes", userId)) return limitReached("book_notes");
     const content = String(body.content || "").trim().slice(0, 5000);
     if (!content) return { status: 400, data: { ok: false, error: "La note est vide." } };
     await neonQuery(
@@ -525,6 +544,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       return { status: 400, data: { ok: false, error: "Aucun livre à importer." } };
     }
 
+    if (await overLimit(connStr, "books", userId, rawList.length)) return limitReached("books");
     const existingRows = await neonQuery(connStr, "SELECT isbn, title, author FROM books WHERE user_id = $1", [userId]);
     const existingIsbns = new Set();
     const existingKeys = new Set();
@@ -539,7 +559,14 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const validRows = [];
     let skippedCount = 0;
 
-    for (const b of rawList) {
+    for (const rawBook of rawList) {
+      // Chaque livre importé est validé comme un ajout manuel (types, bornes, longueurs) ; un livre invalide est ignoré
+      const checked = rawBook && typeof rawBook === "object" ? sanitizeBookFields(rawBook) : { ok: false };
+      if (!checked.ok) {
+        skippedCount++;
+        continue;
+      }
+      const b = checked.data;
       const title = String(b.title || "").trim();
       if (!title) {
         skippedCount++;
@@ -642,6 +669,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const checked = sanitizeBookFields(body);
     if (!checked.ok) return { status: 400, data: { ok: false, error: checked.error } };
     Object.assign(body, checked.data);
+    if (await overLimit(connStr, "books", userId)) return limitReached("books");
     // Renvoi d'un ajout fait hors-ligne (même client_uuid) : on renvoie le livre déjà créé, sans doublon
     const clientUuid = body.client_uuid ? String(body.client_uuid).slice(0, 64) : null;
     if (clientUuid) {
@@ -784,9 +812,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       return { status: 409, data: { ok: false, error: "La restauration n'est possible que dans une bibliothèque vide." } };
     }
     const backup = body.backup && typeof body.backup === "object" ? body.backup : {};
-    const books = Array.isArray(backup.books) ? backup.books.slice(0, 5000) : [];
-    const sessions = Array.isArray(backup.sessions) ? backup.sessions.slice(0, 100000) : [];
-    const notes = Array.isArray(backup.notes) ? backup.notes.slice(0, 20000) : [];
+    const books = Array.isArray(backup.books) ? backup.books.slice(0, LIMITS.books) : [];
+    const sessions = Array.isArray(backup.sessions) ? backup.sessions.slice(0, LIMITS.reading_sessions) : [];
+    const notes = Array.isArray(backup.notes) ? backup.notes.slice(0, LIMITS.book_notes) : [];
     if (backup.app !== "StaTome" || books.length === 0) {
       return { status: 400, data: { ok: false, error: "Fichier de sauvegarde StaTome invalide ou vide." } };
     }

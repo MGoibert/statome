@@ -6,6 +6,15 @@
  * Seuls les champs PRÉSENTS sont contrôlés : une mise à jour partielle reste partielle.
  */
 
+/** Plafonds par compte : protègent la base (et les coûts) d'un compte qui s'emballerait ou d'un abus. */
+export const LIMITS = {
+  books: 5000,
+  reading_sessions: 100000,
+  book_notes: 20000
+};
+export const LIMIT_LABELS = { books: "livres", reading_sessions: "sessions de lecture", book_notes: "notes" };
+
+const LIST_FIELDS = ["genres", "tags", "fantasy_subgenres", "fantasy_subgenre"];
 const INT = (min, max) => ({ kind: "int", min, max });
 const NUM = (min, max) => ({ kind: "num", min, max });
 const TEXT = (max) => ({ kind: "text", max });
@@ -92,6 +101,13 @@ export function sanitizeBookFields(data) {
       const s = String(v).trim().slice(0, rule.max);
       out[key] = /^https?:\/\//i.test(s) ? s : null; // jamais de javascript:, data:…
     }
+  }
+  // Listes (genres, tags, sous-genres) : au plus 30 éléments de 100 caractères ; texte brut : 1 000 caractères
+  for (const key of LIST_FIELDS) {
+    if (!(key in out) || out[key] === null || out[key] === undefined) continue;
+    if (Array.isArray(out[key])) out[key] = out[key].slice(0, 30).map((s) => String(s).slice(0, 100));
+    else if (typeof out[key] === "string") out[key] = out[key].slice(0, 1000);
+    else return { ok: false, error: `Valeur invalide pour ${key}.` };
   }
   return { ok: true, data: out };
 }
