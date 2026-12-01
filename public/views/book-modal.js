@@ -733,6 +733,43 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
         ${icon("share")} Partager mon avis en story
       </button>
     `;
+  } else if (subTab === "sessions") {
+    const sorted = [...bookSessions].sort((x, y) => String(y.start_time).localeCompare(String(x.start_time)));
+    const totalMin = bookSessions.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
+    const totalPages = bookSessions.reduce((a, s) => a + Number(s.pages_read || 0), 0);
+    const focus = bookSessions.filter((s) => s.is_focused !== false && Number(s.duration_minutes) > 0);
+    const focusMin = focus.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
+    const speed = focusMin > 0 ? Math.round((focus.reduce((a, s) => a + Number(s.pages_read || 0), 0) / focusMin) * 60) : 0;
+    const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "");
+    const hm = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}` : `${Math.round(m)} min`);
+    tabBody = `
+      ${bookSessions.length > 0 ? `
+        <div class="session-summary">
+          <div><b>${hm(totalMin)}</b><span>de lecture</span></div>
+          <div><b>${bookSessions.length}</b><span>session${bookSessions.length > 1 ? "s" : ""}</span></div>
+          <div><b>${totalPages}</b><span>pages</span></div>
+          <div><b>${speed > 0 ? `${speed} p/h` : "—"}</b><span>vitesse Focus</span></div>
+        </div>
+        <div class="session-span">Du ${fmtDay(sorted[sorted.length - 1].start_time)} au ${fmtDay(sorted[0].start_time)}</div>
+      ` : ""}
+      <button class="btn" style="width:100%;margin:6px 0 4px;" onclick="window.openManualSessionModal(${book.id})">${icon("plus", { size: 16 })} Ajouter une session</button>
+      ${sorted.length > 0
+        ? sorted.map((s) => {
+            const dStr = s.start_time ? new Date(s.start_time).toLocaleDateString("fr-FR") : "";
+            const mTag = s.is_focused !== false ? "🎯 Focus" : "🛋️ Détente";
+            return `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--border);font-size:0.8rem;">
+                <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
+                  <b>${dStr}</b> (${mTag}) : +${s.pages_read} p. (p.${s.start_page}→${s.end_page}) • ${Math.round(Number(s.duration_minutes || 0))} min • ⚡ ${Math.round(Number(s.pages_per_hour || 0))} p/h
+                </div>
+                <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Corriger la session" title="Corriger" onclick="window.openEditSessionModal('${escapeJsAttr(String(s.id))}')">${icon("edit", { size: 14 })}</button>
+                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Supprimer la session" onclick="window.deleteSessionFromDetail('${escapeJsAttr(String(s.id))}', ${book.id})">✕</button>
+              </div>
+            `;
+          }).join("")
+        : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune session enregistrée.</div>`
+      }
+    `;
   } else {
     tabBody = `
       <div style="font-weight:700;font-size:0.88rem;margin-bottom:6px;">➕ Ajouter une note ou citation</div>
@@ -776,23 +813,6 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
         : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune note enregistrée.</div>`
       }
 
-      <div style="margin-top:14px;font-weight:700;font-size:0.86rem;">⏱️ Historique des sessions (${bookSessions.length})</div>
-      ${bookSessions.length > 0
-        ? bookSessions.map((s) => {
-            const dStr = s.start_time ? new Date(s.start_time).toLocaleDateString("fr-FR") : "";
-            const mTag = s.is_focused !== false ? "🎯 Focus" : "🛋️ Détente";
-            return `
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--border);font-size:0.8rem;">
-                <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
-                  <b>${dStr}</b> (${mTag}) : +${s.pages_read} p. (p.${s.start_page}→${s.end_page}) • ${s.duration_minutes} min • ⚡ ${s.pages_per_hour} p/h
-                </div>
-                <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Corriger la session" title="Corriger" onclick="window.openEditSessionModal('${escapeJsAttr(String(s.id))}')">${icon("edit", { size: 14 })}</button>
-                <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Supprimer la session" onclick="window.deleteSessionFromDetail('${escapeJsAttr(String(s.id))}', ${book.id})">✕</button>
-              </div>
-            `;
-          }).join("")
-        : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune session enregistrée.</div>`
-      }
     `;
   }
 
@@ -834,11 +854,12 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       <button class="btn" style="padding:4px 10px;flex-shrink:0;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
 
-    <div class="tabs-grid ${hasIssuesTab ? "tabs-4" : ""}" style="margin:12px 0 10px;" role="tablist">
+    <div class="tabs-grid ${hasIssuesTab ? "tabs-5" : "tabs-4"}" style="margin:12px 0 10px;" role="tablist">
       ${hasIssuesTab ? `<button class="pill ${subTab === "issues" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'issues')">${isGraphicBook ? `Tomes (${magIssues.length})` : `Numéros (${magIssues.length})`}</button>` : ""}
       <button class="pill ${subTab === "info" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'info')">Fiche</button>
       <button class="pill ${subTab === "eval" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'eval')">Avis</button>
-      <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">Notes (${bookNotes.length + bookSessions.length})</button>
+      <button class="pill ${subTab === "notes" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'notes')">Notes (${bookNotes.length})</button>
+      <button class="pill ${subTab === "sessions" ? "active" : ""}" onclick="window.openBookDetailModal(${book.id}, 'sessions')">Sessions (${bookSessions.length})</button>
     </div>
 
     ${tabBody}

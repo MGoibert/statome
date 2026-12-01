@@ -2230,3 +2230,13 @@ button.sync-badge {
 .ch-dot:hover, .ch-dot.is-picked, .ch-dot:focus { fill: #fbbf24; outline: none; }
 @media (max-width: 420px) { .ch-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .ch-donut-legend { width: 100%; } }
 .ch-detail:empty { display: none; }
+
+/* Fiche livre : 5 onglets (séries) et onglet Sessions */
+.tabs-grid.tabs-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tabs-grid.tabs-5 .pill { font-size: 0.72rem; padding: 8px 2px; }
+.session-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+.session-summary div { display: grid; gap: 2px; text-align: center; padding: 9px 4px; border-radius: 12px; border: 1px solid var(--border); background: rgba(15, 23, 42, 0.5); }
+.session-summary b { font-size: 0.95rem; }
+.session-summary span { font-size: 0.7rem; color: var(--muted); }
+.session-span { font-size: 0.76rem; color: var(--muted); text-align: center; margin-bottom: 4px; }
+@media (max-width: 380px) { .session-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

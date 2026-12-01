@@ -297,10 +297,10 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
 // ------------------------------------------
 // NOTES & SESSIONS DEPUIS LA FICHE
 // ------------------------------------------
-/** Rafraîchit l'onglet Notes seulement si la fiche de CE livre est encore ouverte (sinon on ne la rouvre pas). */
-function refreshNotesTabIfOpen(bookId) {
+/** Rafraîchit un onglet de la fiche seulement si la fiche de CE livre est encore ouverte (sinon on ne la rouvre pas). */
+function refreshNotesTabIfOpen(bookId, tab = "notes") {
   const dlg = document.getElementById("app-modal");
-  if (dlg && dlg.open && state.bookModalId === Number(bookId)) window.openBookDetailModal(bookId, "notes");
+  if (dlg && dlg.open && state.bookModalId === Number(bookId)) window.openBookDetailModal(bookId, tab);
 }
 
 window.addNoteFromDetail = async function (bookId) {
@@ -332,9 +332,9 @@ window.deleteNoteFromDetail = async function (noteId, bookId) {
 window.deleteSessionFromDetail = async function (sessionId, bookId) {
   if (!(await confirmDialog("Cette session de lecture sera supprimée de tes statistiques.", { title: "Supprimer la session ?", confirmLabel: "Supprimer", danger: true }))) return;
   await window.removeSession(sessionId);
-  refreshNotesTabIfOpen(bookId);
+  refreshNotesTabIfOpen(bookId, "sessions");
   await window.syncFromServer();
-  refreshNotesTabIfOpen(bookId);
+  refreshNotesTabIfOpen(bookId, "sessions");
 };
 
 // ==========================================
@@ -353,7 +353,7 @@ window.openEditSessionModal = function (sessionId) {
   openModal(`
     <div class="modal-header">
       <h3 style="margin:0;">Corriger la session</h3>
-      <button class="btn btn-icon" onclick="window.closeEditAndReturn(${Number(s.book_id)}, 'book')" aria-label="Fermer">${icon("x")}</button>
+      <button class="btn btn-icon" onclick="window.closeEditAndReturn(${Number(s.book_id)}, 'sessions')" aria-label="Fermer">${icon("x")}</button>
     </div>
     <div style="font-size:0.85rem;color:var(--muted);margin:4px 0 10px;">${escapeHtml(book ? book.title : s.book_title || "")}</div>
     <div class="grid-2">
@@ -392,7 +392,7 @@ window.saveEditedSession = async function (sessionId) {
     toast(`Correction non enregistrée : ${e.message}`, "error", 6000);
   }
   await window.syncFromServer();
-  window.closeEditAndReturn(bookId, "book");
+  window.closeEditAndReturn(bookId, "sessions");
 };
 
 /** Fenêtre « Modifier la note ». `back` : retour à la fiche du livre ("book") ou au carnet ("carnet"). */
@@ -443,5 +443,5 @@ window.closeEditAndReturn = function (bookId, back) {
     return;
   }
   window.closeModal();
-  window.openBookDetailModal(bookId, "notes");
+  window.openBookDetailModal(bookId, back === "sessions" ? "sessions" : "notes");
 };

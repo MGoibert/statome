@@ -73,3 +73,29 @@ test("une note créée hors-ligne puis corrigée part avec le texte corrigé (un
   assert.equal(r.finals, 1);
   assert.equal(r.drafts, 0);
 });
+
+test("fiche livre : onglet Sessions séparé (résumé + liste), l'onglet Notes ne compte que les notes", async () => {
+  const { page, errors } = ctx;
+  const r = await page.evaluate(async () => {
+    const s = window.state.sessions.find((x) => !x.pending);
+    const bookId = Number(s.book_id);
+    const nSessions = window.state.sessions.filter((x) => Number(x.book_id) === bookId).length;
+    const nNotes = window.state.notes.filter((x) => Number(x.book_id) === bookId).length;
+    window.openBookDetailModal(bookId, "sessions");
+    await new Promise((res) => setTimeout(res, 200));
+    const modal = document.getElementById("app-modal");
+    const tabs = [...modal.querySelectorAll('[role="tablist"] .pill')].map((b) => b.innerText.trim());
+    return {
+      tabs, nSessions, nNotes,
+      summary: Boolean(modal.querySelector(".session-summary")),
+      editBtns: modal.querySelectorAll('[aria-label="Corriger la session"]').length,
+      noteForm: Boolean(modal.querySelector("#md-note-content"))
+    };
+  });
+  assert.ok(r.tabs.includes(`Sessions (${r.nSessions})`), r.tabs.join(" | "));
+  assert.ok(r.tabs.includes(`Notes (${r.nNotes})`), r.tabs.join(" | "));
+  assert.equal(r.summary, true);
+  assert.equal(r.editBtns, r.nSessions);
+  assert.equal(r.noteForm, false, "le formulaire de note n'est pas dans l'onglet Sessions");
+  assert.deepEqual(errors, []);
+});
