@@ -1130,3 +1130,12 @@ window.removeBook = async function (bookId) {
   await apiCall("delete_book", { book_id: bookId });
   await window.syncFromServer();
 };
+
+// Messages d'erreur clairs sur les actions de la fiche (voir guardAction dans app.js)
+for (const [name, label] of [
+  ["saveBookEdits", "Fiche non enregistrée"], ["removeBook", "Livre non supprimé"], ["saveBookRatings", "Avis non enregistré"],
+  ["startBookReread", "Relecture non démarrée"], ["toggleModalFollowAuthor", "Auteur non mis à jour"],
+  ["quickUpdateBookProgress", "Progression non enregistrée"]
+]) {
+  if (typeof window[name] === "function") window[name] = window.guardAction(window[name], label);
+}

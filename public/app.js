@@ -493,6 +493,7 @@ async function flushOutbox() {
       saveOutbox(mine);
       box = mine;
     }
+    const abandoned = [];
     while (box.length > 0) {
       const op = box[0];
       try {
@@ -511,10 +512,12 @@ async function flushOutbox() {
           return false;
         }
         console.warn("Opération hors-ligne abandonnée :", op.action, err.message);
+        abandoned.push({ action: op.action, message: err.message });
       }
       box = loadOutbox().slice(1);
       saveOutbox(box);
     }
+    if (abandoned.length > 0) announceAbandonedOps(abandoned);
     return true;
   })();
   try {
@@ -524,6 +527,57 @@ async function flushOutbox() {
   }
 }
 window.flushOutbox = flushOutbox;
+
+const OP_LABELS = {
+  add_session: "une session de lecture", add_note: "une note", add_book: "un livre", update_book: "une modification de livre",
+  delete_book: "une suppression de livre", update_session: "une correction de session", update_note: "une correction de note",
+  delete_session: "une suppression de session", delete_note: "une suppression de note", save_goals: "tes objectifs"
+};
+
+/** Le serveur a refusé définitivement des enregistrements faits hors-ligne : on le dit, au lieu de les perdre en silence. */
+function announceAbandonedOps(list) {
+  const names = [...new Set(list.map((o) => OP_LABELS[o.action] || "un enregistrement"))];
+  const why = list[0] && list[0].message ? ` (${String(list[0].message).slice(0, 90)})` : "";
+  toast(`${list.length > 1 ? `${list.length} enregistrements n'ont` : "1 enregistrement n'a"} pas pu être envoyé${list.length > 1 ? "s" : ""} : ${names.join(", ")}${why}. Vérifie ta bibliothèque.`, "error", 10000);
+}
+
+// ==========================================
+// ERREURS VISIBLES : plus aucune action n'échoue en silence
+// ==========================================
+let lastErrorToastAt = 0;
+/** Message pour une erreur d'action ; au plus un message toutes les 3 s pour ne pas empiler les alertes. */
+function reportActionError(err, label = "L'action n'a pas abouti") {
+  const now = Date.now();
+  if (now - lastErrorToastAt < 3000) return;
+  lastErrorToastAt = now;
+  const msg = err && err.message ? String(err.message).slice(0, 140) : "erreur inconnue";
+  toast(err && err.network ? `${label} : pas de connexion. Réessaie dans un instant.` : `${label} : ${msg}`, "error", 6500);
+}
+
+/**
+ * Enveloppe une action : si elle échoue, l'utilisatrice est prévenue (au lieu d'un clic qui ne fait rien)
+ * et l'écran est resynchronisé avec le serveur pour ne pas afficher une modification qui n'a pas eu lieu.
+ */
+function guardAction(fn, label) {
+  return async function guarded(...args) {
+    try {
+      return await fn.apply(this, args);
+    } catch (err) {
+      reportActionError(err, label);
+      if (err && !err.network && !err.authRequired) { try { await window.syncFromServer(false); } catch {} }
+      return undefined;
+    }
+  };
+}
+window.guardAction = guardAction;
+
+// Filet de sécurité : toute erreur d'API non rattrapée par une action devient un message clair
+window.addEventListener("unhandledrejection", (e) => {
+  const err = e.reason;
+  if (!err || typeof err !== "object" || !("message" in err)) return;
+  if (err.authRequired) { reportActionError(err, "Session expirée"); return; }
+  if (err.network || err.status) { e.preventDefault(); reportActionError(err); }
+});
 
 /** Remplace le numéro provisoire (négatif) d'un livre ajouté hors-ligne par son vrai numéro, partout. */
 function remapTempBookId(tempId, realId) {

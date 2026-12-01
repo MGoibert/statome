@@ -445,3 +445,12 @@ window.closeEditAndReturn = function (bookId, back) {
   window.closeModal();
   window.openBookDetailModal(bookId, back === "sessions" ? "sessions" : "notes");
 };
+
+// Messages d'erreur clairs sur les actions de notes et de sessions (voir guardAction dans app.js)
+for (const [name, label] of [
+  ["confirmFinishBook", "Fin de lecture non enregistrée"], ["addNoteFromDetail", "Note non enregistrée"],
+  ["saveQuickNote", "Note non enregistrée"], ["deleteNoteFromDetail", "Note non supprimée"],
+  ["deleteSessionFromDetail", "Session non supprimée"]
+]) {
+  if (typeof window[name] === "function") window[name] = window.guardAction(window[name], label);
+}

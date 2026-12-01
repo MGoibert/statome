@@ -695,6 +695,25 @@ window.checkAuthAndBoot = async function () {
 
 // Boot PWA
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // Une version était-elle déjà active quand la page s'est ouverte ? Si une nouvelle prend le relais pendant qu'elle est
+  // ouverte, la page tourne avec d'anciens fichiers : on propose de recharger (c'est ce qui rendait des boutons inertes).
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController) window.showUpdateBanner();
+  });
+  navigator.serviceWorker.register("/sw.js").then((reg) => {
+    // Cherche une mise à jour quand l'app revient au premier plan (une PWA peut rester ouverte des jours)
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
 }
+
+/** Bandeau « Nouvelle version disponible » (une seule fois, jusqu'au rechargement). */
+window.showUpdateBanner = function () {
+  if (document.getElementById("update-banner")) return;
+  const bar = document.createElement("div");
+  bar.id = "update-banner";
+  bar.setAttribute("role", "status");
+  bar.innerHTML = `<span>Nouvelle version de StaTome disponible.</span><button type="button" class="btn btn-primary" onclick="location.reload()">Recharger</button><button type="button" class="update-banner-close" aria-label="Plus tard" onclick="this.parentNode.remove()">✕</button>`;
+  document.body.appendChild(bar);
+};
 window.checkAuthAndBoot();

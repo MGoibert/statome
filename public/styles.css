@@ -2255,3 +2255,9 @@ button.sync-badge {
 .ch-tile.is-low { flex-direction: row; align-items: center; gap: 6px; }
 .ch-tile.is-low .ch-tile-label { -webkit-line-clamp: 1; flex: 1; min-width: 0; }
 .ch-note { margin-top: 8px; font-size: 0.74rem; color: var(--muted); text-align: center; }
+
+/* Bandeau « nouvelle version » */
+#update-banner { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 900; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #1e1b4b; border: 1px solid rgba(165, 180, 252, 0.6); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); font-size: 0.86rem; }
+#update-banner span { flex: 1; }
+#update-banner .btn { padding: 7px 12px; }
+.update-banner-close { background: none; border: 0; color: var(--muted); font-size: 1rem; padding: 4px 6px; cursor: pointer; }
