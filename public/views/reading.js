@@ -616,22 +616,34 @@ window.confirmTimerSession = async function (bookId, startPage) {
 
   if (activeTome) activeTome.current_page = endPage;
 
+  const timerBackup = { ...state.timer };
   state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: state.timer.isFocused };
   saveLocalTimer();
 
   setSyncStatus(true, "Enregistrement…");
-  const res = await window.recordSession({
-    bookId,
-    startPage,
-    endPage,
-    durationMin,
-    isFocused,
-    audioEndMinutes,
-    startedAtMs: realStartMs,
-    endedAtMs: realEndMs,
-    fromTimer: true,
-    volumeKey: activeTome ? String(activeTome.id) : null
-  });
+  let res;
+  try {
+    res = await window.recordSession({
+      bookId,
+      startPage,
+      endPage,
+      durationMin,
+      isFocused,
+      audioEndMinutes,
+      startedAtMs: realStartMs,
+      endedAtMs: realEndMs,
+      fromTimer: true,
+      volumeKey: activeTome ? String(activeTome.id) : null
+    });
+  } catch (e) {
+    // Rien n'est perdu : le chrono est restauré tel quel, la session pourra être réenregistrée
+    state.timer = timerBackup;
+    saveLocalTimer();
+    setSyncStatus(false, "Erreur");
+    renderReadingView();
+    toast(`Session non enregistrée (${e.message}). Ton chrono est conservé : réessaie.`, "error", 7000);
+    return;
+  }
   renderReadingView();
 
   if (activeTome && book) {

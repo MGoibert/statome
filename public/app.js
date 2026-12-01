@@ -425,7 +425,10 @@ async function apiCall(action, payload = null) {
       invalidateRadarIfNeeded(action, payload);
       return data;
     } catch (err) {
-      if (!(err.network && QUEUEABLE_ACTIONS.has(action))) throw err;
+      // Réseau coupé OU erreur serveur passagère (5xx) : l'écriture est gardée et renvoyée plus tard
+      // (les sessions et notes sont idempotentes grâce à client_uuid : jamais de doublon)
+      const retryable = err.network || Number(err.status) >= 500;
+      if (!(retryable && QUEUEABLE_ACTIONS.has(action))) throw err;
     }
   }
   // Hors-ligne (ou file non vide, pour garder l'ordre) : mise en file
@@ -472,6 +475,12 @@ async function flushOutbox() {
       } catch (err) {
         if (err.network) return false;
         if (err.authRequired) throw err;
+        // Erreur serveur passagère : on réessaiera à la prochaine synchronisation (5 essais au maximum)
+        if (Number(err.status) >= 500 && Number(op.attempts || 0) < 4) {
+          const cur = loadOutbox();
+          if (cur[0]) { cur[0].attempts = Number(cur[0].attempts || 0) + 1; saveOutbox(cur); }
+          return false;
+        }
         console.warn("Opération hors-ligne abandonnée :", op.action, err.message);
       }
       box = loadOutbox().slice(1);
@@ -538,19 +547,26 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
   saveLocalCache();
   try { checkGameProgress(); } catch {}
 
-  return apiCall("add_session", {
-    client_uuid: clientUuid,
-    book_id: Number(bookId),
-    start_page: Number(startPage),
-    end_page: Number(endPage),
-    duration_minutes: duration,
-    is_focused: isFocused !== false,
-    audio_end_minutes: audioEndMinutes,
-    started_at: new Date(startMs).toISOString(),
-    ended_at: new Date(endMs).toISOString(),
-    from_timer: fromTimer,
-    volume_key: volumeKey
-  });
+  try {
+    return await apiCall("add_session", {
+      client_uuid: clientUuid,
+      book_id: Number(bookId),
+      start_page: Number(startPage),
+      end_page: Number(endPage),
+      duration_minutes: duration,
+      is_focused: isFocused !== false,
+      audio_end_minutes: audioEndMinutes,
+      started_at: new Date(startMs).toISOString(),
+      ended_at: new Date(endMs).toISOString(),
+      from_timer: fromTimer,
+      volume_key: volumeKey
+    });
+  } catch (err) {
+    // Refus définitif (ex. livre supprimé entre-temps) : la session locale est retirée et l'appelant prévenu
+    state.sessions = state.sessions.filter((x) => x.client_uuid !== clientUuid);
+    saveLocalCache();
+    throw err;
+  }
 };
 
 /** Enregistre une note/citation (locale immédiate puis serveur ou file d'attente). */

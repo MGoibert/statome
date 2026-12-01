@@ -384,15 +384,21 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
   }
 
   window.closeModal();
-  await window.recordSession({
-    bookId,
-    startPage: start_page,
-    endPage: end_page,
-    durationMin: duration_minutes,
-    isFocused: is_focused,
-    audioEndMinutes: audio_end_minutes,
-    startedAtMs
-  });
+  try {
+    await window.recordSession({
+      bookId,
+      startPage: start_page,
+      endPage: end_page,
+      durationMin: duration_minutes,
+      isFocused: is_focused,
+      audioEndMinutes: audio_end_minutes,
+      startedAtMs
+    });
+  } catch (e) {
+    renderCurrentTab();
+    toast(`Session non enregistrée : ${e.message}`, "error", 7000);
+    return;
+  }
   renderCurrentTab();
   await window.syncFromServer();
   const reachedEnd = useAudioTracking ? (audio_end_minutes !== null && audio_end_minutes >= audioTotal) : (end_page >= totP);
