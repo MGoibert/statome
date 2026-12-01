@@ -283,7 +283,7 @@ function renderReadingView() {
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px;">
           <button class="btn btn-success" onclick="window.confirmTimerSession(${book.id}, ${curP})">${icon("check")} Enregistrer</button>
-          <button class="btn btn-danger" onclick="window.resetTimer()">${icon("trash")} Annuler la session</button>
+          <button class="btn btn-danger" onclick="window.cancelTimerSession()">${icon("trash")} Annuler la session</button>
         </div>
       </div>
     `;
@@ -450,6 +450,16 @@ window.pauseTimer = function (bookId) {
 
 window.stopTimer = function (bookId) {
   window.pauseTimer(bookId);
+};
+
+/** Bouton « Annuler la session » : demande confirmation (il est juste à côté de « Enregistrer »). */
+window.cancelTimerSession = async function () {
+  const min = Math.round(getTimerSeconds() / 60);
+  const ok = await confirmDialog(
+    min > 0 ? `Les ${min} min de lecture chronométrées ne seront pas enregistrées.` : "Le chrono sera remis à zéro.",
+    { title: "Annuler la session ?", confirmLabel: "Annuler la session", danger: true }
+  );
+  if (ok) window.resetTimer();
 };
 
 window.resetTimer = function () {

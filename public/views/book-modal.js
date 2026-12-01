@@ -2054,6 +2054,12 @@ window.saveBookRatings = async function (bookId) {
   await window.syncFromServer();
 };
 
+/** Rafraîchit l'onglet Notes seulement si la fiche de CE livre est encore ouverte (sinon on ne la rouvre pas). */
+function refreshNotesTabIfOpen(bookId) {
+  const dlg = document.getElementById("app-modal");
+  if (dlg && dlg.open && state.bookModalId === Number(bookId)) window.openBookDetailModal(bookId, "notes");
+}
+
 window.addNoteFromDetail = async function (bookId) {
   const content = document.getElementById("md-note-content").value.trim();
   if (!content) return;
@@ -2067,23 +2073,25 @@ window.addNoteFromDetail = async function (bookId) {
     chapterNumber: chapter_number > 0 ? chapter_number : null,
     content
   });
-  window.openBookDetailModal(bookId, "notes");
+  refreshNotesTabIfOpen(bookId);
   await window.syncFromServer();
-  window.openBookDetailModal(bookId, "notes");
+  refreshNotesTabIfOpen(bookId);
 };
 
 window.deleteNoteFromDetail = async function (noteId, bookId) {
+  if (!(await confirmDialog("Cette note ou citation sera définitivement supprimée.", { title: "Supprimer la note ?", confirmLabel: "Supprimer", danger: true }))) return;
   await window.removeNote(noteId);
-  window.openBookDetailModal(bookId, "notes");
+  refreshNotesTabIfOpen(bookId);
   await window.syncFromServer();
-  window.openBookDetailModal(bookId, "notes");
+  refreshNotesTabIfOpen(bookId);
 };
 
 window.deleteSessionFromDetail = async function (sessionId, bookId) {
+  if (!(await confirmDialog("Cette session de lecture sera supprimée de tes statistiques.", { title: "Supprimer la session ?", confirmLabel: "Supprimer", danger: true }))) return;
   await window.removeSession(sessionId);
-  window.openBookDetailModal(bookId, "notes");
+  refreshNotesTabIfOpen(bookId);
   await window.syncFromServer();
-  window.openBookDetailModal(bookId, "notes");
+  refreshNotesTabIfOpen(bookId);
 };
 
 window.removeBook = async function (bookId) {
