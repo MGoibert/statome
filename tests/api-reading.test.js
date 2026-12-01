@@ -37,6 +37,41 @@ test("la session est datée de son DÉBUT réel", async () => {
   assert.ok(Math.abs(new Date(s.end_time).getTime() - (started.getTime() + 45 * 60000)) < 1000);
 });
 
+test("session validée le lendemain : début et fin réels conservés, durée = temps de lecture effectif", async () => {
+  const start = new Date(Date.now() - 10 * 3600 * 1000);          // lecture commencée il y a 10 h
+  const pause = new Date(start.getTime() + 30 * 60000);           // pause 30 min plus tard, session validée seulement maintenant
+  await c.call("add_session", {
+    book_id: bookId, start_page: 63, end_page: 80, duration_minutes: 30,
+    client_uuid: "uuid-night", started_at: start.toISOString(), ended_at: pause.toISOString(), from_timer: true
+  });
+  const s = (await c.call("bootstrap")).sessions.find((x) => x.end_page === 80);
+  assert.equal(Number(s.duration_minutes), 30, "durée = 30 min, pas 10 h");
+  assert.ok(Math.abs(new Date(s.start_time).getTime() - start.getTime()) < 1000);
+  assert.ok(Math.abs(new Date(s.end_time).getTime() - pause.getTime()) < 1000, "fin = instant de la pause");
+  // Fin incohérente (avant le début + durée) ou dans le futur : bornée
+  await c.call("add_session", {
+    book_id: bookId, start_page: 80, end_page: 81, duration_minutes: 20, client_uuid: "uuid-bad-end",
+    started_at: start.toISOString(), ended_at: new Date(start.getTime() + 60000).toISOString()
+  });
+  const bad = (await c.call("bootstrap")).sessions.find((x) => x.end_page === 81);
+  assert.ok(new Date(bad.end_time).getTime() >= new Date(bad.start_time).getTime() + 20 * 60000 - 1000);
+  await c.call("add_session", {
+    book_id: bookId, start_page: 81, end_page: 82, duration_minutes: 5, client_uuid: "uuid-future-end",
+    started_at: start.toISOString(), ended_at: new Date(Date.now() + 86400000).toISOString()
+  });
+  const fut = (await c.call("bootstrap")).sessions.find((x) => x.end_page === 82);
+  assert.ok(new Date(fut.end_time).getTime() <= Date.now() + 1000);
+});
+
+test("le chrono mémorise le début et la fin réels de la session (reprise sur un autre appareil)", async () => {
+  const t0 = Date.now() - 3600000;
+  await c.call("save_timer", { book_id: bookId, is_running: false, start_time: null, accumulated_seconds: 600, session_started_ms: t0, last_end_ms: t0 + 600000 });
+  const t = (await c.call("bootstrap")).active_timer;
+  assert.equal(t.session_started_ms, t0);
+  assert.equal(t.last_end_ms, t0 + 600000);
+  await c.call("clear_timer");
+});
+
 test("une date de début dans le futur est ramenée à maintenant", async () => {
   await c.call("add_session", {
     book_id: bookId, start_page: 60, end_page: 61, duration_minutes: 5,

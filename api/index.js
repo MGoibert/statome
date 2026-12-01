@@ -258,7 +258,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
           is_running: isRunning,
           start_time: t.start_time ? Number(t.start_time) : null,
           accumulated_seconds: accum,
-          is_focused: pgBool(t.is_focused, true)
+          is_focused: pgBool(t.is_focused, true),
+          session_started_ms: t.session_started_ms ? Number(t.session_started_ms) : null,
+          last_end_ms: t.last_end_ms ? Number(t.last_end_ms) : null
         };
       }
     }
@@ -318,11 +320,12 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   // 6. Chronomètre persistant & Sessions de lecture
   if (action === "save_timer") {
     const { book_id, is_running, start_time, accumulated_seconds, is_focused } = body;
+    const msOrNull = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
     if (book_id && !(await userOwnsBook(connStr, Number(book_id), userId))) return BOOK_NOT_FOUND;
     await neonQuery(
       connStr,
-      `INSERT INTO active_timer (id, user_id, book_id, is_running, start_time, accumulated_seconds, is_focused, updated_at)
-       VALUES ($1, $1, $2, $3, $4, $5, $6, NOW())
+      `INSERT INTO active_timer (id, user_id, book_id, is_running, start_time, accumulated_seconds, is_focused, session_started_ms, last_end_ms, updated_at)
+       VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, NOW())
        ON CONFLICT (id) DO UPDATE SET
          user_id = EXCLUDED.user_id,
          book_id = EXCLUDED.book_id,
@@ -330,8 +333,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
          start_time = EXCLUDED.start_time,
          accumulated_seconds = EXCLUDED.accumulated_seconds,
          is_focused = EXCLUDED.is_focused,
+         session_started_ms = EXCLUDED.session_started_ms,
+         last_end_ms = EXCLUDED.last_end_ms,
          updated_at = NOW()`,
-      [userId, book_id || null, Boolean(is_running), start_time || null, Number(accumulated_seconds || 0), is_focused !== false]
+      [userId, book_id || null, Boolean(is_running), start_time || null, Number(accumulated_seconds || 0), is_focused !== false,
+        msOrNull(body.session_started_ms), msOrNull(body.last_end_ms)]
     );
     return { status: 200, data: { ok: true } };
   }
@@ -339,7 +345,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   if (action === "clear_timer") {
     await neonQuery(
       connStr,
-      `UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, updated_at = NOW() WHERE id = $1 OR user_id = $1`,
+      `UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, session_started_ms = NULL, last_end_ms = NULL, updated_at = NOW() WHERE id = $1 OR user_id = $1`,
       [userId]
     );
     return { status: 200, data: { ok: true } };
@@ -360,7 +366,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       ? nowMs - durationMin * 60000
       : Math.min(nowMs, Math.max(nowMs - 366 * 86400000, requestedStart));
     const startIso = new Date(startMs).toISOString();
-    const endIso = new Date(startMs + durationMin * 60000).toISOString();
+    // Fin réelle (dernière pause) si l'appareil l'envoie ; jamais avant « début + durée », jamais dans le futur
+    const requestedEnd = new Date(body.ended_at || 0).getTime();
+    const minEndMs = startMs + durationMin * 60000;
+    const endMs = isNaN(requestedEnd) || !body.ended_at ? minEndMs : Math.max(minEndMs, Math.min(nowMs, requestedEnd));
+    const endIso = new Date(endMs).toISOString();
     const clientUuid = body.client_uuid ? String(body.client_uuid).slice(0, 64) : null;
     const { isWeekend, localDateStr } = computeLocalDayInfo(startIso, body.tz_offset_min);
     const isFocused = body.is_focused !== false;
@@ -405,7 +415,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     if (body.from_timer === true) {
       await neonQuery(
         connStr,
-        `UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, updated_at = NOW() WHERE id = $1 OR user_id = $1`,
+        `UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, session_started_ms = NULL, last_end_ms = NULL, updated_at = NOW() WHERE id = $1 OR user_id = $1`,
         [userId]
       );
     }
@@ -839,7 +849,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       { query: "DELETE FROM reading_sessions WHERE book_id = $1 AND user_id = $2", params: [bookId, userId] },
       { query: "DELETE FROM book_notes WHERE book_id = $1 AND user_id = $2", params: [bookId, userId] },
       {
-        query: "UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, updated_at = NOW() WHERE book_id = $1 AND user_id = $2",
+        query: "UPDATE active_timer SET is_running = FALSE, start_time = NULL, accumulated_seconds = 0, book_id = NULL, session_started_ms = NULL, last_end_ms = NULL, updated_at = NOW() WHERE book_id = $1 AND user_id = $2",
         params: [bookId, userId]
       },
       { query: "DELETE FROM books WHERE id = $1 AND user_id = $2", params: [bookId, userId] }

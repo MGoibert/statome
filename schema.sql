@@ -1,4 +1,4 @@
--- StaTome — schéma PostgreSQL complet (version 7)
+-- StaTome — schéma PostgreSQL complet (version 8)
 -- Fichier GÉNÉRÉ par `npm run schema` à partir de api/migrations.js : ne pas modifier à la main.
 -- Les migrations s'appliquent automatiquement au démarrage du Worker (api/db.js → ensureSchema).
 
@@ -11,6 +11,8 @@ CREATE TABLE active_timer (
   accumulated_seconds real DEFAULT 0,
   is_focused boolean DEFAULT true,
   updated_at timestamp with time zone DEFAULT now(),
+  session_started_ms double precision,
+  last_end_ms double precision,
   CONSTRAINT fk_timer_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE SET NULL,
   CONSTRAINT fk_timer_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT active_timer_pkey PRIMARY KEY (id)

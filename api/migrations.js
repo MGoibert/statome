@@ -276,6 +276,15 @@ export const MIGRATIONS = [
       "ALTER TABLE books ADD COLUMN IF NOT EXISTS popularity_count INTEGER",
       "ALTER TABLE books ADD COLUMN IF NOT EXISTS popularity_source TEXT"
     ]
+  },
+  {
+    version: 8,
+    name: "timer_real_session_dates",
+    statements: [
+      // Chrono : début réel de la session (1er démarrage) et fin réelle (dernière pause), en millisecondes
+      "ALTER TABLE active_timer ADD COLUMN IF NOT EXISTS session_started_ms DOUBLE PRECISION",
+      "ALTER TABLE active_timer ADD COLUMN IF NOT EXISTS last_end_ms DOUBLE PRECISION"
+    ]
   }
 ];
 

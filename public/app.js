@@ -220,6 +220,8 @@ function loadLocalCache() {
         isRunning: Boolean(t.isRunning),
         startTimeMs: t.startTimeMs ? Number(t.startTimeMs) : null,
         accumulatedSec: Number(t.accumulatedSec || 0),
+        sessionStartMs: t.sessionStartMs ? Number(t.sessionStartMs) : null,
+        lastEndMs: t.lastEndMs ? Number(t.lastEndMs) : null,
         isFocused: t.isFocused !== false
       };
     }
@@ -468,10 +470,12 @@ function localIsoDate(ms) {
  * Enregistre une session de lecture : mise à jour locale immédiate (progression, historique),
  * puis envoi au serveur (ou mise en file hors-ligne).
  */
-window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, fromTimer = false, volumeKey = null }) {
+window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, endedAtMs = null, fromTimer = false, volumeKey = null }) {
   const book = state.books.find((b) => b.id === Number(bookId));
   const duration = Math.max(0.5, Math.round(Number(durationMin || 0) * 100) / 100);
   const startMs = startedAtMs || (Date.now() - duration * 60000);
+  // Fin réelle (dernière pause), jamais avant « début + durée de lecture »
+  const endMs = Math.max(startMs + duration * 60000, Math.min(Date.now(), Number(endedAtMs) || 0));
   const pagesRead = Math.max(0, Number(endPage) - Number(startPage));
   const clientUuid = newClientUuid();
 
@@ -483,7 +487,7 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     book_title: book ? book.title : "",
     book_cover: book ? book.cover_url : "",
     start_time: new Date(startMs).toISOString(),
-    end_time: new Date(startMs + duration * 60000).toISOString(),
+    end_time: new Date(endMs).toISOString(),
     duration_minutes: duration,
     start_page: Number(startPage),
     end_page: Number(endPage),
@@ -512,6 +516,7 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     is_focused: isFocused !== false,
     audio_end_minutes: audioEndMinutes,
     started_at: new Date(startMs).toISOString(),
+    ended_at: new Date(endMs).toISOString(),
     from_timer: fromTimer,
     volume_key: volumeKey
   });
@@ -609,6 +614,8 @@ window.syncFromServer = async function (manual = false) {
         isRunning: Boolean(st.is_running),
         startTimeMs: st.start_time ? st.start_time * 1000 : null,
         accumulatedSec: Number(st.accumulated_seconds || 0),
+        sessionStartMs: st.session_started_ms ? Number(st.session_started_ms) : null,
+        lastEndMs: st.last_end_ms ? Number(st.last_end_ms) : null,
         isFocused: st.is_focused !== false
       };
       saveLocalTimer();
@@ -629,7 +636,7 @@ window.syncFromServer = async function (manual = false) {
       localStorage.removeItem(AUTH_USER_KEY);
       localStorage.removeItem(CACHE_KEY);
       localStorage.removeItem(TIMER_KEY);
-      state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: true };
+      state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: true };
       await window.checkAuthAndBoot();
       return;
     }
@@ -799,6 +806,17 @@ function finishDateResolver() {
   };
 }
 window.finishDateResolver = finishDateResolver;
+
+/** Date de fin proposée par défaut : jour de la dernière session de lecture du livre, sinon aujourd'hui. */
+window.defaultFinishDate = function (bookId) {
+  let last = "";
+  for (const x of state.sessions || []) {
+    if (Number(x.book_id) !== Number(bookId)) continue;
+    const k = localDateKey(x.start_time);
+    if (k && k > last) last = k;
+  }
+  return last || localDateKey(new Date());
+};
 
 function expandBooksForStats(booksList = state.books) {
   const out = [];

@@ -261,7 +261,7 @@ window.submitBetaRegister = async function () {
     state.books = [];
     state.sessions = [];
     state.notes = [];
-    state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: true };
+    state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: true };
     saveLocalCache();
     showAppShell(true);
     await window.syncFromServer();
@@ -615,7 +615,7 @@ window.logoutUser = async function (force = false) {
   state.books = [];
   state.sessions = [];
   state.notes = [];
-  state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: true };
+  state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: true };
   await window.checkAuthAndBoot();
 };
 

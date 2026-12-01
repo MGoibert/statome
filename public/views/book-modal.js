@@ -142,7 +142,7 @@ window.openFinishBookModal = function (bookId) {
     </div>
 
     <label>Date de fin de lecture</label>
-    <input type="date" id="fin-date" value="${book.finished_at || todayIso}" style="margin-bottom:10px;" />
+    <input type="date" id="fin-date" value="${book.finished_at || window.defaultFinishDate(book.id)}" style="margin-bottom:10px;" />
 
     ${renderRatingSlidersHtml(book, "fin")}
 
@@ -1287,8 +1287,9 @@ window.quickUpdateBookStatus = async function (bookId, rawStatus) {
     patch.started_at = today;
   } else if (newStatus === "Terminé") {
     if (!book.finished_at) {
-      book.finished_at = today;
-      patch.finished_at = today;
+      const lastRead = window.defaultFinishDate(book.id);
+      book.finished_at = lastRead;
+      patch.finished_at = lastRead;
     }
     if (Number(book.page_count || 0) > 0) {
       book.current_page = Number(book.page_count);
@@ -1922,7 +1923,7 @@ window.saveBookEdits = async function (bookId) {
   const startedVal = g("m-ed-started").trim() || null;
   let finishedVal = g("m-ed-finished").trim() || null;
   if (newStatus === "Terminé" && !finishedVal && (!existingBook || !existingBook.finished_at)) {
-    finishedVal = localDateKey(new Date());
+    finishedVal = window.defaultFinishDate(bookId);
   }
 
   const data = {

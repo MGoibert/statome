@@ -410,6 +410,9 @@ window.startTimer = function (bookId) {
   state.timer.bookId = Number(bookId);
   state.timer.isRunning = true;
   state.timer.startTimeMs = Date.now();
+  // Début RÉEL de la session : le tout premier démarrage (une reprise après pause ne le change pas)
+  if (!state.timer.sessionStartMs || Number(state.timer.accumulatedSec || 0) <= 0) state.timer.sessionStartMs = state.timer.startTimeMs;
+  state.timer.lastEndMs = null;
   saveLocalTimer();
   renderReadingView();
   apiCall("save_timer", {
@@ -417,7 +420,9 @@ window.startTimer = function (bookId) {
     is_running: true,
     start_time: state.timer.startTimeMs / 1000,
     accumulated_seconds: state.timer.accumulatedSec,
-    is_focused: state.timer.isFocused
+    is_focused: state.timer.isFocused,
+    session_started_ms: state.timer.sessionStartMs,
+    last_end_ms: null
   }).catch(() => {});
 };
 
@@ -425,6 +430,8 @@ window.pauseTimer = function (bookId) {
   if (state.timer.isRunning && state.timer.startTimeMs) {
     const elapsed = Math.max(1, (Date.now() - state.timer.startTimeMs) / 1000);
     state.timer.accumulatedSec = Number(state.timer.accumulatedSec || 0) + elapsed;
+    // Fin RÉELLE de la lecture : l'instant de la pause, pas celui où l'on valide la session plus tard
+    state.timer.lastEndMs = Date.now();
   }
   state.timer.isRunning = false;
   state.timer.startTimeMs = null;
@@ -435,7 +442,9 @@ window.pauseTimer = function (bookId) {
     is_running: false,
     start_time: null,
     accumulated_seconds: state.timer.accumulatedSec,
-    is_focused: state.timer.isFocused
+    is_focused: state.timer.isFocused,
+    session_started_ms: state.timer.sessionStartMs || null,
+    last_end_ms: state.timer.lastEndMs || null
   }).catch(() => {});
 };
 
@@ -449,6 +458,8 @@ window.resetTimer = function () {
     isRunning: false,
     startTimeMs: null,
     accumulatedSec: 0,
+    sessionStartMs: null,
+    lastEndMs: null,
     isFocused: state.timer.isFocused
   };
   saveLocalTimer();
@@ -594,6 +605,10 @@ window.confirmTimerSession = async function (bookId, startPage) {
 
   const totalSec = getTimerSeconds();
   const durationMin = Math.max(0.5, Math.round((totalSec / 60) * 100) / 100);
+  // Dates réelles : début = premier démarrage, fin = dernière pause (ou maintenant si le chrono tourne encore).
+  // La durée reste le temps de lecture effectif : une pause d'une nuit n'allonge pas la session.
+  const realStartMs = Number(state.timer.sessionStartMs) || (Date.now() - totalSec * 1000);
+  const realEndMs = state.timer.isRunning ? Date.now() : (Number(state.timer.lastEndMs) || Date.now());
   const isFocused = book && isAudioFormat(book.format) ? false : (state.timer.isFocused !== false);
   if (!pctInput && !(useAudioTracking && audioHInput && audioMInput)) {
     endPage = Math.max(0, Math.min(totP, Math.round(Number(endPage) || 0)));
@@ -601,7 +616,7 @@ window.confirmTimerSession = async function (bookId, startPage) {
 
   if (activeTome) activeTome.current_page = endPage;
 
-  state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, isFocused: state.timer.isFocused };
+  state.timer = { bookId: null, isRunning: false, startTimeMs: null, accumulatedSec: 0, sessionStartMs: null, lastEndMs: null, isFocused: state.timer.isFocused };
   saveLocalTimer();
 
   setSyncStatus(true, "Enregistrement…");
@@ -612,7 +627,8 @@ window.confirmTimerSession = async function (bookId, startPage) {
     durationMin,
     isFocused,
     audioEndMinutes,
-    startedAtMs: Date.now() - totalSec * 1000,
+    startedAtMs: realStartMs,
+    endedAtMs: realEndMs,
     fromTimer: true,
     volumeKey: activeTome ? String(activeTome.id) : null
   });
