@@ -966,9 +966,8 @@ function renderLibraryResultsOnly() {
     .map((b) => {
       const st = normalizeBookStatus(b.status);
       const col = STATUS_COLORS[st] || "#64748B";
-      const curP = Number(b.current_page || 0);
       const totP = Math.max(Number(b.page_count || 1), 1);
-      const pct = Math.min(100, Math.round((curP / totP) * 100));
+      const pct = bookProgress(b).pct;
       const cover = renderCover({ url: b.cover_url, title: b.title, w: 64, h: 96, radius: 8 });
       const rating = b.rating_global ? `<span style="color:#FBBF24;font-size:0.78rem;font-weight:700;flex-shrink:0;">⭐ ${Number(b.rating_global).toFixed(2).replace(/\.?0+$/, "")}/5</span>` : "";
       const series = b.series_name
@@ -1006,7 +1005,7 @@ function renderLibraryResultsOnly() {
           ? `<div style="font-size:0.72rem;color:#E879F9;margin-top:4px;">🗯️ ${magIssues.length} tome(s)${magIssues.length > 0 ? ` • ${magDone} lu(s)${graphicInProgLbl}${magHs ? ` • ${magHs} HS` : ""}` : " — cliquez pour gérer les tomes"}</div>`
           : (st === "En cours"
             ? `<div class="progress-track" style="height:5px;margin-top:7px;"><div class="progress-fill" style="width:${pct}%"></div></div>
-               <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${curP} / ${totP} p. (${pct}%)</div>`
+               <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${escapeHtml(bookProgress(b).label)} (${pct}%)</div>`
             : `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">${totP} p.${b.pal_month ? ` • 🎯 PAL ${formatMonthYearFrench(b.pal_month)}` : ""}</div>`));
 
       return `

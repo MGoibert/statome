@@ -969,6 +969,30 @@ function formatAudioHM(totalMinutes) {
   return `${h}h ${String(rem).padStart(2, "0")}`;
 }
 
+/**
+ * Progression d'un livre telle qu'on l'affiche : en heures pour un livre audio, sur le tome en cours pour une
+ * série manga / BD, en pages sinon.
+ * @returns {{ pct: number, label: string }}
+ */
+function bookProgress(b) {
+  const audioTotal = Number(b.audio_duration_minutes || 0);
+  if (isAudioFormat(b.format) && audioTotal > 0) {
+    const cur = Math.min(audioTotal, Number(b.audio_current_minutes || 0));
+    return { pct: Math.min(100, Math.round((cur / audioTotal) * 100)), label: `${formatAudioHM(cur)} / ${formatAudioHM(audioTotal)}` };
+  }
+  const tome = isGraphicSeriesFormat(b.format) ? getActiveGraphicTome(b) : null;
+  if (tome) {
+    const tot = Math.max(1, Number(tome.page_count || b.page_count || 1));
+    const cur = Math.min(tot, Number(tome.current_page || 0));
+    const num = String(tome.number || "").trim();
+    return { pct: Math.min(100, Math.round((cur / tot) * 100)), label: `${num ? `T.${num} · ` : ""}${cur} / ${tot} p.` };
+  }
+  const tot = Math.max(1, Number(b.page_count || 1));
+  const cur = Math.min(tot, Number(b.current_page || 0));
+  return { pct: Math.min(100, Math.round((cur / tot) * 100)), label: `${cur} / ${tot} p.` };
+}
+window.bookProgress = bookProgress;
+
 function formatHoursMinutes(hours) {
   if (!hours || hours <= 0) return "~0 min";
   const hInt = Math.floor(hours);

@@ -240,8 +240,10 @@ window.saveQuickNote = async function (bookId) {
 window.openManualSessionModal = function (bookId, inputMode = "default") {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  const curP = Number(book.current_page || 0);
-  const totP = Math.max(1, Number(book.page_count || 1));
+  // Série manga / BD : la session porte sur le tome en cours (ses pages), pas sur la fiche de la série
+  const activeTome = isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
+  const curP = Number((activeTome ? activeTome.current_page : book.current_page) || 0);
+  const totP = Math.max(1, Number((activeTome ? (activeTome.page_count || book.page_count) : book.page_count) || 1));
   const isAudio = /audio/i.test(book.format || "");
   const isEbook = /num[ée]rique|ebook/i.test(book.format || "");
   const audioTotal = Number(book.audio_duration_minutes || 0);
@@ -342,8 +344,9 @@ window.openManualSessionModal = function (bookId, inputMode = "default") {
 
 window.saveManualSession = async function (bookId, inputMode = "default") {
   const book = state.books.find((b) => b.id === Number(bookId));
-  const totP = Math.max(1, Number((book && book.page_count) || 1));
-  const curP = Number((book && book.current_page) || 0);
+  const activeTome = book && isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
+  const totP = Math.max(1, Number((activeTome ? (activeTome.page_count || book.page_count) : (book && book.page_count)) || 1));
+  const curP = Number((activeTome ? activeTome.current_page : (book && book.current_page)) || 0);
   const isAudio = Boolean(book && /audio/i.test(book.format || ""));
   const audioTotal = Number((book && book.audio_duration_minutes) || 0);
   const useAudioTracking = isAudio && audioTotal > 0;
@@ -392,12 +395,22 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
       durationMin: duration_minutes,
       isFocused: is_focused,
       audioEndMinutes: audio_end_minutes,
-      startedAtMs
+      startedAtMs,
+      volumeKey: activeTome ? String(activeTome.id) : null
     });
   } catch (e) {
     renderCurrentTab();
     toast(`Session non enregistrée : ${e.message}`, "error", 7000);
     return;
+  }
+  // Tome en cours : progression du tome, puis tome suivant s'il est fini (comme avec le chrono)
+  if (activeTome && book) {
+    activeTome.current_page = Math.max(Number(activeTome.current_page || 0), end_page);
+    if (end_page >= totP) {
+      await window.finishActiveGraphicTome(bookId);
+      return;
+    }
+    await apiCall("update_book", { book_id: book.id, data: { magazine_issues: book.magazine_issues } }).catch(() => {});
   }
   renderCurrentTab();
   await window.syncFromServer();

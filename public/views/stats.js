@@ -350,7 +350,7 @@ function renderStatsSummaryTab() {
       <div class="card">
         <div class="card-title">En cours</div>
         ${reading.slice(0, 4).map((b) => {
-          const pct = Math.min(100, Math.round((Number(b.current_page || 0) / Math.max(1, Number(b.page_count || 1))) * 100));
+          const pct = bookProgress(b).pct;
           return `
             <button type="button" class="summary-book-row" onclick="window.openBookDetailModal(${b.id}, 'info')">
               ${renderCover({ url: b.cover_url, title: b.title, w: 34, h: 50, radius: 5 })}
