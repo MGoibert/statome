@@ -7,12 +7,15 @@
     "build": "node inject-env.js",
     "test": "node --test tests/",
     "check": "node scripts/check-syntax.js",
+    "lint": "eslint .",
     "dev": "node scripts/dev-server.js",
     "e2e": "node --test --test-concurrency=1 tests-e2e/",
     "schema": "node scripts/dump-schema.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.2.17",
+    "eslint": "^9.17.0",
+    "globals": "^15.14.0",
     "puppeteer-core": "23.11.1"
   }
 }

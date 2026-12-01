@@ -73,6 +73,7 @@ npm run dev          # http://localhost:8787 — vrai code API + base Postgres e
 npm test             # tests API, migrations, logique (aucune donnée réelle touchée)
 npm run e2e          # tests navigateur (avec `npm run dev` lancé à côté)
 npm run check        # contrôle de syntaxe de tous les fichiers JS
+npm run lint         # identifiants non définis (fonction renommée, import oublié…)
 npm run schema       # régénère schema.sql après une nouvelle migration
 node scripts/screenshots.js out/   # captures mobiles des écrans principaux
 ```
@@ -95,3 +96,5 @@ node scripts/screenshots.js out/   # captures mobiles des écrans principaux
 - **Bibliothèque** : livres, sagas (tomes manquants), radar des sorties, piocheur de PAL, prêts, relectures ; **séries manga/BD et magazines** suivis tome par tome / numéro par numéro.
 - **Stats** : résumé, calendriers en couvertures, ADN lecteur, rythme, genres, notes (radar 6 critères), stories partageables.
 - **Compte** : export CSV/JSON, restauration de sauvegarde, sessions révocables, suppression complète du compte.
+
+La CI GitHub (`.github/workflows/ci.yml`) lance `check`, `lint` et `test` à chaque push sur `main` / `staging` et sur chaque pull request.
