@@ -353,7 +353,7 @@ window.adminDeleteFeedback = async function (feedbackId) {
  * Tant qu'un champ est vide, la page affiche « à compléter » à sa place.
  */
 const LEGAL_INFO = {
-  editor: "",        // ex. « Prénom Nom, entrepreneur individuel » ou raison sociale
+  editor: "TomeFab",        // ex. « Prénom Nom, entrepreneur individuel » ou raison sociale
   address: "",       // adresse postale (ou adresse de domiciliation)
   siret: "",         // SIRET, si micro-entreprise / société
   contact: "",       // email de contact
