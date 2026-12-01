@@ -568,7 +568,7 @@
           <div id="story-carousel-label" style="font-size:0.78rem;font-weight:700;color:var(--primary-light);">${esc(slide.label)} (${carouselIdx + 1}/${total})</div>
           <div style="display:flex;justify-content:center;gap:6px;margin-top:4px;">
             ${carouselSlides.map((_, i) => `
-              <span class="story-carousel-dot" onclick="window.setStorySlide(${i})" style="cursor:pointer;width:${i === carouselIdx ? "18px" : "7px"};height:7px;border-radius:999px;background:${i === carouselIdx ? "#818CF8" : "rgba(148,163,184,0.35)"};transition:all 0.2s;"></span>
+              <span class="story-carousel-dot" aria-label="Slide ${i + 1}" onclick="window.setStorySlide(${i})" style="cursor:pointer;width:${i === carouselIdx ? "18px" : "7px"};height:7px;border-radius:999px;background:${i === carouselIdx ? "#818CF8" : "rgba(148,163,184,0.35)"};transition:all 0.2s;"></span>
             `).join("")}
           </div>
         </div>
@@ -586,7 +586,7 @@
     window.openModal(`
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
         <h3 style="margin:0;font-size:0.98rem;">📸 ${esc(carouselModalTitle)}</h3>
-        <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+        <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
       </div>
       ${navHtml}
       <div id="story-carousel-track" onscroll="window.onStoryCarouselScroll(this)" style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;background:#070B14;border-radius:12px;border:1px solid var(--border);">

@@ -287,7 +287,7 @@ function renderSagaDetailTimeline(seriesName, externalVolumes = [], loadingExter
         <h3 style="margin:0;">🐉 ${escapeHtml(seriesName)}</h3>
         <div style="font-size:0.78rem;color:var(--muted);">${escapeHtml(author)} • ${ownedBooks.length} dans ma biblio${externalVolumes.length > 0 ? ` • ${rows.length} tome(s) au total` : ""}</div>
       </div>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
     ${loadingExternal ? `<div style="font-size:0.76rem;color:var(--primary-light);margin-bottom:8px;">⏳ Recherche des autres tomes parus (BnF / Google Books)…</div>` : ""}
     <div style="display:grid;gap:8px;margin-top:8px;">
@@ -380,7 +380,7 @@ window.openSagaNotesModal = function (seriesName, maxVolume = 9999) {
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <h3 style="margin:0;">🧠 Notes — ${escapeHtml(seriesName)}</h3>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
     ${sections || `<div style="color:var(--muted);font-size:0.84rem;">Aucune note enregistrée sur les tomes précédents.</div>`}
   `);
@@ -456,7 +456,7 @@ window.openPalPickerModal = function (redraw = true) {
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <h3 style="margin:0;">🎲 Piocheur de PAL</h3>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
     <div style="font-size:0.8rem;color:var(--muted);margin:6px 0 10px;">
       Choisis ton humeur : StaTome pioche 3 candidats dans ta bibliothèque « À lire ».

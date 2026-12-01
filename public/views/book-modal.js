@@ -135,7 +135,7 @@ window.openFinishBookModal = function (bookId) {
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
       <h3 style="margin:0;">🌟 Clôture de « ${escapeHtml(book.title)} »</h3>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
     <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">
       💡 Laisse tous les curseurs à 0.0 pour clôturer sans attribuer de note.
@@ -1124,7 +1124,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           <div style="font-size:0.74rem;color:#94A3B8;margin-top:3px;">${headerMetaParts}</div>
         </div>
       </div>
-      <button class="btn" style="padding:4px 10px;flex-shrink:0;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;flex-shrink:0;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
 
     <div class="tabs-grid ${hasIssuesTab ? "tabs-4" : ""}" style="margin:12px 0 10px;" role="tablist">
@@ -1802,7 +1802,7 @@ window.openMagIssueEditor = function (bookId, issueId) {
     <div style="background:rgba(99,102,241,0.14);border:1px solid rgba(129,140,248,0.45);border-radius:10px;padding:10px;margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
         <b style="font-size:0.86rem;">${iss.is_hs ? `⭐ Hors-Série ${escapeHtml(iss.number)}` : (isGraphic ? `🗯️ Tome ${escapeHtml(iss.number)}` : `📰 Numéro #${escapeHtml(iss.number)}`)}</b>
-        <button class="btn" style="padding:2px 8px;font-size:0.74rem;" onclick="document.getElementById('mag-issue-editor-slot').innerHTML=''">✕</button>
+        <button class="btn" style="padding:2px 8px;font-size:0.74rem;" aria-label="Fermer l'éditeur" onclick="document.getElementById('mag-issue-editor-slot').innerHTML=''">✕</button>
       </div>
       <div class="grid-2">
         <div>

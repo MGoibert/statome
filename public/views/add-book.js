@@ -1645,7 +1645,7 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "", detectedPage
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
       <h3 style="margin:0;color:#FBBF24;">⚠️ Déjà dans ta bibliothèque</h3>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
     <div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:12px;">
       <div style="font-weight:700;font-size:0.95rem;">${escapeHtml(existing.title)}</div>

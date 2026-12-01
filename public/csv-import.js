@@ -269,7 +269,7 @@
     window.openModal(`
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <h3 style="margin:0;font-size:1rem;">📥 Importer une bibliothèque (CSV)</h3>
-        <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+        <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
       </div>
       <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;line-height:1.45;">
         Importe en 1 clic tes livres depuis <b>Goodreads</b>, <b>The StoryGraph</b>, <b>Babelio</b> ou un fichier Excel/CSV. Les doublons déjà dans StaTome sont automatiquement ignorés.

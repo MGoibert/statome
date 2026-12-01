@@ -2108,7 +2108,7 @@ window.openTargetDateModal = function (bookId) {
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <h3 style="margin:0;">🎯 Date cible de fin</h3>
-      <button class="btn" style="padding:4px 10px;" onclick="window.closeModal()">✕</button>
+      <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
     </div>
     <div style="font-size:0.82rem;color:var(--muted);margin:8px 0 12px;">
       Idéal pour un club de lecture ou une lecture commune : StaTome calcule automatiquement combien de pages lire par jour pour finir <b>${escapeHtml(book.title)}</b> à temps !

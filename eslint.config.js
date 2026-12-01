@@ -12,7 +12,7 @@ import globals from "globals";
 
 const FRONT_SCRIPTS = [
   "public/shared/taxonomy.js", "public/shared/text.js", "public/shared/utils.js", "public/shared/ui.js",
-  "public/shared/dna.js", "public/shared/gaming.js", "public/shared/wrapup.js", "public/shared/charts.js",
+  "public/shared/dna.js", "public/shared/gaming.js", "public/shared/wrapup.js", "public/shared/charts.js", "public/shared/a11y.js",
   "public/app.js", "public/views/reading.js", "public/views/library.js", "public/views/add-book.js",
   "public/views/stats.js", "public/views/book-modal.js", "public/views/account-auth.js",
   "public/export-cards.js", "public/story-wrapup.js", "public/csv-import.js"
