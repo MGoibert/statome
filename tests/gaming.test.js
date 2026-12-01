@@ -82,3 +82,18 @@ test("quêtes du mois : 3 quêtes stables, progression réelle, nouveau tirage l
   assert.notDeepEqual(a.quests.map((q) => q.id), next.quests.map((q) => q.id));
   assert.equal(next.quests.filter((q) => q.done).length <= 3, true);
 });
+
+test("XP des quêtes : comptée dans le niveau, mois passés compris", () => {
+  const sessions = [];
+  for (let d = 1; d <= 28; d++) sessions.push({ start_time: new Date(2026, 9, d, 21).toISOString(), duration_minutes: 60, pages_read: 40 });
+  const books = [{ status: "Terminé", finished_at: "2026-10-10", genres: ["Polar"], author_country: "Japon" }, { status: "Terminé", finished_at: "2026-10-20", genres: ["Fantasy"] }];
+  const now = new Date("2026-12-02T12:00:00");
+  const october = G.monthlyQuests({ books, sessions }, new Date(2026, 9, 15));
+  assert.ok(october.xp > 0, "des quêtes d'octobre sont accomplies");
+  const total = G.questXpTotal({ books, sessions }, now);
+  assert.ok(total >= october.xp);
+  const without = G.levelFromStats({ minutes: 1680, activeDays: 28, finishedBooks: 2 });
+  const withQ = G.levelFromStats({ minutes: 1680, activeDays: 28, finishedBooks: 2, questXp: total });
+  assert.equal(withQ.xp - without.xp, total);
+  assert.equal(G.questXpTotal({ books: [], sessions: [] }, now), 0);
+});

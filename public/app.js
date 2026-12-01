@@ -1652,7 +1652,8 @@ function gamingSnapshot() {
     minutes,
     activeDays: days.size,
     finishedBooks: finished.length,
-    ratedBooks: finished.filter((b) => Number(b.rating_global) > 0).length
+    ratedBooks: finished.filter((b) => Number(b.rating_global) > 0).length,
+    questXp: G.questXpTotal({ books, sessions })
   });
   const achievements = G.achievements({
     books, sessions, bestStreak: sg.bestStreak, bestWeeklyStreak: sg.bestWeeklyStreak,

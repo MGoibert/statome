@@ -15,11 +15,11 @@
   const xpForLevel = (n) => (n <= 1 ? 0 : Math.round(90 * Math.pow(n - 1, 1.55)));
 
   /**
-   * XP = 1 par minute lue + 5 par jour de lecture + 60 par livre terminé (+ 15 si noté).
+   * XP = 1 par minute lue + 5 par jour de lecture + 60 par livre terminé (+ 15 si noté) + XP des quêtes accomplies.
    * @returns {{xp:number, level:number, title:string, into:number, needed:number, pct:number, nextTitle:string}}
    */
-  function levelFromStats({ minutes = 0, activeDays = 0, finishedBooks = 0, ratedBooks = 0 }) {
-    const xp = Math.round(minutes + activeDays * 5 + finishedBooks * 60 + ratedBooks * 15);
+  function levelFromStats({ minutes = 0, activeDays = 0, finishedBooks = 0, ratedBooks = 0, questXp = 0 }) {
+    const xp = Math.round(minutes + activeDays * 5 + finishedBooks * 60 + ratedBooks * 15 + questXp);
     let level = 1;
     while (xp >= xpForLevel(level + 1)) level++;
     const base = xpForLevel(level);
@@ -198,5 +198,25 @@
       xp: quests.filter((q) => q.done).reduce((a, q) => a + q.xp, 0), daysLeft: lastDay - now.getDate() };
   }
 
-  root.STATOME_GAMING = { monthlyQuests, levelFromStats, xpForLevel, streakTier, achievements, MODE_LABELS, FLAME_TIERS, COSY_TIERS, LEVEL_TITLES };
+  /**
+   * XP gagnée par toutes les quêtes accomplies, du premier mois d'activité jusqu'au mois courant.
+   * Les quêtes sont tirées de façon déterministe : un mois passé se recalcule à l'identique, rien n'est stocké.
+   */
+  function questXpTotal(ctx, now = new Date()) {
+    const dates = [
+      ...(ctx.sessions || []).map((s) => new Date(s.start_time)),
+      ...(ctx.books || []).filter((b) => b.status === "Terminé" && b.finished_at).map((b) => new Date(b.finished_at))
+    ].filter((d) => !isNaN(d.getTime()) && d <= now);
+    if (dates.length === 0) return 0;
+    const first = new Date(Math.min(...dates.map((d) => d.getTime())));
+    let total = 0;
+    for (let y = first.getFullYear(), m = first.getMonth(); y < now.getFullYear() || (y === now.getFullYear() && m <= now.getMonth()); m++) {
+      if (m > 11) { m = 0; y++; if (y > now.getFullYear()) break; }
+      const isCurrent = y === now.getFullYear() && m === now.getMonth();
+      total += monthlyQuests(ctx, isCurrent ? now : new Date(y, m, 15)).xp;
+    }
+    return total;
+  }
+
+  root.STATOME_GAMING = { monthlyQuests, questXpTotal, levelFromStats, xpForLevel, streakTier, achievements, MODE_LABELS, FLAME_TIERS, COSY_TIERS, LEVEL_TITLES };
 })(typeof globalThis !== "undefined" ? globalThis : window);
