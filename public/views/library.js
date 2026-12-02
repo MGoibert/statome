@@ -1282,16 +1282,6 @@ function carnetEntries() {
   return [...notes, ...reviews].sort((x, y) => String(y.date).localeCompare(String(x.date)));
 }
 
-/** Surligne les mots recherchés dans un texte déjà échappé. */
-function highlightTerms(escaped, terms) {
-  let out = escaped;
-  for (const t of terms) {
-    const safe = escapeHtml(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (safe) out = out.replace(new RegExp(`(${safe})`, "gi"), "<mark>$1</mark>");
-  }
-  return out;
-}
-
 function renderNotesCarnetHtml(el) {
   const all = carnetEntries();
   const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -1319,10 +1309,10 @@ function renderNotesCarnetHtml(el) {
       : `<div class="carnet-list">
           ${list.map((e) => `
             <article class="carnet-item ${e.type === "Citation" ? "is-quote" : ""}">
-              <p class="carnet-text">${highlightTerms(escapeHtml(e.text), terms)}</p>
+              <p class="carnet-text">${window.STATOME_TEXT.highlightHtml(e.text, terms)}</p>
               <div class="carnet-meta">
                 <span class="carnet-type">${escapeHtml(e.type)}</span>
-                <button type="button" class="link-btn" onclick="window.openBookDetailModal(${e.bookId}, '${e.kind === "review" ? "eval" : "notes"}')">${highlightTerms(escapeHtml(e.title), terms)}</button>
+                <button type="button" class="link-btn" onclick="window.openBookDetailModal(${e.bookId}, '${e.kind === "review" ? "eval" : "notes"}')">${window.STATOME_TEXT.highlightHtml(e.title, terms)}</button>
                 ${e.page ? `<span>p. ${e.page}${e.chapter ? ` · ch. ${e.chapter}` : ""}</span>` : ""}
                 <span class="carnet-actions">
                   ${e.kind === "note" ? `

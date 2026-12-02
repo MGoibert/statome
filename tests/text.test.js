@@ -82,3 +82,20 @@ test("même livre ou non : sous-titre accepté, suite et homonyme refusés", () 
   assert.equal(m("Le Petit Prince", "Le Prince"), false);
   assert.equal(m("", "Dune"), false);
 });
+
+test("surlignage : un seul passage, HTML jamais corrompu, accents et casse ignorés", () => {
+  const { highlightHtml } = globalThis.STATOME_TEXT;
+  // chercher « mar » et « ar » ne casse plus le HTML (avant : <m<mark>ar</mark>k>)
+  const out = highlightHtml("Le marché de l'art", ["mar", "ar"]);
+  assert.equal(out, "Le <mark>mar</mark>ché de l&#39;<mark>ar</mark>t"); // l'apostrophe est échappée
+  assert.doesNotMatch(highlightHtml("Un livre sur la mark", ["livre", "ar"]), /<m<|<\/m</);
+  assert.equal(highlightHtml("Un livre sur la mark", ["mark", "mark"]), "Un livre sur la <mark>mark</mark>");
+  // accents et casse : « ete » trouve « Été », « ELEPHANT » trouve « éléphant »
+  assert.equal(highlightHtml("Été d'un éléphant", ["ete", "ELEPHANT"]), "<mark>Été</mark> d&#39;un <mark>éléphant</mark>");
+  // le HTML du texte est échappé, y compris dans la zone surlignée
+  assert.equal(highlightHtml("<b>gras</b> & \"quote\"", ["gras", "&"]), "&lt;b&gt;<mark>gras</mark>&lt;/b&gt; <mark>&amp;</mark> &quot;quote&quot;");
+  // recouvrements fusionnés ; aucun terme → texte échappé
+  assert.equal(highlightHtml("abcdef", ["abcd", "cdef"]), "<mark>abcdef</mark>");
+  assert.equal(highlightHtml("a < b", []), "a &lt; b");
+  assert.equal(highlightHtml(null, ["x"]), "");
+});

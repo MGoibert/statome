@@ -277,7 +277,54 @@
     return new RegExp(`^${esc}\\s*[:\\-–—(]`, "i").test(String(candidate || "").trim());
   }
 
+  /** Minuscules sans accents, caractère par caractère (garde la correspondance avec le texte d'origine). */
+  function foldChars(text) {
+    let folded = "";
+    const origin = []; // origin[i] = position, dans le texte d'origine, du i-ème caractère « plié »
+    const src = String(text);
+    for (let i = 0; i < src.length; i++) {
+      const piece = src[i].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      for (let k = 0; k < piece.length; k++) { folded += piece[k]; origin.push(i); }
+    }
+    return { folded, origin };
+  }
+
+  /**
+   * Texte d'origine → HTML sûr avec les mots cherchés entourés de <mark>, sans tenir compte des accents ni de la casse.
+   * Un seul passage sur le texte BRUT (on échappe ensuite) : jamais de HTML cassé, même si on cherche « mark » ou « ar ».
+   */
+  function highlightHtml(text, terms) {
+    const src = String(text === null || text === undefined ? "" : text);
+    const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    const needles = (terms || []).map((t) => foldChars(t).folded).filter(Boolean);
+    if (needles.length === 0) return esc(src);
+    const { folded, origin } = foldChars(src);
+    // Intervalles trouvés (dans le texte d'origine), puis fusionnés
+    const ranges = [];
+    for (const n of needles) {
+      for (let at = folded.indexOf(n); at !== -1; at = folded.indexOf(n, at + 1)) {
+        ranges.push([origin[at], origin[at + n.length - 1] + 1]);
+      }
+    }
+    if (ranges.length === 0) return esc(src);
+    ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    const merged = [];
+    for (const r of ranges) {
+      const last = merged[merged.length - 1];
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+      else merged.push([...r]);
+    }
+    let out = "";
+    let pos = 0;
+    for (const [a, b] of merged) {
+      out += esc(src.slice(pos, a)) + "<mark>" + esc(src.slice(a, b)) + "</mark>";
+      pos = b;
+    }
+    return out + esc(src.slice(pos));
+  }
+
   root.STATOME_TEXT = {
+    highlightHtml,
     titlesMatch,
     combineCommunityRatings,
     MIN_RATING_VOTES,

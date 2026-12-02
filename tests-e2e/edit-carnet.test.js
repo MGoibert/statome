@@ -127,3 +127,23 @@ test("carte citation : une note créée hors-ligne (identifiant « local-… »)
   await page.evaluate(() => { window.closeModal(); window.setLibSearch(""); window.setLibViewMode("books"); });
   await page.evaluate(async () => { await window.syncFromServer(false); const n = window.state.notes.find((x) => /sans réseau/.test(x.content)); if (n) await window.removeNote(n.id); });
 });
+
+test("carnet : chercher deux mots dont l'un est contenu dans l'autre ne casse pas l'affichage", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(async () => {
+    const b = window.state.books.find((x) => x.status === "Terminé") || window.state.books[0];
+    await window.recordNote({ bookId: b.id, noteType: "Citation", content: "Le marché de l'art, une marque" });
+    await window.syncFromServer(false);
+    window.switchTab("library"); window.setLibViewMode("notes"); window.setLibSearch("mar ar");
+  });
+  await wait(300);
+  const html = await page.$eval("#lib-results-box .carnet-text", (e) => e.innerHTML);
+  assert.match(html, /<mark>mar<\/mark>ché/);
+  assert.doesNotMatch(html, /<m<|<\/m</, "pas de balise coupée en deux");
+  assert.equal(await page.$$eval("#lib-results-box .carnet-text mark", (m) => m.length) >= 3, true);
+  await page.evaluate(async () => {
+    window.setLibSearch(""); window.setLibViewMode("books");
+    const n = window.state.notes.find((x) => /marché de l'art/.test(x.content)); if (n) await window.removeNote(n.id);
+  });
+  assert.deepEqual(errors, []);
+});
