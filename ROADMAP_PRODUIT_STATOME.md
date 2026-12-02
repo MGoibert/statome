@@ -71,10 +71,15 @@
 - [x] Sources : fin du scraping Goodreads, résumés affichés à la demande avec leur source.
 - [x] Mangas / BD / magazines : table `book_volumes` (un tome ou numéro par ligne).
 - [x] Interface : icônes SVG, Stats « Résumé », fiche et compte simplifiés, restauration de sauvegarde JSON.
+- [x] Qualité : lint des identifiants non définis et du code mort, CI GitHub, validation serveur, plafonds par compte, erreurs visibles, bannière de nouvelle version.
+- [x] Hors-ligne complet : sessions, notes et ajout de livre ; corrections de session / note ; carnet de citations ; graphiques sans bibliothèque externe.
+- [x] Mangas / BD : le tome pour la quantité, la série pour les goûts (réglage de l'objectif).
 - [ ] Paiement (Lemon Squeezy + webhook) et offre Gratuit / Premium appliquée côté serveur.
 - [ ] Inscription libre avec vérification d'email + Cloudflare Turnstile.
-- [ ] Sauvegarde automatique de Neon (GitHub Actions) et suivi des erreurs (Sentry ou Workers Logs).
-- [ ] Pages légales dans l'app (CGU, CGV, confidentialité, mentions légales).
+- [x] Sauvegarde nocturne chiffrée de Neon avec test de restauration (GitHub Actions ; à activer avec les secrets, voir README).
+- [ ] Suivi des erreurs et alerte de disponibilité (Workers Logs activés ; alertes à configurer).
+- [x] Page de confidentialité et mentions légales dans l'app (à compléter : adresse, contact, SIRET).
+- [ ] CGU et CGV.
 - [ ] Rappels (email hebdomadaire), dimension sociale légère, thème clair, anglais.
 
 ---

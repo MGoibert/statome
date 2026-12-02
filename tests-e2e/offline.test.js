@@ -179,3 +179,23 @@ test("session refusée par le serveur : la progression affichée revient à cell
   assert.equal(r.local, r.serverPage, "pas de progression fantôme");
   assert.equal(r.sessionsGhost, false);
 });
+
+test("stockage local plein : copie réduite aux sessions récentes et message (au lieu d'un échec silencieux)", async () => {
+  const { page } = ctx;
+  await login(page);
+  const r = await page.evaluate(() => {
+    const realSet = Storage.prototype.setItem;
+    const sessions = window.state.sessions;
+    window.state.sessions = Array.from({ length: 3000 }, (_, i) => ({ ...sessions[0], id: `bulk-${i}` }));
+    document.getElementById("toast-host")?.replaceChildren();
+    // le navigateur refuse tout ce qui dépasse ~300 Ko
+    Storage.prototype.setItem = function (k, v) { if (String(v).length > 300000) throw new DOMException("quota", "QuotaExceededError"); return realSet.call(this, k, v); };
+    window.saveLocalCache();
+    Storage.prototype.setItem = realSet;
+    const stored = JSON.parse(localStorage.getItem("statome_data_cache_v3") || "{}");
+    window.state.sessions = sessions;
+    return { storedSessions: (stored.sessions || []).length, toast: document.getElementById("toast-host").innerText };
+  });
+  assert.equal(r.storedSessions, 400);
+  assert.match(r.toast, /400 dernières sessions/);
+});

@@ -239,20 +239,37 @@ function loadLocalCache() {
   }
 }
 
+let cacheWarned = false;
+function warnCacheOnce(message) {
+  if (cacheWarned) return;
+  cacheWarned = true;
+  toast(message, "info", 9000);
+}
+
+/**
+ * Copie locale pour le mode hors-ligne (le navigateur limite le stockage à ~5 Mo). Si une très grosse bibliothèque ne tient pas,
+ * on garde une copie réduite (sessions récentes) et on le dit une fois, au lieu d'échouer en silence.
+ */
 function saveLocalCache() {
+  const snapshot = (sessions) => JSON.stringify({
+    books: state.books,
+    sessions,
+    notes: state.notes,
+    goals: state.goals,
+    radarPrefs: state.radarPrefs,
+    updatedAt: Date.now()
+  });
   try {
-    localStorage.setItem(
-      CACHE_KEY,
-      JSON.stringify({
-        books: state.books,
-        sessions: state.sessions,
-        notes: state.notes,
-        goals: state.goals,
-        radarPrefs: state.radarPrefs,
-        updatedAt: Date.now()
-      })
-    );
-  } catch (e) {}
+    localStorage.setItem(CACHE_KEY, snapshot(state.sessions));
+    return;
+  } catch {}
+  try {
+    localStorage.setItem(CACHE_KEY, snapshot((state.sessions || []).slice(0, 400)));
+    warnCacheOnce("Ta bibliothèque est volumineuse : le mode hors-ligne ne garde que tes 400 dernières sessions. Tout reste enregistré en ligne.");
+  } catch {
+    try { localStorage.removeItem(CACHE_KEY); } catch {}
+    warnCacheOnce("L'espace de stockage de cet appareil est plein : l'app ne pourra pas démarrer hors-ligne. Tout reste enregistré en ligne.");
+  }
 }
 
 function saveLocalTimer() {

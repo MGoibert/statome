@@ -2268,3 +2268,9 @@ button.sync-badge {
 .hero-cover { flex-shrink: 0; transition: transform 0.12s ease; }
 .hero-cover:active { transform: scale(0.97); }
 .hero-open:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 3px; }
+
+/* Fiche livre d'une série ou d'une revue : 5 onglets lisibles sur petit écran (2 lignes) */
+@media (max-width: 420px) {
+  .tabs-grid.tabs-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tabs-grid.tabs-5 .pill { font-size: 0.8rem; padding: 9px 4px; min-height: 40px; }
+}

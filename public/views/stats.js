@@ -175,6 +175,21 @@ function ringHtml(pctValue, color, value, label) {
   `;
 }
 
+/** Carte « pas encore de données » commune au Résumé et au Rythme. */
+function statsEmptyStateHtml() {
+  return `
+    <div class="card empty-state">
+      <div class="empty-state-icon">${icon("chart", { size: 30 })}</div>
+      <h3>Tes statistiques apparaîtront ici</h3>
+      <p>Lance le chrono pendant ta lecture ou importe ton historique Goodreads / Babelio pour voir tes chiffres dès maintenant.</p>
+      <div class="empty-state-actions">
+        <button class="btn btn-primary" onclick="window.switchTab('reading')">${icon("play")} Lancer une session</button>
+        <button class="btn" onclick="window.openCsvImportModal()">${icon("upload")} Importer un CSV</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderStatsSummaryTab() {
   const box = document.getElementById("stats-subview-container");
   if (!box) return;
@@ -202,17 +217,7 @@ function renderStatsSummaryTab() {
   const reading = books.filter((b) => b.status === "En cours");
 
   if (sessions.length === 0 && finished.length === 0) {
-    box.innerHTML = `
-      <div class="card empty-state">
-        <div class="empty-state-icon">${icon("chart", { size: 30 })}</div>
-        <h3>Tes statistiques apparaîtront ici</h3>
-        <p>Lance le chrono pendant ta lecture ou importe ton historique Goodreads / Babelio pour voir tes chiffres dès maintenant.</p>
-        <div class="empty-state-actions">
-          <button class="btn btn-primary" onclick="window.switchTab('reading')">${icon("play")} Lancer une session</button>
-          <button class="btn" onclick="window.openCsvImportModal()">${icon("upload")} Importer un CSV</button>
-        </div>
-      </div>
-    `;
+    box.innerHTML = statsEmptyStateHtml();
     return;
   }
 
@@ -620,6 +625,11 @@ window.shiftCalOffset = function (type, delta) {
 // ------------------------------------------
 function renderStatsRhythmTab() {
   const box = document.getElementById("stats-subview-container");
+  // Aucune session : un vrai état vide (comme le Résumé), pas des cartes à zéro et des graphiques vides
+  if (state.sessions.length === 0) {
+    box.innerHTML = statsEmptyStateHtml();
+    return;
+  }
   const { globalFocusSpeed, globalChillSpeed, focusCount, chillCount, refFocusSpeed } = computeSpeeds();
 
   const now = Date.now();

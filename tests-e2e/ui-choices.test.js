@@ -198,3 +198,47 @@ test("écran Lecture : toucher la couverture ou le titre ouvre la fiche du livre
   assert.deepEqual(errors, []);
   await page.evaluate(() => window.closeModal());
 });
+
+test("Stats → Rythme sans aucune session : vrai état vide (comme le Résumé), pas des cartes à zéro", async () => {
+  const { page, errors } = ctx;
+  const r = await page.evaluate(async () => {
+    const saved = window.state.sessions;
+    window.state.sessions = [];
+    window.switchTab("stats");
+    window.setStatsSubTab("rhythm");
+    await new Promise((res) => setTimeout(res, 250));
+    const box = document.getElementById("stats-subview-container");
+    const out = { empty: Boolean(box.querySelector(".empty-state")), kpi: box.querySelectorAll(".kpi-card").length, text: box.innerText };
+    window.state.sessions = saved;
+    window.setStatsSubTab("summary");
+    return out;
+  });
+  assert.equal(r.empty, true);
+  assert.equal(r.kpi, 0);
+  assert.match(r.text, /apparaîtront ici/);
+  assert.deepEqual(errors, []);
+});
+
+test("fiche d'une série : 5 onglets lisibles sur petit écran (3 + 2), cibles tactiles suffisantes", async () => {
+  const { page } = ctx;
+  await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const r = await page.evaluate(async () => {
+    // une série de test (les données de démonstration n'en contiennent pas)
+    const issues = [1, 2, 3].map((i) => ({ id: `t${i}`, number: String(i), status: i === 1 ? "Terminé" : "À lire", page_count: 192, current_page: i === 1 ? 192 : 0 }));
+    const added = await window.apiCall("add_book", { title: "Série Onglets Test", author: "Mangaka", format: "Série Manga / BD / Comics", page_count: 192, status: "En cours", magazine_issues: issues });
+    await window.syncFromServer(false);
+    window.openBookDetailModal(added.id, "sessions");
+    await new Promise((res) => setTimeout(res, 300));
+    const tabs = [...document.querySelectorAll("#app-modal .tabs-grid.tabs-5 .pill")];
+    const rects = tabs.map((t) => t.getBoundingClientRect());
+    const out = { n: tabs.length, minHeight: Math.min(...rects.map((x) => x.height)), minWidth: Math.min(...rects.map((x) => x.width)), rows: new Set(rects.map((x) => Math.round(x.top))).size };
+    window.closeModal();
+    await window.apiCall("delete_book", { book_id: added.id });
+    await window.syncFromServer(false);
+    return out;
+  });
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  assert.equal(r.n, 5);
+  assert.equal(r.rows, 2, "deux lignes d'onglets");
+  assert.ok(r.minHeight >= 38 && r.minWidth >= 80, `cibles ${Math.round(r.minWidth)}×${Math.round(r.minHeight)} px`);
+});

@@ -27,6 +27,7 @@ app_suivi_lecture/
 │   ├── auth.js             # Sessions révocables, rate limiting, mots de passe, administration
 │   ├── db.js               # Client Neon HTTP, transactions, migrations, tomes (book_volumes)
 │   ├── migrations.js       # Migrations SQL numérotées (ne jamais modifier une migration publiée)
+│   ├── validation.js       # Validation des champs d'un livre, plafonds par compte, identifiants sûrs
 │   ├── enrichment.js       # Cascade de métadonnées & résumés à la demande
 │   └── ai-classifier.js    # Classification Llama + repli local
 ├── public/
