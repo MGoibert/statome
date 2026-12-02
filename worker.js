@@ -2,7 +2,6 @@
  * StaTome — Point d'entrée Cloudflare Worker : assets statiques PWA, API `/api` et proxy de couvertures.
  */
 import { handleApiRequest, runScheduledMaintenance } from "./api/index.js";
-import { BUILD_DATABASE_URL, BUILD_GOOGLE_BOOKS_API_KEY, BUILD_RESEND_API_KEY, BUILD_RESEND_FROM } from "./build-env.js";
 
 // Actions de lecture seule, autorisées en GET (toutes les autres exigent POST)
 const READ_ONLY_ACTIONS = new Set(["bootstrap", "auth_status"]);
@@ -68,16 +67,6 @@ async function handleCoverProxy(request, url) {
   });
 }
 
-function buildEnv(env) {
-  return {
-    ...(env || {}),
-    DATABASE_URL: (env && env.DATABASE_URL) || BUILD_DATABASE_URL || "",
-    GOOGLE_BOOKS_API_KEY: (env && env.GOOGLE_BOOKS_API_KEY) || BUILD_GOOGLE_BOOKS_API_KEY || "",
-    RESEND_API_KEY: (env && env.RESEND_API_KEY) || BUILD_RESEND_API_KEY || "",
-    RESEND_FROM: (env && env.RESEND_FROM) || BUILD_RESEND_FROM || ""
-  };
-}
-
 async function handleApi(request, env, ctx, url) {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204 });
@@ -110,7 +99,7 @@ async function handleApi(request, env, ctx, url) {
     }
   }
   const query = Object.fromEntries(url.searchParams.entries());
-  const result = await handleApiRequest({ query, headers, body, env: buildEnv(env), ctx });
+  const result = await handleApiRequest({ query, headers, body, env: env || {}, ctx });
   return new Response(JSON.stringify(result.data), { status: result.status || 200, headers: API_HEADERS });
 }
 
@@ -133,6 +122,6 @@ export default {
 
   // Cron quotidien (voir wrangler.toml) : purge des caches et compteurs expirés.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runScheduledMaintenance(buildEnv(env)));
+    ctx.waitUntil(runScheduledMaintenance(env || {}));
   }
 };

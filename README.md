@@ -20,7 +20,7 @@ Stack serverless, sans framework ni dépendance d'exécution :
 app_suivi_lecture/
 ├── worker.js               # Point d'entrée : /api, proxy de couvertures, cron de maintenance
 ├── wrangler.toml           # Config Cloudflare (assets, Workers AI, cron)
-├── inject-env.js           # Build CI : variables par branche + tampon de version des assets
+├── inject-env.js           # Build CI : tampon de version des assets (cache PWA)
 ├── schema.sql              # Schéma complet GÉNÉRÉ (npm run schema)
 ├── api/
 │   ├── index.js            # Routeur (bibliothèque, sessions, notes, tomes, sauvegardes…)
@@ -61,7 +61,7 @@ app_suivi_lecture/
 
 | Variable | Obligatoire | Rôle |
 | --- | --- | --- |
-| `DATABASE_URL` / `PREVIEW_DATABASE_URL` | oui | Bases Neon production / preview (choisie au build selon la branche) |
+| `DATABASE_URL` | **oui** | Base Neon (en **secret** Cloudflare : URL production sur Prod, URL preview sur Preview/Staging) |
 | `JWT_SECRET` | **oui** | Secret de signature des sessions (32 caractères min.). À créer en **secret** Cloudflare. Le changer déconnecte tout le monde. |
 | `SETUP_TOKEN` | non | Uniquement pour créer le compte propriétaire sur une base vide. |
 | `GOOGLE_BOOKS_API_KEY` | recommandé | Métadonnées, tomes de séries et résumés Google Books. |
@@ -91,7 +91,7 @@ node scripts/screenshots.js out/   # captures mobiles des écrans principaux
 
 ## 🔄 Déploiement (`staging` → `main`)
 
-1. **Développement & recette** sur `staging`, déployée automatiquement par Cloudflare Workers Builds sur la preview (base `PREVIEW_DATABASE_URL`).
+1. **Développement & recette** sur `staging`, déployée automatiquement par Cloudflare Workers Builds sur la preview (secret `DATABASE_URL` Preview).
 2. **Mise en production** après validation : fusion fast-forward de `staging` vers `main`.
 3. **Migrations** : appliquées automatiquement au premier appel API après déploiement (transaction + verrou ; idempotentes).
 4. **Cache PWA** : automatique. Le build remplace `?v=dev` et le nom du cache du Service Worker par le hash du commit. Plus rien à incrémenter à la main.

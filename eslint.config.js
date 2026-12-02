@@ -40,7 +40,7 @@ function sharedFrontGlobals() {
 }
 
 export default [
-  { ignores: ["node_modules/**", ".wrangler/**", "venv/**", ".streamlit/**", "public/zbar-wasm.js", "build-env.js"] },
+  { ignores: ["node_modules/**", ".wrangler/**", "venv/**", ".streamlit/**", "public/zbar-wasm.js"] },
   {
     // Worker, API, scripts et tests : modules ES (Node + runtime Cloudflare)
     files: ["api/**/*.js", "worker.js", "inject-env.js", "scripts/**/*.js", "tests/**/*.js", "tests-e2e/**/*.js", "eslint.config.js"],
