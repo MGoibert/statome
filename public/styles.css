@@ -2261,3 +2261,10 @@ button.sync-badge {
 #update-banner span { flex: 1; }
 #update-banner .btn { padding: 7px 12px; }
 .update-banner-close { background: none; border: 0; color: var(--muted); font-size: 1rem; padding: 4px 6px; cursor: pointer; }
+
+/* Écran Lecture : couverture et titre ouvrent la fiche du livre */
+.hero-open { cursor: pointer; border-radius: 10px; -webkit-tap-highlight-color: transparent; }
+.hero-open:hover .book-title, .hero-open:focus-visible .book-title { text-decoration: underline; text-underline-offset: 3px; }
+.hero-cover { flex-shrink: 0; transition: transform 0.12s ease; }
+.hero-cover:active { transform: scale(0.97); }
+.hero-open:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 3px; }

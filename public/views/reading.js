@@ -304,15 +304,20 @@ function renderReadingView() {
       ? "Ajoute la durée totale dans la fiche pour suivre l'écoute en heures."
       : `<b>${pagesLeft} p.</b> restantes · environ <b>${estFocusStr}</b> à ton rythme <span class="muted-help" title="${escapeHtml(chillHint)}">(${Math.round(refFocusSpeed)} p/h)</span>`);
 
+  // Toucher la couverture ou le titre ouvre la fiche du livre (même cible que le bouton « Fiche » / « Tomes »)
+  const openDetailJs = `window.openBookDetailModal(${book.id}, '${isGraphicSeries || isMagazineFormat(book.format) ? "issues" : "info"}')`;
+
   el.innerHTML = `
     ${renderStreakGoalsBannerHtml()}
     ${selectorHtml}
     <div class="card">
       <div class="book-hero">
-        ${coverHtml}
+        <div class="hero-open hero-cover" onclick="${openDetailJs}" aria-label="Ouvrir la fiche de ${escapeHtml(book.title)}">${coverHtml}</div>
         <div class="book-meta">
-          <div class="book-title">${escapeHtml(book.title)}</div>
-          <div class="book-author">${escapeHtml(book.author)}</div>
+          <div class="hero-open" onclick="${openDetailJs}" aria-label="Ouvrir la fiche de ${escapeHtml(book.title)}">
+            <div class="book-title">${escapeHtml(book.title)}</div>
+            <div class="book-author">${escapeHtml(book.author)}</div>
+          </div>
           ${seriesHtml}
           ${rereadBadgeHtml}
           ${magIssueBadgeHtml}

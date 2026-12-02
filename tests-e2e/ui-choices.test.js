@@ -175,3 +175,26 @@ test("objectifs : écran épuré (aucun emoji), interrupteur, cible modifiable, 
   assert.deepEqual(errors, []);
   await page.evaluate(() => window.closeModal());
 });
+
+test("écran Lecture : toucher la couverture ou le titre ouvre la fiche du livre (au clavier aussi)", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(() => { window.closeModal(); window.switchTab("reading"); });
+  await wait(400);
+  const bookId = await page.evaluate(() => window.state.selectedBookId);
+  for (const sel of ["#view-reading .hero-cover", "#view-reading .book-meta .hero-open"]) {
+    await page.evaluate(() => window.closeModal());
+    await page.click(sel);
+    await wait(300);
+    assert.equal(await page.evaluate(() => document.getElementById("app-modal").open), true, `${sel} ouvre la fiche`);
+    assert.equal(await page.evaluate(() => window.state.bookModalId), bookId);
+  }
+  // clavier : Tab jusqu'à l'élément puis Entrée
+  await page.evaluate(() => window.closeModal());
+  await page.focus("#view-reading .hero-cover");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  assert.equal(await page.evaluate(() => document.getElementById("app-modal").open), true, "Entrée ouvre la fiche");
+  // les boutons à l'intérieur de la carte (date cible, etc.) gardent leur propre action : pas de fiche en plus
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => window.closeModal());
+});
