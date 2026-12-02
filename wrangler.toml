@@ -4,6 +4,10 @@ workers_dev = true
 compatibility_date = "2024-11-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Un déploiement ne doit pas effacer les variables créées dans le tableau de bord Cloudflare (ex. RESEND_FROM, ALERT_EMAIL).
+# Sans cette ligne, `wrangler deploy` supprime celles de type « Text » (les Secrets, eux, sont toujours conservés).
+keep_vars = true
+
 [build]
 command = "node inject-env.js"
 
