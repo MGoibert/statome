@@ -251,9 +251,10 @@ function renderStatsSummaryTab() {
   const recent = window.STATOME_SERIES.collapse(finished).sort((x, y) => String(y.finished_at).localeCompare(String(x.finished_at))).slice(0, 8);
 
   // --- Faits marquants
-  const rated = finished.filter((b) => Number(b.rating_global) > 0).sort((x, y) => Number(y.rating_global) - Number(x.rating_global));
+  // Coup de cœur et genre de l'année décrivent les GOÛTS : une série compte une fois (comme dans Genres et Notes)
+  const rated = window.STATOME_SERIES.collapse(finished).filter((b) => Number(b.rating_global) > 0).sort((x, y) => Number(y.rating_global) - Number(x.rating_global));
   const genreCount = {};
-  for (const b of finishedYear) for (const g of (b.genres || [])) genreCount[g] = (genreCount[g] || 0) + 1;
+  for (const b of window.STATOME_SERIES.collapse(finishedYearAll)) for (const g of (b.genres || [])) genreCount[g] = (genreCount[g] || 0) + 1;
   const topGenre = Object.entries(genreCount).sort((x, y) => y[1] - x[1])[0];
   const longest = [...sessions].sort((x, y) => Number(y.duration_minutes) - Number(x.duration_minutes))[0];
   const highlights = [];

@@ -78,3 +78,21 @@ test("Notes : une série = une note (moyenne des tomes notés), pas 12 notes", a
   assert.ok(m, r.t.slice(0, 300));
   assert.ok(Number(m[1]) <= r.rated + 1, `notés : ${m[1]}`);
 });
+
+test("Résumé : « Coup de cœur » et « Genre de l'année » comptent la série une fois (pas un tome)", async () => {
+  const { page } = ctx;
+  // la série de test a 12 tomes terminés aujourd'hui, 3 notés 5 : elle doit sortir en coup de cœur sous son nom de série
+  const r = await page.evaluate(async () => {
+    window.switchTab("stats");
+    window.setStatsSubTab("summary");
+    await new Promise((res) => setTimeout(res, 300));
+    const cards = [...document.querySelectorAll("#stats-subview-container .highlight")].map((e) => e.innerText.replace(/\s+/g, " "));
+    return cards;
+  });
+  const coup = r.find((c) => /Coup de cœur/i.test(c));
+  assert.ok(coup, r.join(" | "));
+  assert.match(coup, /Série Test Tomes/);
+  assert.doesNotMatch(coup, /T\.\d/, "pas un titre de tome");
+  const genre = r.find((c) => /^Genre \d{4}/i.test(c) || /Genre 20/.test(c));
+  if (genre && /Manga/.test(genre)) assert.match(genre, /\b1 livre\b/, "la série manga compte 1 livre, pas 12");
+});
