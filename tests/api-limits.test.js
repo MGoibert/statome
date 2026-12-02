@@ -86,3 +86,82 @@ test("recherches externes : plafond horaire par compte (429), sans effet sur les
   assert.match(blocked.error, /Trop de recherches/);
   assert.equal((await c.call("bootstrap")).ok, true, "le reste de l'app n'est pas touché");
 });
+
+test("pages et durées démesurées : bornées, jamais une erreur de base", async () => {
+  const bookId = (await c.call("bootstrap")).books[0].id;
+  const r = await c.call("add_session", { book_id: bookId, start_page: 5e12, end_page: 9e12, duration_minutes: 9e9, client_uuid: "huge-1" });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const s = (await c.call("bootstrap")).sessions.find((x) => x.start_page === 1000000);
+  assert.ok(s, "page bornée à 1 000 000");
+  assert.ok(s.duration_minutes <= 1440, "durée bornée à 24 h");
+  assert.equal((await c.call("update_session", { session_id: s.id, end_page: 9e15 })).ok, true);
+});
+
+test("ajout de livre rejoué EN MÊME TEMPS (deux onglets) : un seul livre, même identifiant", async () => {
+  const payload = { title: "Livre Concurrent", author: "A", page_count: 100, client_uuid: "concurrent-1" };
+  const results = await Promise.all([c.call("add_book", payload), c.call("add_book", payload), c.call("add_book", payload)]);
+  assert.ok(results.every((r) => r.ok), JSON.stringify(results));
+  assert.equal(new Set(results.map((r) => r.id)).size, 1, "tous renvoient le même livre");
+  assert.equal((await c.call("bootstrap")).books.filter((b) => b.title === "Livre Concurrent").length, 1);
+});
+
+test("import : le plafond ne compte que les livres réellement ajoutés (les doublons ne bloquent pas un ré-import)", async () => {
+  const have = (await c.call("bootstrap")).books;
+  const saved = LIMITS.books;
+  LIMITS.books = have.length + 1; // une seule place libre
+  try {
+    const sameBooks = have.slice(0, 4).map((b) => ({ title: b.title, author: b.author }));
+    const reimport = await c.call("import_books_batch", { books: [...sameBooks, { title: "Seul vrai nouveau", author: "Z" }] });
+    assert.equal(reimport.ok, true, JSON.stringify(reimport));
+    assert.equal(reimport.imported_count, 1);
+    const tooMany = await c.call("import_books_batch", { books: [{ title: "Nouveau A", author: "Z" }, { title: "Nouveau B", author: "Z" }] });
+    assert.equal(tooMany.status, 403);
+  } finally {
+    LIMITS.books = saved;
+  }
+});
+
+test("réglages et historique de relectures : bornés (objet simple, taille limitée)", async () => {
+  const huge = { items: Array.from({ length: 5000 }, (_, i) => ({ id: `g${i}`, label: "x".repeat(50) })) };
+  const saved = await c.call("save_goals", { annual_books: 30, daily_minutes: 30, config: huge });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.goals.config, null, "config trop volumineuse ignorée");
+  assert.equal((await c.call("save_goals", { annual_books: 30, daily_minutes: 30, config: [1, 2] })).goals.config, null, "un tableau n'est pas un réglage");
+  assert.deepEqual((await c.call("save_goals", { annual_books: 30, daily_minutes: 30, config: { streak_mode: "weekly" } })).goals.config, { streak_mode: "weekly" });
+  const id = (await c.call("bootstrap")).books[0].id;
+  const hist = Array.from({ length: 80 }, (_, i) => ({ read_num: i, finished_at: "2026-01-01", note: "n".repeat(500), nested: { a: 1 } }));
+  assert.equal((await c.call("update_book", { book_id: id, data: { read_history: hist } })).ok, true);
+  const stored = (await c.call("bootstrap")).books.find((b) => b.id === id).read_history;
+  assert.ok(stored.length <= 50 && stored.every((h) => !("nested" in h) && String(h.note).length <= 200));
+});
+
+test("restauration : livres invalides ignorés, adresse de couverture et réglages contrôlés", async () => {
+  // un compte vide, créé par inscription ouverte, pour restaurer dedans
+  const admin = makeClient(); admin.setIp("10.7.7.8");
+  admin.setToken((await admin.call("auth_login", { email: "owner@test.fr", password: "Motdepasse-solide-1" })).token);
+  await admin.call("admin_update_settings", { beta_open: true, invite_code: "RESTORE1", max_users: 10 });
+  const reg = await makeClient().call("auth_register", { invite_code: "RESTORE1", email: "restore@test.fr", password: "Restore-passe-1", display_name: "R" });
+  assert.equal(reg.ok, true, JSON.stringify(reg));
+  const user = makeClient(); user.setIp("10.7.7.9"); user.setToken(reg.token);
+  const backup = {
+    app: "StaTome",
+    books: [
+      { id: 1, title: "Bon livre", author: "A", page_count: 100, status: "Terminé", cover_url: "javascript:alert(1)", genres: Array.from({ length: 90 }, (_, i) => `g${i}`) },
+      { id: 2, title: "Mauvaise page", author: "A", page_count: "abc" },
+      { id: 3, title: "Date impossible", author: "A", finished_at: "2026-02-31" },
+      "n'importe quoi"
+    ],
+    sessions: [{ book_id: 1, start_time: "2026-11-01T10:00:00Z", duration_minutes: 10, start_page: 0, end_page: 5 }, { book_id: 2, start_time: "2026-11-01T10:00:00Z", duration_minutes: 10, end_page: 3 }],
+    notes: [],
+    goals: { annual_books: 20, daily_minutes: 20, config: [1, 2, 3] }
+  };
+  const r = await user.call("restore_backup", { backup });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.books, 1);
+  assert.equal(r.skipped_books, 3);
+  assert.equal(r.sessions, 1, "la session du livre ignoré n'est pas restaurée");
+  const boot = await user.call("bootstrap");
+  assert.equal(boot.books[0].cover_url, "", "javascript: refusé");
+  assert.ok(boot.books[0].genres.length <= 30);
+  assert.equal(boot.goals.config, null);
+});

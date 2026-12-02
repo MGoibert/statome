@@ -120,6 +120,7 @@ export function sanitizeBookFields(data) {
       out[key] = /^https?:\/\//i.test(s) ? s : null; // jamais de javascript:, data:…
     }
   }
+  if ("read_history" in out) out.read_history = sanitizeReadHistory(out.read_history);
   // Listes (genres, tags, sous-genres) : au plus 30 éléments de 100 caractères ; texte brut : 1 000 caractères
   for (const key of LIST_FIELDS) {
     if (!(key in out) || out[key] === null || out[key] === undefined) continue;
@@ -128,4 +129,43 @@ export function sanitizeBookFields(data) {
     else return { ok: false, error: `Valeur invalide pour ${key}.` };
   }
   return { ok: true, data: out };
+}
+
+/** Identifiant PostgreSQL (entier 32 bits positif) ou null : évite une erreur SQL 500 sur un identifiant démesuré. */
+export function pgId(v) {
+  const n = typeof v === "number" ? v : Number(String(v).trim());
+  return Number.isInteger(n) && n >= 1 && n <= 2147483647 ? n : null;
+}
+
+/** Entier borné (pages, minutes…) : jamais NaN, jamais hors des bornes de la colonne. */
+export function clampInt(v, min, max, fallback = min) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+/** Objet JSON libre (réglages) : objet simple d'au plus `maxChars` caractères une fois sérialisé, sinon null. */
+export function sanitizeJsonObject(value, maxChars = 20000) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  try {
+    return JSON.stringify(value).length <= maxChars ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Historique de relectures : au plus 50 entrées, objets simples à valeurs simples (texte coupé à 200), 20 000 caractères au total. */
+export function sanitizeReadHistory(value) {
+  let list = value;
+  if (typeof list === "string") {
+    try { list = JSON.parse(list); } catch { return null; }
+  }
+  if (!Array.isArray(list)) return null;
+  const clean = list.slice(0, 50)
+    .filter((h) => h && typeof h === "object" && !Array.isArray(h))
+    .map((h) => Object.fromEntries(
+      Object.entries(h).slice(0, 12)
+        .filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v))
+        .map(([k, v]) => [String(k).slice(0, 40), typeof v === "string" ? v.slice(0, 200) : v])
+    ));
+  return JSON.stringify(clean).length <= 20000 ? clean : null;
 }

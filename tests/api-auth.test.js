@@ -115,10 +115,26 @@ test("les erreurs SQL ne fuient pas vers le client", async () => {
   const bad = await c.call("update_book", { book_id: 1, data: { page_count: "pas-un-nombre" } });
   assert.equal(bad.status, 400);
   assert.match(bad.error, /nombre de pages/);
-  // …et une vraie erreur SQL reste générique (identifiant hors limites)
-  const r = await c.call("update_book", { book_id: 1e12, data: { title: "x" } }); // hors des entiers Postgres
-  assert.equal(r.status, 500);
-  assert.ok(!/SQL|syntax|integer|Neon/i.test(r.error));
+  // …un identifiant démesuré est « introuvable » (plus jamais une erreur SQL)…
+  for (const [action, body] of [["update_book", { book_id: 1e12, data: { title: "x" } }], ["delete_book", { book_id: 1e12 }],
+    ["add_session", { book_id: 1e12, start_page: 0, end_page: 1, duration_minutes: 5 }], ["add_note", { book_id: 1e12, content: "x" }],
+    ["update_session", { session_id: 1e12, end_page: 5 }], ["update_note", { note_id: 1e12, content: "x" }]]) {
+    const gone = await c.call(action, body);
+    assert.equal(gone.status, 404, action);
+  }
+  // …et une vraie panne de base reste un message générique, sans détail SQL (on casse une table le temps du test)
+  const silence = console.error;
+  console.error = () => {};
+  try {
+    await neon.query("ALTER TABLE book_notes RENAME TO book_notes_cassee");
+    const bookId = (await c.call("add_book", { title: "Pour la panne", author: "A", page_count: 10 })).id;
+    const r = await c.call("add_note", { book_id: bookId, content: "x" });
+    assert.equal(r.status, 500);
+    assert.ok(!/SQL|syntax|relation|book_notes|Neon/i.test(r.error), r.error);
+  } finally {
+    await neon.query("ALTER TABLE book_notes_cassee RENAME TO book_notes");
+    console.error = silence;
+  }
 });
 
 test("mot de passe démesuré refusé (pas de calcul scrypt sur des Mo), connexion inconnue sans court-circuit", async () => {

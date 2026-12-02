@@ -3,7 +3,7 @@
  * Orchestre l'authentification (`auth.js`), l'enrichissement (`enrichment.js`) et le CRUD bibliothèque (`db.js`).
  */
 import "../public/shared/taxonomy.js";
-import { sanitizeBookFields, LIMITS, LIMIT_LABELS } from "./validation.js";
+import { sanitizeBookFields, sanitizeJsonObject, pgId, clampInt, LIMITS, LIMIT_LABELS } from "./validation.js";
 import {
   neonQuery,
   neonTransaction,
@@ -75,8 +75,9 @@ function getConnStr(env) {
 
 /** Vérifie que le livre appartient bien à l'utilisateur. */
 async function userOwnsBook(connStr, bookId, userId) {
-  if (!bookId) return false;
-  const rows = await neonQuery(connStr, "SELECT 1 AS ok FROM books WHERE id = $1 AND user_id = $2 LIMIT 1", [bookId, userId]);
+  const id = pgId(bookId); // un identifiant démesuré ou illisible = livre introuvable (jamais une erreur SQL)
+  if (!id) return false;
+  const rows = await neonQuery(connStr, "SELECT 1 AS ok FROM books WHERE id = $1 AND user_id = $2 LIMIT 1", [id, userId]);
   return rows.length > 0;
 }
 
@@ -304,13 +305,14 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   if (action === "save_goals") {
     const annualBooks = Math.max(1, Math.min(500, Number(body.annual_books || 24)));
     const dailyMinutes = Math.max(5, Math.min(600, Number(body.daily_minutes || 30)));
-    const configJson = body.config ? JSON.stringify(body.config) : null;
+    const config = sanitizeJsonObject(body.config);
+    const configJson = config ? JSON.stringify(config) : null;
     await neonQuery(
       connStr,
       "UPDATE users SET annual_books_goal = $1, daily_minutes_goal = $2, goals_config = COALESCE($3, goals_config) WHERE id = $4",
       [annualBooks, dailyMinutes, configJson, userId]
     );
-    return { status: 200, data: { ok: true, goals: { annual_books: annualBooks, daily_minutes: dailyMinutes, config: body.config || null } } };
+    return { status: 200, data: { ok: true, goals: { annual_books: annualBooks, daily_minutes: dailyMinutes, config } } };
   }
 
   if (action === "save_radar_prefs") {
@@ -375,9 +377,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const bookId = Number(body.book_id);
     if (!(await userOwnsBook(connStr, bookId, userId))) return BOOK_NOT_FOUND;
     if (await overLimit(connStr, "reading_sessions", userId)) return limitReached("reading_sessions");
-    const startPage = Number(body.start_page || 0);
-    const endPage = Number(body.end_page || startPage);
-    const durationMin = Math.max(Number(body.duration_minutes || 1), 0.5);
+    const startPage = clampInt(body.start_page, 0, 1000000, 0);
+    const endPage = clampInt(body.end_page === undefined || body.end_page === null || body.end_page === "" ? startPage : body.end_page, 0, 1000000, startPage);
+    const durationMin = Math.min(24 * 60, Math.max(Number(body.duration_minutes || 1), 0.5));
     const pagesRead = Math.max(endPage - startPage, 0);
     const pagesPerHour = durationMin > 0 ? (pagesRead / durationMin) * 60.0 : 0.0;
     // Heure réelle de DÉBUT de la session (envoyée par l'appareil), bornée à l'année écoulée
@@ -448,7 +450,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     if (body.client_uuid) {
       await neonQuery(connStr, "DELETE FROM reading_sessions WHERE client_uuid = $1 AND user_id = $2", [String(body.client_uuid), userId]);
     } else {
-      await neonQuery(connStr, "DELETE FROM reading_sessions WHERE id = $1 AND user_id = $2", [Number(body.session_id), userId]);
+      const sid = pgId(body.session_id);
+      if (sid) await neonQuery(connStr, "DELETE FROM reading_sessions WHERE id = $1 AND user_id = $2", [sid, userId]);
     }
     return { status: 200, data: { ok: true } };
   }
@@ -456,13 +459,14 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   // Correction d'une session (mauvaise page de fin, durée, date…) : vitesse et horaires recalculés
   if (action === "update_session") {
     const where = body.client_uuid ? "client_uuid = $1" : "id = $1";
-    const key = body.client_uuid ? String(body.client_uuid) : Number(body.session_id);
+    const key = body.client_uuid ? String(body.client_uuid) : pgId(body.session_id);
+    if (key === null) return { status: 404, data: { ok: false, error: "Session introuvable." } };
     const rows = await neonQuery(connStr, `SELECT * FROM reading_sessions WHERE ${where} AND user_id = $2 LIMIT 1`, [key, userId]);
     if (!rows.length) return { status: 404, data: { ok: false, error: "Session introuvable." } };
     const cur = rows[0];
     const num = (v, fallback) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? fallback : Number(v));
-    const startPage = Math.max(0, Math.round(num(body.start_page, Number(cur.start_page || 0))));
-    const endPage = Math.max(startPage, Math.round(num(body.end_page, Number(cur.end_page || 0))));
+    const startPage = clampInt(num(body.start_page, Number(cur.start_page || 0)), 0, 1000000, 0);
+    const endPage = Math.max(startPage, clampInt(num(body.end_page, Number(cur.end_page || 0)), 0, 1000000, startPage));
     const durationMin = Math.min(24 * 60, Math.max(0.5, num(body.duration_minutes, Number(cur.duration_minutes || 1))));
     const nowMs = Date.now();
     const reqStart = body.started_at ? new Date(body.started_at).getTime() : new Date(cur.start_time).getTime();
@@ -489,7 +493,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   // 7. Notes & Citations
   if (action === "update_note") {
     const where = body.client_uuid ? "client_uuid = $1" : "id = $1";
-    const key = body.client_uuid ? String(body.client_uuid) : Number(body.note_id);
+    const key = body.client_uuid ? String(body.client_uuid) : pgId(body.note_id);
+    if (key === null) return { status: 404, data: { ok: false, error: "Note introuvable." } };
     const rows = await neonQuery(connStr, `SELECT * FROM book_notes WHERE ${where} AND user_id = $2 LIMIT 1`, [key, userId]);
     if (!rows.length) return { status: 404, data: { ok: false, error: "Note introuvable." } };
     const cur = rows[0];
@@ -532,7 +537,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     if (body.client_uuid) {
       await neonQuery(connStr, "DELETE FROM book_notes WHERE client_uuid = $1 AND user_id = $2", [String(body.client_uuid), userId]);
     } else {
-      await neonQuery(connStr, "DELETE FROM book_notes WHERE id = $1 AND user_id = $2", [Number(body.note_id), userId]);
+      const nid = pgId(body.note_id);
+      if (nid) await neonQuery(connStr, "DELETE FROM book_notes WHERE id = $1 AND user_id = $2", [nid, userId]);
     }
     return { status: 200, data: { ok: true } };
   }
@@ -544,7 +550,6 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       return { status: 400, data: { ok: false, error: "Aucun livre à importer." } };
     }
 
-    if (await overLimit(connStr, "books", userId, rawList.length)) return limitReached("books");
     const existingRows = await neonQuery(connStr, "SELECT isbn, title, author FROM books WHERE user_id = $1", [userId]);
     const existingIsbns = new Set();
     const existingKeys = new Set();
@@ -627,6 +632,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       existingKeys.add(key);
     }
 
+    // Plafond vérifié sur les livres réellement ajoutés (les doublons déjà présents ne comptent pas)
+    if (await overLimit(connStr, "books", userId, validRows.length)) return limitReached("books");
+
     const importedIds = [];
     const chunkSize = 40;
     for (let i = 0; i < validRows.length; i += chunkSize) {
@@ -687,8 +695,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
        (user_id, isbn, title, series_name, series_volume, author, author_country, publisher, publication_year,
         page_count, chapter_count, price, format, genres, tags, fantasy_subgenre, popularity_score, cover_url, summary,
         status, pal_month, pal_year, current_page, started_at, audio_duration_minutes, audio_current_minutes,
-        magazine_frequency, magazine_last_release_date, magazine_ref_number, popularity_count, popularity_source)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
+        magazine_frequency, magazine_last_release_date, magazine_ref_number, popularity_count, popularity_source, client_uuid)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
+       ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING
        RETURNING id`,
       [
         userId,
@@ -721,13 +730,16 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         body.magazine_last_release_date || null,
         body.magazine_ref_number ? Number(body.magazine_ref_number) : null,
         body.popularity_count && Number(body.popularity_count) > 0 ? Math.round(Number(body.popularity_count)) : null,
-        body.popularity_source ? String(body.popularity_source).slice(0, 60) : null
+        body.popularity_source ? String(body.popularity_source).slice(0, 60) : null,
+        clientUuid
       ]
     );
-    const newId = rows[0] ? Number(rows[0].id) : null;
-    if (newId && clientUuid) {
-      await neonQuery(connStr, "UPDATE books SET client_uuid = $1 WHERE id = $2 AND user_id = $3", [clientUuid, newId, userId]);
+    // Même rejeu arrivé en même temps (deux onglets) : la base n'a gardé qu'un livre, on renvoie celui-là
+    if (!rows[0] && clientUuid) {
+      const winner = await neonQuery(connStr, "SELECT id FROM books WHERE user_id = $1 AND client_uuid = $2 LIMIT 1", [userId, clientUuid]);
+      if (winner.length) return { status: 200, data: { ok: true, id: Number(winner[0].id), replayed: true } };
     }
+    const newId = rows[0] ? Number(rows[0].id) : null;
     if (newId && Array.isArray(body.magazine_issues) && body.magazine_issues.length > 0) {
       await saveBookVolumes(connStr, userId, newId, body.magazine_issues);
     }
@@ -812,7 +824,14 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       return { status: 409, data: { ok: false, error: "La restauration n'est possible que dans une bibliothèque vide." } };
     }
     const backup = body.backup && typeof body.backup === "object" ? body.backup : {};
-    const books = Array.isArray(backup.books) ? backup.books.slice(0, LIMITS.books) : [];
+    // Chaque livre de la sauvegarde passe par la même validation qu'un ajout (types, bornes, URL http(s), listes bornées)
+    const books = [];
+    let skippedBooks = 0;
+    for (const raw of Array.isArray(backup.books) ? backup.books.slice(0, LIMITS.books) : []) {
+      const checked = raw && typeof raw === "object" ? sanitizeBookFields(raw) : { ok: false };
+      if (checked.ok) books.push({ ...raw, ...checked.data });
+      else skippedBooks++;
+    }
     const sessions = Array.isArray(backup.sessions) ? backup.sessions.slice(0, LIMITS.reading_sessions) : [];
     const notes = Array.isArray(backup.notes) ? backup.notes.slice(0, LIMITS.book_notes) : [];
     if (backup.app !== "StaTome" || books.length === 0) {
@@ -927,12 +946,12 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         connStr,
         "UPDATE users SET annual_books_goal = $1, daily_minutes_goal = $2, goals_config = $3 WHERE id = $4",
         [Math.max(1, Math.min(500, num(backup.goals.annual_books) || 24)), Math.max(5, Math.min(600, num(backup.goals.daily_minutes) || 30)),
-          backup.goals.config ? JSON.stringify(backup.goals.config) : null, userId]
+          sanitizeJsonObject(backup.goals.config) ? JSON.stringify(backup.goals.config) : null, userId]
       );
     }
     return {
       status: 200,
-      data: { ok: true, books: Object.keys(idMap).length, sessions: sessionCount, notes: noteCount }
+      data: { ok: true, books: Object.keys(idMap).length, sessions: sessionCount, notes: noteCount, skipped_books: skippedBooks }
     };
   }
 
