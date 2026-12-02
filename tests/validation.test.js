@@ -48,3 +48,16 @@ test("les valeurs que l'application envoie réellement (revues mensuelles, hebdo
   const book = { title: "Livre", author: "A", format: "Broché", page_count: 300, started_at: "2026-11-01", finished_at: "2026-11-30", rating_global: 4.25, cover_url: "https://books.google.com/x.jpg", pal_month: "2026-12", pal_year: 2026 };
   for (const payload of [monthlyMagazine, weeklyMagazine, book]) assert.equal(sanitizeBookFields(payload).ok, true, payload.title);
 });
+
+test("worker : une écriture en GET est refusée (405) ; la lecture (bootstrap, auth_status) reste possible", async () => {
+  const { default: worker } = await import("../worker.js");
+  for (const action of ["clear_timer", "auth_logout_everywhere", "add_book", "delete_book", "save_goals", "import_books_batch"]) {
+    const r = await worker.fetch(new Request(`http://localhost/api?action=${action}`, { method: "GET" }), {}, null);
+    assert.equal(r.status, 405, action);
+    assert.equal(r.headers.get("Allow"), "POST");
+  }
+  const read = await worker.fetch(new Request("http://localhost/api?action=bootstrap", { method: "GET" }), {}, null);
+  assert.notEqual(read.status, 405, "bootstrap en GET : accepté (puis refusé faute de connexion, pas de méthode)");
+  const post = await worker.fetch(new Request("http://localhost/api?action=clear_timer", { method: "POST", body: "{}" }), {}, null);
+  assert.notEqual(post.status, 405);
+});

@@ -4,6 +4,9 @@
 import { handleApiRequest, runScheduledMaintenance } from "./api/index.js";
 import { BUILD_DATABASE_URL, BUILD_GOOGLE_BOOKS_API_KEY, BUILD_RESEND_API_KEY, BUILD_RESEND_FROM } from "./build-env.js";
 
+// Actions de lecture seule, autorisées en GET (toutes les autres exigent POST)
+const READ_ONLY_ACTIONS = new Set(["bootstrap", "auth_status"]);
+
 const API_HEADERS = {
   "Content-Type": "application/json",
   "Cache-Control": "no-store",
@@ -78,6 +81,10 @@ function buildEnv(env) {
 async function handleApi(request, env, ctx, url) {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204 });
+  }
+  // Les écritures passent toujours par POST : un simple lien ou une image ne peut jamais déclencher une action
+  if (request.method !== "POST" && !READ_ONLY_ACTIONS.has(url.searchParams.get("action") || "")) {
+    return new Response(JSON.stringify({ ok: false, error: "Méthode non autorisée." }), { status: 405, headers: { ...API_HEADERS, Allow: "POST" } });
   }
   const headers = {};
   request.headers.forEach((val, key) => {

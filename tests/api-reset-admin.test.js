@@ -41,6 +41,10 @@ test("mot de passe oublié : même réponse pour un email connu ou inconnu, un s
   assert.equal(sent.length, 1, "seul l'email connu reçoit un code");
   assert.deepEqual(sent[0].to, ["owner@test.fr"]);
   assert.match(codeFrom(sent[0]), /^\d{6}$/);
+  // le code n'est pas stocké en SHA-256 « nu » : impossible à retrouver par force brute depuis la base seule
+  const stored = (await neon.query("SELECT reset_code_hash FROM users WHERE LOWER(email) = 'owner@test.fr'"))[0].reset_code_hash;
+  const { createHash } = await import("node:crypto");
+  assert.notEqual(stored, createHash("sha256").update(codeFrom(sent[0])).digest("hex"));
   await anon().call("auth_forgot_request", { email: "owner@test.fr" });
   assert.equal(sent.length, 1, "pas de 2e email dans la minute");
 });

@@ -66,6 +66,11 @@ export class ConfigError extends Error {}
  * Clé de signature : dérivée de `JWT_SECRET` ET de l'hôte de la base,
  * pour qu'un token de la preview ne soit jamais valable en production (et inversement).
  */
+/** Empreinte du code à 6 chiffres : HMAC avec la clé du serveur (inutilisable sans elle, même si la base fuitait). */
+function resetCodeHash(code, connStr, env) {
+  return crypto.createHmac("sha256", getSigningKey(connStr, env)).update(`reset:${code}`).digest("hex");
+}
+
 function getSigningKey(connStr, env = {}) {
   const secret = (env && env.JWT_SECRET) || "";
   if (secret.length < 32) {
@@ -280,7 +285,7 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
       const issuedAgoMs = prevExp ? (15 * 60 * 1000 - (prevExp - Date.now())) : Infinity;
       if (issuedAgoMs >= 60 * 1000) {
         const code = String(crypto.randomInt(100000, 1000000));
-        const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+        const codeHash = resetCodeHash(code, connStr, env);
         const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
         await neonQuery(
           connStr,
@@ -332,7 +337,7 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
       await neonQuery(connStr, "UPDATE users SET reset_code_hash = NULL, reset_code_expires_at = NULL, reset_attempts = 0 WHERE id = $1", [Number(u.id)]);
       return httpError(400, "Code expiré ou trop de tentatives. Demande un nouveau code.");
     }
-    const providedBuf = crypto.createHash("sha256").update(code).digest();
+    const providedBuf = Buffer.from(resetCodeHash(code, connStr, env), "hex");
     const storedBuf = Buffer.from(String(u.reset_code_hash), "hex");
     if (providedBuf.length !== storedBuf.length || !crypto.timingSafeEqual(providedBuf, storedBuf)) {
       await neonQuery(connStr, "UPDATE users SET reset_attempts = COALESCE(reset_attempts, 0) + 1 WHERE id = $1", [Number(u.id)]);
