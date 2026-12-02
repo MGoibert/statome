@@ -66,6 +66,7 @@ app_suivi_lecture/
 | `SETUP_TOKEN` | non | Uniquement pour créer le compte propriétaire sur une base vide. |
 | `GOOGLE_BOOKS_API_KEY` | recommandé | Métadonnées, tomes de séries et résumés Google Books. |
 | `RESEND_API_KEY`, `RESEND_FROM` | non | Emails « mot de passe oublié » (expéditeur sur votre domaine). |
+| `ALERT_EMAIL` | non | Adresse qui reçoit un e-mail à chaque erreur serveur inattendue (1 par type d'erreur et par heure, 10 par heure au maximum). Utilise `RESEND_API_KEY` / `RESEND_FROM`. Inactif si absent. À créer comme secret Cloudflare. |
 
 Générer un secret : `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 

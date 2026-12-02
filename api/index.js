@@ -3,6 +3,7 @@
  * Orchestre l'authentification (`auth.js`), l'enrichissement (`enrichment.js`) et le CRUD bibliothèque (`db.js`).
  */
 import "../public/shared/taxonomy.js";
+import { sendErrorAlert } from "./alerts.js";
 import { sanitizeBookFields, sanitizeJsonObject, pgId, clampInt, LIMITS, LIMIT_LABELS } from "./validation.js";
 import {
   neonQuery,
@@ -101,14 +102,18 @@ const BOOK_NOT_FOUND = { status: 404, data: { ok: false, error: "Livre introuvab
  * et renvoyées au client sous forme d'un message générique (jamais de détail SQL).
  */
 export async function handleApiRequest(req) {
+  const alertAction = () => (req && req.query && req.query.action) || (req && req.body && req.body.action) || "";
+  const alertConn = () => { try { return getConnStr((req && req.env) || {}); } catch { return ""; } };
   try {
     return await routeApiRequest(req);
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error("[config]", err.message);
+      await sendErrorAlert({ env: req && req.env, connStr: alertConn(), action: alertAction(), err, ctx: req && req.ctx });
       return { status: 500, data: { ok: false, error: "Le serveur est mal configuré. Réessaie plus tard." } };
     }
     console.error("[api]", (req && req.query && req.query.action) || (req && req.body && req.body.action), err);
+    await sendErrorAlert({ env: req && req.env, connStr: alertConn(), action: alertAction(), err, ctx: req && req.ctx });
     // Indice de diagnostic : uniquement pour les erreurs de programmation JS (jamais pour les erreurs SQL ou réseau)
     const jsBug = err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError;
     const safe = jsBug ? `${err.name}: ${String(err.message).replace(/\s+/g, " ").slice(0, 120)}` : String((err && err.name) || "Error");
