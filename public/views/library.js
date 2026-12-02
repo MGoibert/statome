@@ -160,7 +160,7 @@ function renderSagasResultsHtml(resultsEl) {
         <div class="card" style="padding:12px;margin-bottom:10px;border-color:${sg.inProgress ? "rgba(99,102,241,0.5)" : "var(--border)"};">
           <div style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;" onclick="${headerClick}">
             ${cover
-              ? `<img src="${escapeHtml(cover)}" style="width:46px;height:68px;object-fit:cover;border-radius:6px;flex-shrink:0;" />`
+              ? renderCover({ url: cover, title: sg.name, w: 46, h: 68, radius: 6 })
               : `<div style="width:46px;height:68px;background:#334155;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0;">${sg.isGraphic ? "🗯️" : "🐉"}</div>`
             }
             <div style="flex:1;min-width:0;">
@@ -258,7 +258,7 @@ function renderSagaDetailTimeline(seriesName, externalVolumes = [], loadingExter
         return `
           <div style="display:flex;gap:10px;align-items:center;background:rgba(15,23,42,0.5);padding:9px 10px;border-radius:10px;border:1px dashed rgba(148,163,184,0.45);">
             ${ev.cover_url
-              ? `<img src="${escapeHtml(ev.cover_url)}" style="width:42px;height:62px;object-fit:cover;border-radius:5px;flex-shrink:0;opacity:0.85;" />`
+              ? `<span style="opacity:0.85;display:inline-flex;flex-shrink:0;">${renderCover({ url: ev.cover_url, title: ev.title || `Tome ${ev.series_volume}`, w: 42, h: 62, radius: 5 })}</span>`
               : `<div style="width:42px;height:62px;background:#1e293b;border-radius:5px;display:flex;align-items:center;justify-content:center;opacity:0.7;">📘</div>`
             }
             <div style="flex:1;min-width:0;">
@@ -615,14 +615,6 @@ function renderRadarCardHtml(item, idx, sectionPrefix) {
       </div>
     </div>
   `;
-}
-
-function authorAgnosticKeyClient(name = "") {
-  return normStr(name)
-    .split(" ")
-    .filter((w) => w.length >= 2)
-    .sort()
-    .join(" ");
 }
 
 function renderRadarAuthorSuggestionsBox() {

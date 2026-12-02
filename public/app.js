@@ -1674,8 +1674,6 @@ function evaluateGoalItem(item) {
     }
     const expected = (target * dayIndex) / totalDays;
     const delta = current - expected;
-    const daysLeft = Math.max(1, totalDays - dayIndex + 1);
-    const neededPerDay = (target - current) / daysLeft;
 
     const fmtDelta = item.metric === "hours" ? Math.abs(delta).toFixed(1) : Math.round(Math.abs(delta));
     // Formulation encourageante : projection au rythme actuel plutôt qu'un « retard »
@@ -1922,7 +1920,6 @@ window.openGoalsModal = function (tab = "goals") {
   goalsModalTab = tab;
   const cfg = getGoalsConfig();
   const isWeekly = cfg.streak_mode === "weekly";
-  const activeChallenges = (cfg.challenges || []).filter((c) => c.enabled).length;
   const G = window.STATOME_GAMING;
   const g = gamingSnapshot();
   const unlockedCount = g.achievements.filter((x) => x.unlocked).length;

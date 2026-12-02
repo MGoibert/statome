@@ -289,8 +289,6 @@ function renderReadingView() {
     `;
   }
 
-  const bookSessions = state.sessions.filter((s) => Number(s.book_id) === book.id);
-  const bookNotes = state.notes.filter((n) => Number(n.book_id) === book.id);
 
   const progressRowLeft = useAudioTracking
     ? `<span><b>${formatAudioHM(audioCur)}</b> / ${formatAudioHM(audioTotal)}</span>`

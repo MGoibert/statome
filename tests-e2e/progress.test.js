@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { launch, login, wait } from "./helpers.js";
+import { launch, login } from "./helpers.js";
 
 let ctx;
 before(async () => { ctx = await launch(); await login(ctx.page); });

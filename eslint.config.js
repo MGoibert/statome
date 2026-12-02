@@ -10,6 +10,10 @@ import fs from "node:fs";
 import path from "node:path";
 import globals from "globals";
 
+// Variables locales inutilisées = code mort. Les fonctions de premier niveau des scripts du front sont partagées entre
+// fichiers (portée globale) : seules les variables locales sont contrôlées (vars: "local").
+const UNUSED = { vars: "local", args: "none", caughtErrors: "none", ignoreRestSiblings: true };
+
 const FRONT_SCRIPTS = [
   "public/shared/taxonomy.js", "public/shared/text.js", "public/shared/utils.js", "public/shared/ui.js",
   "public/shared/series.js", "public/shared/dna.js", "public/shared/gaming.js", "public/shared/wrapup.js", "public/shared/charts.js", "public/shared/a11y.js",
@@ -45,7 +49,7 @@ export default [
       sourceType: "module",
       globals: { ...globals.node, ...globals.serviceworker, ...globals.browser }
     },
-    rules: { "no-undef": "error" }
+    rules: { "no-undef": "error", "no-unused-vars": ["error", UNUSED] }
   },
   {
     // Front : scripts classiques à portée globale partagée
@@ -56,11 +60,11 @@ export default [
       // Bibliothèque chargée à la demande : ZBar (public/zbar-wasm.js)
       globals: { ...globals.browser, ...sharedFrontGlobals(), zbarWasm: "readonly" }
     },
-    rules: { "no-undef": "error" }
+    rules: { "no-undef": "error", "no-unused-vars": ["error", UNUSED] }
   },
   {
     files: ["public/sw.js"],
     languageOptions: { ecmaVersion: 2023, sourceType: "script", globals: { ...globals.serviceworker } },
-    rules: { "no-undef": "error" }
+    rules: { "no-undef": "error", "no-unused-vars": ["error", UNUSED] }
   }
 ];

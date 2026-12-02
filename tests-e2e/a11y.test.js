@@ -60,7 +60,6 @@ test("accessibilité : seuls les éléments ajoutés sont analysés (le chrono q
     const host = document.createElement("div");
     document.body.appendChild(host);
     let calls = 0;
-    const real = window.STATOME_A11Y.enhance;
     // on compte les analyses de la PAGE ENTIÈRE : il ne doit plus y en avoir après le démarrage
     const orig = Element.prototype.querySelectorAll;
     Element.prototype.querySelectorAll = function (...a) { if (this === document.body) calls++; return orig.apply(this, a); };
@@ -79,4 +78,24 @@ test("accessibilité : seuls les éléments ajoutés sont analysés (le chrono q
   assert.equal(r.calls, 0, "aucune analyse de la page entière");
   assert.equal(r.role, "button");
   assert.equal(r.tab, 0);
+});
+
+test("accessibilité : une pastille ou un onglet qui change d'état sans être reconstruit met à jour aria-pressed / aria-selected", async () => {
+  const { page } = ctx;
+  const r = await page.evaluate(async () => {
+    const host = document.createElement("div");
+    host.innerHTML = '<span class="chip-check" onclick="void 0">Fantasy</span><div role="tablist"><button class="pill active">A</button><button class="pill">B</button></div>';
+    document.body.appendChild(host);
+    await new Promise((res) => setTimeout(res, 150));
+    const chip = host.querySelector(".chip-check");
+    const before = chip.getAttribute("aria-pressed");
+    chip.classList.add("selected");
+    const tabs = host.querySelectorAll('[role="tab"]');
+    tabs[0].classList.remove("active"); tabs[1].classList.add("active");
+    await new Promise((res) => setTimeout(res, 150));
+    const out = { before, after: chip.getAttribute("aria-pressed"), tabs: [...tabs].map((t) => t.getAttribute("aria-selected")) };
+    host.remove();
+    return out;
+  });
+  assert.deepEqual(r, { before: "false", after: "true", tabs: ["false", "true"] });
 });

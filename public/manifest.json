@@ -1,7 +1,7 @@
 {
   "name": "StaTome — Suivi de lecture",
   "short_name": "StaTome",
-  "description": "Suivez vos lectures, vos sessions et vos statistiques : chrono Focus / Détente, bibliothèque, sagas, mangas et magazines.",
+  "description": "Suis tes lectures, tes sessions et tes statistiques : chrono Focus / Détente, bibliothèque, sagas, mangas et magazines.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0F172A",

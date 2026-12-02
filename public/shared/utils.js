@@ -6,7 +6,6 @@
   // Outils texte communs au navigateur et au Worker (public/shared/text.js)
   const T = root.STATOME_TEXT;
   const normStr = T.normStr;
-  const decodeHtmlEntitiesClient = T.decodeHtmlEntities;
   const cleanFrenchSummary = T.formatCleanSummary;
   const isFrenchSummaryText = T.isFrenchSummary;
   const looksFrenchTitleClient = T.looksFrenchTitle;
@@ -14,7 +13,6 @@
   const cleanTitleBareClient = T.cleanTitleBare;
   const normalizePrimaryAuthorClient = T.normalizePrimaryAuthor;
   const authorOrderAgnosticKeyClient = T.authorOrderAgnosticKey;
-  const NON_FRENCH_CHARS_RE = T.NON_FRENCH_CHARS_RE;
   const looksForeignTitle = T.looksForeignTitle;
 
   const MONTHS = (root.STATOME_TAXONOMY && root.STATOME_TAXONOMY.FRENCH_MONTHS) || [

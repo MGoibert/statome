@@ -4,7 +4,6 @@
 window.openFinishBookModal = function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  const todayIso = localDateKey(new Date());
 
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">

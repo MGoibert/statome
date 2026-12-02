@@ -461,7 +461,6 @@ function showDuplicateBookPopup(existing, detectedIssueNumber = "", detectedPage
   if (!existing) return;
   const isMag = isMagazineFormat(existing.format);
   const isGraphic = isGraphicSeriesFormat(existing.format);
-  const isTracked = isMag || isGraphic;
   const issueCount = Array.isArray(existing.magazine_issues) ? existing.magazine_issues.length : 0;
   const safeIssue = escapeJsAttr(String(detectedIssueNumber || ""));
   const safeNorm = escapeJsAttr(normalizeDupTitle(existing.title));

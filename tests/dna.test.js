@@ -11,7 +11,6 @@ const book = (o = {}) => ({
   id: ++n, status: "Terminé", genres: ["Fantasy"], format: "Broché", page_count: 400, author: `Auteur ${n}`,
   series_name: "", rating_global: 4, started_at: "2026-10-01", finished_at: "2026-10-10", ...o
 });
-const slots = (id, pct) => [{ id, label: id === "night" ? "Nocturne (22h–5h)" : "Soirée (18h–22h)", pct }];
 const sessionsOn = (days, startHour = 20, minutes = 30) => Array.from({ length: days }, (_, i) => {
   const d = new Date(NOW.getTime() - i * 86400000); d.setHours(startHour, 0, 0, 0);
   return { start_time: d.toISOString(), duration_minutes: minutes, pages_read: 20, is_focused: true };

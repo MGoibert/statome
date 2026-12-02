@@ -297,7 +297,7 @@ window.exportLibraryCsv = function () {
   a.href = url;
   a.download = `statome_bibliotheque_${localDateKey(new Date())}.csv`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 4000); // pas tout de suite : Safari sur iPhone interrompt sinon le téléchargement
 };
 
 window.exportFullBackupJson = function () {
@@ -319,7 +319,7 @@ window.exportFullBackupJson = function () {
   a.href = url;
   a.download = `statome_sauvegarde_complete_${localDateKey(new Date())}.json`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 4000); // pas tout de suite : Safari sur iPhone interrompt sinon le téléchargement
 };
 
 window.submitBetaFeedback = async function () {

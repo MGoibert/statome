@@ -91,8 +91,18 @@
     pending.clear();
     for (const n of nodes) if (n.isConnected) enhance(n);
   };
+  /** Une pastille ou un onglet change d'état (classe « selected » / « active ») sans être reconstruit : on met à jour l'état annoncé. */
+  function refreshState(el) {
+    if (el.classList.contains("chip-check") && el.getAttribute("role") === "button") {
+      el.setAttribute("aria-pressed", String(el.classList.contains("selected")));
+    } else if (el.getAttribute("role") === "tab") {
+      el.setAttribute("aria-selected", String(el.classList.contains("active")));
+    }
+  }
+
   function onMutations(mutations) {
     for (const m of mutations) {
+      if (m.type === "attributes") { refreshState(m.target); continue; }
       for (const n of m.addedNodes) if (n.nodeType === 1) pending.add(n);
     }
     if (pending.size > 0 && !scheduled) {
@@ -103,7 +113,7 @@
 
   function start() {
     enhance(document.body);
-    new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

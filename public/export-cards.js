@@ -551,9 +551,6 @@
   const esc = (s) => (window.STATOME_UTILS && window.STATOME_UTILS.escapeHtml)
     ? window.STATOME_UTILS.escapeHtml(s)
     : String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  const localDayStr = (dt) => (window.STATOME_UTILS && window.STATOME_UTILS.localDateKey)
-    ? window.STATOME_UTILS.localDateKey(dt)
-    : "";
 
   function renderCarouselModalBody() {
     const slide = carouselSlides[carouselIdx];
