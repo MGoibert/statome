@@ -513,7 +513,21 @@ async function flushOutbox() {
           return false;
         }
         console.warn("Opération hors-ligne abandonnée :", op.action, err.message);
-        abandoned.push({ action: op.action, message: err.message });
+        const entry = { action: op.action, message: err.message };
+        // Livre refusé : ses sessions et notes en attente n'ont plus de livre, on les annule avec lui (un seul message)
+        const temp = op.action === "add_book" && op.payload ? Number(op.payload._temp_id) : 0;
+        if (temp < 0) {
+          const current = loadOutbox();
+          const dependents = current.slice(1).filter((o) => o.payload && Number(o.payload.book_id) === temp);
+          saveOutbox([current[0], ...current.slice(1).filter((o) => !(o.payload && Number(o.payload.book_id) === temp))]);
+          state.books = state.books.filter((b) => b.id !== temp);
+          state.sessions = state.sessions.filter((s) => Number(s.book_id) !== temp);
+          state.notes = state.notes.filter((n) => Number(n.book_id) !== temp);
+          saveLocalCache();
+          entry.title = op.payload.title;
+          entry.cascade = dependents.length;
+        }
+        abandoned.push(entry);
       }
       box = loadOutbox().slice(1);
       saveOutbox(box);
@@ -537,6 +551,14 @@ const OP_LABELS = {
 
 /** Le serveur a refusé définitivement des enregistrements faits hors-ligne : on le dit, au lieu de les perdre en silence. */
 function announceAbandonedOps(list) {
+  const refusedBooks = list.filter((o) => o.action === "add_book" && o.title);
+  if (refusedBooks.length > 0) {
+    const first = refusedBooks[0];
+    const linked = refusedBooks.reduce((a, o) => a + (o.cascade || 0), 0);
+    toast(`Le livre « ${String(first.title).slice(0, 60)} » n'a pas pu être ajouté${first.message ? ` (${String(first.message).slice(0, 90)})` : ""}${linked > 0 ? `, ni ses ${linked} enregistrement${linked > 1 ? "s" : ""} (sessions, notes) saisis hors-ligne` : ""}.`, "error", 10000);
+    list = list.filter((o) => !(o.action === "add_book" && o.title));
+    if (list.length === 0) return;
+  }
   const names = [...new Set(list.map((o) => OP_LABELS[o.action] || "un enregistrement"))];
   const why = list[0] && list[0].message ? ` (${String(list[0].message).slice(0, 90)})` : "";
   toast(`${list.length > 1 ? `${list.length} enregistrements n'ont` : "1 enregistrement n'a"} pas pu être envoyé${list.length > 1 ? "s" : ""} : ${names.join(", ")}${why}. Vérifie ta bibliothèque.`, "error", 10000);

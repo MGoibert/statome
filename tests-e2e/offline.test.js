@@ -130,3 +130,52 @@ test("ajout de livre hors connexion : visible tout de suite, sessions possibles,
   assert.equal(after.queue, 0);
   assert.deepEqual(errors, []);
 });
+
+test("livre ajouté hors-ligne puis refusé : ses sessions et notes en attente sont annulées avec lui, un seul message", async () => {
+  const { page } = ctx;
+  await login(page);
+  const r = await page.evaluate(async () => {
+    const owner = JSON.parse(localStorage.getItem("statome_auth_user_v1") || "{}");
+    const temp = -Date.now();
+    const bookPayload = { title: "Livre Refusé Test", author: "A", page_count: "pas-un-nombre", format: "Broché", status: "En cours", client_uuid: "refused-book-1", _temp_id: temp };
+    window.addPendingLocalBook(bookPayload, temp);
+    localStorage.setItem("statome_outbox_v1", JSON.stringify([
+      { action: "add_book", payload: bookPayload, queued_at: Date.now(), owner: owner.id || null },
+      { action: "add_session", payload: { book_id: temp, start_page: 0, end_page: 9, duration_minutes: 8, client_uuid: "dep-s1" }, queued_at: Date.now(), owner: owner.id || null },
+      { action: "add_note", payload: { book_id: temp, content: "note liée", client_uuid: "dep-n1" }, queued_at: Date.now(), owner: owner.id || null }
+    ]));
+    document.getElementById("toast-host")?.replaceChildren();
+    await window.syncFromServer(false);
+    const toasts = [...document.querySelectorAll("#toast-host .toast")].map((e) => e.innerText);
+    return { toasts, pending: window.pendingCount(), stillThere: window.state.books.some((b) => b.title === "Livre Refusé Test") };
+  });
+  assert.equal(r.toasts.length, 1, `un seul message : ${r.toasts.join(" || ")}`);
+  assert.match(r.toasts[0], /Livre Refusé Test/);
+  assert.match(r.toasts[0], /2 enregistrements/);
+  assert.equal(r.pending, 0, "file vidée");
+  assert.equal(r.stillThere, false, "le livre fantôme a disparu");
+});
+
+test("session refusée par le serveur : la progression affichée revient à celle du serveur", async () => {
+  const { page } = ctx;
+  await login(page);
+  const r = await page.evaluate(async () => {
+    const b = window.state.books.find((x) => x.status === "En cours" && !/audio|manga|magazine/i.test(x.format || ""));
+    const serverPage = Number((await window.apiCall("bootstrap")).books.find((x) => x.id === b.id).current_page);
+    const realFetch = window.fetch;
+    window.fetch = (u, i) => (String(u).includes("action=add_session")
+      ? Promise.resolve(new Response(JSON.stringify({ ok: false, error: "Livre introuvable." }), { status: 404, headers: { "Content-Type": "application/json" } }))
+      : realFetch(u, i));
+    window.openManualSessionModal(b.id);
+    document.getElementById("m-sess-start").value = String(serverPage);
+    document.getElementById("m-sess-end").value = String(serverPage + 33);
+    document.getElementById("m-sess-dur").value = "20";
+    await window.saveManualSession(b.id);
+    await new Promise((res) => setTimeout(res, 500));
+    window.fetch = realFetch;
+    const local = window.state.books.find((x) => x.id === b.id).current_page;
+    return { serverPage, local, sessionsGhost: window.state.sessions.some((s) => s.pending && s.client_uuid && Number(s.end_page) === serverPage + 33) };
+  });
+  assert.equal(r.local, r.serverPage, "pas de progression fantôme");
+  assert.equal(r.sessionsGhost, false);
+});

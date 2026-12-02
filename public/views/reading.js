@@ -656,6 +656,7 @@ window.confirmTimerSession = async function (bookId, startPage) {
     saveLocalTimer();
     setSyncStatus(false, "Erreur");
     renderReadingView();
+    if (!e.network && !e.authRequired) { try { await window.syncFromServer(false); } catch {} }
     toast(`Session non enregistrée (${e.message}). Ton chrono est conservé : réessaie.`, "error", 7000);
     return;
   }
