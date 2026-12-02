@@ -165,3 +165,21 @@ test("restauration : livres invalides ignorés, adresse de couverture et réglag
   assert.ok(boot.books[0].genres.length <= 30);
   assert.equal(boot.goals.config, null);
 });
+
+test("relecture : la critique archivée garde toute sa longueur, et l'historique n'est jamais effacé s'il est trop gros", async () => {
+  const id = (await c.call("bootstrap")).books[0].id;
+  const longReview = "Une critique très détaillée. ".repeat(500); // ~14 500 caractères
+  const first = [{ read_num: 1, started_at: "2025-01-01", finished_at: "2025-02-01", rating_global: 4.5, review: longReview }];
+  assert.equal((await c.call("update_book", { book_id: id, data: { read_history: first } })).ok, true);
+  let stored = (await c.call("bootstrap")).books.find((b) => b.id === id).read_history;
+  assert.equal(stored[0].review, longReview, "critique intacte (avant : coupée à 200 caractères)");
+  assert.equal(stored[0].rating_global, 4.5);
+
+  // trop gros : 50 relectures de 20 000 caractères → on garde les plus RÉCENTES, on n'efface rien d'un coup
+  const many = Array.from({ length: 50 }, (_, i) => ({ read_num: i + 1, finished_at: "2026-01-01", review: "x".repeat(20000) }));
+  assert.equal((await c.call("update_book", { book_id: id, data: { read_history: many } })).ok, true);
+  stored = (await c.call("bootstrap")).books.find((b) => b.id === id).read_history;
+  assert.ok(stored.length >= 5 && stored.length < 50, `${stored.length} relectures gardées`);
+  assert.equal(stored[stored.length - 1].read_num, 50, "la plus récente est conservée");
+  assert.ok(stored.every((h) => h.review.length === 20000));
+});

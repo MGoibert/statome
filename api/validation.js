@@ -153,19 +153,27 @@ export function sanitizeJsonObject(value, maxChars = 20000) {
   }
 }
 
-/** Historique de relectures : au plus 50 entrées, objets simples à valeurs simples (texte coupé à 200), 20 000 caractères au total. */
+/** Longueur maximale d'une chaîne de l'historique de relectures : 200 par défaut, mais la critique archivée garde toute sa longueur. */
+const READ_HISTORY_STRING_MAX = { review: 20000 };
+
+/**
+ * Historique de relectures : au plus 50 entrées, objets simples à valeurs simples.
+ * La critique archivée (`review`) garde jusqu'à 20 000 caractères (comme `final_review`), les autres textes 200.
+ * Si l'ensemble dépasse 120 000 caractères, on garde les relectures les plus RÉCENTES (jamais d'effacement de tout l'historique).
+ */
 export function sanitizeReadHistory(value) {
   let list = value;
   if (typeof list === "string") {
     try { list = JSON.parse(list); } catch { return null; }
   }
   if (!Array.isArray(list)) return null;
-  const clean = list.slice(0, 50)
+  const clean = list.slice(-50) // les 50 plus récentes (la plus récente est ajoutée en dernier)
     .filter((h) => h && typeof h === "object" && !Array.isArray(h))
     .map((h) => Object.fromEntries(
       Object.entries(h).slice(0, 12)
         .filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v))
-        .map(([k, v]) => [String(k).slice(0, 40), typeof v === "string" ? v.slice(0, 200) : v])
+        .map(([k, v]) => [String(k).slice(0, 40), typeof v === "string" ? v.slice(0, READ_HISTORY_STRING_MAX[k] || 200) : v])
     ));
-  return JSON.stringify(clean).length <= 20000 ? clean : null;
+  while (clean.length > 1 && JSON.stringify(clean).length > 120000) clean.shift(); // on retire la plus ancienne
+  return JSON.stringify(clean).length <= 120000 ? clean : [{ ...clean[0], review: null }];
 }
