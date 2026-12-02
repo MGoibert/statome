@@ -158,25 +158,9 @@
       value: (c) => c.monthFinished.filter((b) => b.pal_month).length }
   ];
 
-  /**
-   * Trois quêtes tirées pour le mois (même tirage tout le mois, nouveau tirage le mois suivant).
-   * @param {object} ctx { books (tomes dépliés), sessions }
-   * @param {Date} [now]
-   * @returns {{key:string, quests:Array, done:number, xp:number, daysLeft:number}}
-   */
-  function monthlyQuests(ctx, now = new Date()) {
+  /** Tire les 3 quêtes du mois (même tirage tout le mois) et calcule leur progression à partir de `c`. */
+  function buildQuests(c, now) {
     const key = `${now.getFullYear()}-${now.getMonth()}`;
-    const sessions = ctx.sessions || [];
-    const finished = (ctx.books || []).filter((b) => b.status === "Terminé" && b.finished_at);
-    const inMonth = (b) => monthKeyOf(b.finished_at) === key;
-    const monthFinished = finished.filter(inMonth);
-    const before = finished.filter((b) => !inMonth(b) && new Date(b.finished_at) < new Date(now.getFullYear(), now.getMonth(), 1));
-    const c = {
-      monthSessions: sessions.filter((s) => monthKeyOf(s.start_time) === key),
-      monthFinished,
-      pastGenres: new Set(before.flatMap((b) => b.genres || [])),
-      pastCountries: new Set(before.map((b) => String(b.author_country || "").trim()).filter(Boolean))
-    };
     // tirage déterministe : mélange du pool selon l'année et le mois
     let seed = now.getFullYear() * 12 + now.getMonth() + 7;
     const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
@@ -199,21 +183,70 @@
   }
 
   /**
+   * Trois quêtes tirées pour le mois (même tirage tout le mois, nouveau tirage le mois suivant).
+   * @param {object} ctx { books (tomes dépliés), sessions }
+   * @param {Date} [now]
+   * @returns {{key:string, quests:Array, done:number, xp:number, daysLeft:number}}
+   */
+  function monthlyQuests(ctx, now = new Date()) {
+    const key = `${now.getFullYear()}-${now.getMonth()}`;
+    const sessions = ctx.sessions || [];
+    const finished = (ctx.books || []).filter((b) => b.status === "Terminé" && b.finished_at);
+    const inMonth = (b) => monthKeyOf(b.finished_at) === key;
+    const before = finished.filter((b) => !inMonth(b) && new Date(b.finished_at) < new Date(now.getFullYear(), now.getMonth(), 1));
+    return buildQuests({
+      monthSessions: sessions.filter((s) => monthKeyOf(s.start_time) === key),
+      monthFinished: finished.filter(inMonth),
+      pastGenres: new Set(before.flatMap((b) => b.genres || [])),
+      pastCountries: new Set(before.map((b) => String(b.author_country || "").trim()).filter(Boolean))
+    }, now);
+  }
+
+  /**
    * XP gagnée par toutes les quêtes accomplies, du premier mois d'activité jusqu'au mois courant.
    * Les quêtes sont tirées de façon déterministe : un mois passé se recalcule à l'identique, rien n'est stocké.
+   * Un seul passage sur les données (rangées par mois), puis un calcul par mois : le coût reste proportionnel à
+   * l'historique, même après un import de 15 ans (avant : un passage complet par mois, plus d'une demi-seconde).
    */
   function questXpTotal(ctx, now = new Date()) {
-    const dates = [
-      ...(ctx.sessions || []).map((s) => new Date(s.start_time)),
-      ...(ctx.books || []).filter((b) => b.status === "Terminé" && b.finished_at).map((b) => new Date(b.finished_at))
-    ].filter((d) => !isNaN(d.getTime()) && d <= now);
-    if (dates.length === 0) return 0;
-    const first = new Date(Math.min(...dates.map((d) => d.getTime())));
+    const monthIdx = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? null : d.getFullYear() * 12 + d.getMonth(); };
+    const sessionsBy = new Map();
+    const finishedBy = new Map();
+    let first = Infinity;
+    const nowIdx = now.getFullYear() * 12 + now.getMonth();
+    for (const s of ctx.sessions || []) {
+      const i = monthIdx(s.start_time);
+      if (i === null) continue;
+      if (!sessionsBy.has(i)) sessionsBy.set(i, []);
+      sessionsBy.get(i).push(s);
+      if (new Date(s.start_time) <= now && i < first) first = i;
+    }
+    for (const b of ctx.books || []) {
+      if (b.status !== "Terminé" || !b.finished_at) continue;
+      const i = monthIdx(b.finished_at);
+      if (i === null) continue;
+      if (!finishedBy.has(i)) finishedBy.set(i, []);
+      finishedBy.get(i).push(b);
+      if (new Date(b.finished_at) <= now && i < first) first = i;
+    }
+    if (first === Infinity) return 0;
+    const pastGenres = new Set();
+    const pastCountries = new Set();
     let total = 0;
-    for (let y = first.getFullYear(), m = first.getMonth(); y < now.getFullYear() || (y === now.getFullYear() && m <= now.getMonth()); m++) {
-      if (m > 11) { m = 0; y++; if (y > now.getFullYear()) break; }
-      const isCurrent = y === now.getFullYear() && m === now.getMonth();
-      total += monthlyQuests(ctx, isCurrent ? now : new Date(y, m, 15)).xp;
+    for (let i = first; i <= nowIdx; i++) {
+      const y = Math.floor(i / 12), m = i % 12;
+      const monthFinished = finishedBy.get(i) || [];
+      total += buildQuests({
+        monthSessions: sessionsBy.get(i) || [],
+        monthFinished,
+        pastGenres: new Set(pastGenres),
+        pastCountries: new Set(pastCountries)
+      }, i === nowIdx ? now : new Date(y, m, 15)).xp;
+      for (const b of monthFinished) {
+        for (const g of b.genres || []) pastGenres.add(g);
+        const country = String(b.author_country || "").trim();
+        if (country) pastCountries.add(country);
+      }
     }
     return total;
   }

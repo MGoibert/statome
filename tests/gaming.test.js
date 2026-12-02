@@ -97,3 +97,41 @@ test("XP des quêtes : comptée dans le niveau, mois passés compris", () => {
   assert.equal(withQ.xp - without.xp, total);
   assert.equal(G.questXpTotal({ books: [], sessions: [] }, now), 0);
 });
+
+test("XP des quêtes : même résultat que le calcul mois par mois, et rapide sur 15 ans d'historique", () => {
+  // référence : l'ancien calcul (un passage complet sur les données pour chaque mois)
+  const reference = (ctx, now) => {
+    const dates = [...ctx.sessions.map((s) => new Date(s.start_time)), ...ctx.books.filter((b) => b.status === "Terminé" && b.finished_at).map((b) => new Date(b.finished_at))].filter((d) => !isNaN(d.getTime()) && d <= now);
+    if (dates.length === 0) return 0;
+    const first = new Date(Math.min(...dates.map((d) => d.getTime())));
+    let total = 0;
+    for (let y = first.getFullYear(), m = first.getMonth(); y < now.getFullYear() || (y === now.getFullYear() && m <= now.getMonth()); m++) {
+      if (m > 11) { m = 0; y++; if (y > now.getFullYear()) break; }
+      total += G.monthlyQuests(ctx, y === now.getFullYear() && m === now.getMonth() ? now : new Date(y, m, 15)).xp;
+    }
+    return total;
+  };
+  let seed = 42;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const now = new Date("2026-12-02T12:00:00");
+  const genres = ["Fantasy", "Polar", "Romance", "SF", "Manga / BD & Graphique"];
+  const countries = ["France", "Japon", "États-Unis", "Royaume-Uni", ""];
+  const make = (years, nSessions, nBooks) => {
+    const from = now.getTime() - years * 365 * 864e5;
+    const at = () => new Date(from + rnd() * (now.getTime() - from));
+    return {
+      sessions: Array.from({ length: nSessions }, () => ({ start_time: at().toISOString(), duration_minutes: 10 + Math.floor(rnd() * 120), pages_read: Math.floor(rnd() * 80) })),
+      books: Array.from({ length: nBooks }, () => ({ status: rnd() < 0.9 ? "Terminé" : "En cours", finished_at: at().toISOString().slice(0, 10), genres: [genres[Math.floor(rnd() * 5)]], author_country: countries[Math.floor(rnd() * 5)], pal_month: rnd() < 0.2 ? "2026-01" : null }))
+    };
+  };
+  for (const [years, ns, nb] of [[1, 120, 20], [3, 400, 60], [8, 900, 200]]) {
+    const ctx = make(years, ns, nb);
+    assert.equal(G.questXpTotal(ctx, now), reference(ctx, now), `${years} an(s)`);
+  }
+  const big = make(15, 5000, 1500);
+  const t0 = performance.now();
+  const total = G.questXpTotal(big, now);
+  const ms = performance.now() - t0;
+  assert.equal(total, reference(big, now), "15 ans : même total");
+  assert.ok(ms < 100, `15 ans d'historique : ${Math.round(ms)} ms (avant : ~500 ms)`);
+});
