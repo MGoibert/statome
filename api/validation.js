@@ -19,6 +19,8 @@ const INT = (min, max) => ({ kind: "int", min, max });
 const NUM = (min, max) => ({ kind: "num", min, max });
 const TEXT = (max) => ({ kind: "text", max });
 const DATE = { kind: "date" };
+// Date de parution d'une revue : « AAAA-MM-JJ » (hebdo, quotidien) ou « AAAA-MM » (mensuel, trimestriel, annuel)
+const DATE_OR_MONTH = { kind: "date_or_month" };
 const URL_FIELD = { kind: "url", max: 1000 };
 
 export const BOOK_FIELD_RULES = {
@@ -58,9 +60,16 @@ export const BOOK_FIELD_RULES = {
   final_review: TEXT(20000),
   loaned_to: TEXT(200),
   magazine_frequency: TEXT(30),
-  magazine_last_release_date: DATE,
+  magazine_last_release_date: DATE_OR_MONTH,
   magazine_ref_number: INT(0, 1e7)
 };
+
+/** Jour réel du calendrier ? (« 2026-02-31 » est refusé) */
+function isRealDay(y, m, d) {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+const DATE_TAIL = /^(?:[T ].*)?$/; // « 2026-11-15T10:00:00Z » accepté, « 2026-11-15x » refusé
 
 const LABELS = {
   page_count: "le nombre de pages", current_page: "la page actuelle", publication_year: "l'année de publication",
@@ -93,10 +102,19 @@ export function sanitizeBookFields(data) {
       out[key] = String(v).slice(0, rule.max);
     } else if (rule.kind === "date") {
       const s = String(v);
-      if (!/^\d{4}-\d{2}-\d{2}/.test(s) || isNaN(new Date(s.slice(0, 10)).getTime())) {
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(.*)$/s);
+      if (!m || !DATE_TAIL.test(m[4]) || !isRealDay(Number(m[1]), Number(m[2]), Number(m[3]))) {
         return { ok: false, error: `Date invalide pour ${label}.` };
       }
       out[key] = s.slice(0, 10);
+    } else if (rule.kind === "date_or_month") {
+      const s = String(v);
+      const m = s.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?(.*)$/s);
+      const y = m && Number(m[1]), mo = m && Number(m[2]);
+      if (!m || mo < 1 || mo > 12 || !DATE_TAIL.test(m[4]) || (m[3] && !isRealDay(y, mo, Number(m[3])))) {
+        return { ok: false, error: `Date invalide pour ${label}.` };
+      }
+      out[key] = s.slice(0, m[3] ? 10 : 7);
     } else if (rule.kind === "url") {
       const s = String(v).trim().slice(0, rule.max);
       out[key] = /^https?:\/\//i.test(s) ? s : null; // jamais de javascript:, data:…

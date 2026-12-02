@@ -29,3 +29,22 @@ test("worker : une requête de plus d'1 Mo est refusée (413), sauf restauration
   const bulk = await worker.fetch(new Request("http://localhost/api?action=restore_backup", { method: "POST", body: big }), {}, null);
   assert.notEqual(bulk.status, 413, "la restauration accepte les gros fichiers");
 });
+
+test("revues : la date de parution accepte « AAAA-MM » (mensuel) comme « AAAA-MM-JJ » (hebdo), refuse le reste", () => {
+  for (const [input, expected] of [["2026-11-15", "2026-11-15"], ["2026-11", "2026-11"], ["2026-11-15T10:00:00Z", "2026-11-15"]]) {
+    const r = sanitizeBookFields({ magazine_last_release_date: input });
+    assert.equal(r.ok, true, input);
+    assert.equal(r.data.magazine_last_release_date, expected);
+  }
+  for (const bad of ["2026", "2026-13", "2026-00", "novembre", "2026-02-31x", "2026-1"]) {
+    assert.equal(sanitizeBookFields({ magazine_last_release_date: bad }).ok, false, bad);
+  }
+  assert.equal(sanitizeBookFields({ magazine_last_release_date: "" }).data.magazine_last_release_date, null);
+});
+
+test("les valeurs que l'application envoie réellement (revues mensuelles, hebdo, livres) passent la validation", () => {
+  const monthlyMagazine = { title: "Science & Vie", format: "Magazine / Revue", magazine_frequency: "Mensuel", magazine_last_release_date: "2026-11", magazine_ref_number: 1190, page_count: 1, status: "En cours" };
+  const weeklyMagazine = { title: "Courrier International", format: "Magazine / Revue", magazine_frequency: "Hebdomadaire", magazine_last_release_date: "2026-11-26", magazine_ref_number: 1840 };
+  const book = { title: "Livre", author: "A", format: "Broché", page_count: 300, started_at: "2026-11-01", finished_at: "2026-11-30", rating_global: 4.25, cover_url: "https://books.google.com/x.jpg", pal_month: "2026-12", pal_year: 2026 };
+  for (const payload of [monthlyMagazine, weeklyMagazine, book]) assert.equal(sanitizeBookFields(payload).ok, true, payload.title);
+});

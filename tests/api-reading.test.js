@@ -229,3 +229,12 @@ test("ajout de livre rejoué (même client_uuid, ex. hors-ligne) : un seul livre
   assert.equal(b.id, a.id);
   assert.equal((await c.call("bootstrap")).books.filter((x) => x.title === "Livre Hors Ligne").length, 1);
 });
+
+test("revue mensuelle : ajout et mise à jour avec une date « AAAA-MM » acceptés (régression validation)", async () => {
+  const added = await c.call("add_book", { title: "Science & Vie (test)", format: "Magazine / Revue", magazine_frequency: "Mensuel", magazine_last_release_date: "2026-11", magazine_ref_number: 1190, page_count: 1 });
+  assert.equal(added.ok, true, JSON.stringify(added));
+  const upd = await c.call("update_book", { book_id: added.id, data: { magazine_last_release_date: "2026-12", magazine_ref_number: 1191 } });
+  assert.equal(upd.ok, true, JSON.stringify(upd));
+  const book = (await c.call("bootstrap")).books.find((b) => b.id === added.id);
+  assert.equal(book.magazine_last_release_date, "2026-12");
+});
