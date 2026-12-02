@@ -116,3 +116,40 @@ test("choisir un livre : si la fiche est ajoutée pendant l'enrichissement, pas 
   });
   assert.equal(popups, 0);
 });
+
+test("recherche Manga / BD : fiches sans rapport écartées, fiche sans auteur fusionnée avec la fiche complète", async () => {
+  const { page } = ctx;
+  await openSearch(page, "Série Manga / BD / Comics");
+  const realApi = await page.evaluate(() => { window.__realApi2 = window.apiCall; window.__realFetch2 = window.fetch; return true; });
+  assert.ok(realApi);
+  await page.evaluate(() => {
+    window.fetch = async (url, opts) => {
+      if (String(url).includes("itunes.apple.com")) {
+        return new Response(JSON.stringify({ results: [
+          { trackName: "Les Pirates de Barataria - Tome 11", artistName: "Marc Bourgne", artworkUrl100: "" },
+          { trackName: "Dans les abîmes du Gouf", artistName: "Gérard Serrie", artworkUrl100: "" }
+        ] }), { status: 200 });
+      }
+      return window.__realFetch2(url, opts);
+    };
+    window.apiCall = async (action, payload) => {
+      if (action === "quick_autocomplete") {
+        return { suggestions: [
+          { title: "Le bateau de Thésée", author: "Toshiya Higashimoto", isbn: "9782379500114", cover_url: "https://covers.openlibrary.org/b/isbn/9782379500114-M.jpg?default=false", is_fr: true },
+          { title: "Le bateau de Thésée", author: "", cover_url: "", is_fr: true },
+          { title: "The Acharnians", author: "Aristophanes", is_fr: false }
+        ] };
+      }
+      return window.__realApi2(action, payload);
+    };
+  });
+  await page.type("#ext-search-q", "le bateau de thésée Tosh", { delay: 20 });
+  await page.waitForFunction(() => document.querySelectorAll("#ext-autocomplete-box [onclick]").length > 0, { timeout: 10000 });
+  await wait(600);
+  const rows = await page.$$eval("#ext-autocomplete-box [onclick]", (els) => els.map((e) => e.innerText.replace(/\s+/g, " ").trim()));
+  await page.evaluate(() => { window.apiCall = window.__realApi2; window.fetch = window.__realFetch2; });
+  assert.equal(rows.length, 1, `une seule ligne attendue : ${JSON.stringify(rows)}`);
+  assert.match(rows[0], /Le bateau de Thésée/);
+  assert.match(rows[0], /Toshiya Higashimoto/);
+  assert.doesNotMatch(rows[0], /Auteur inconnu/);
+});

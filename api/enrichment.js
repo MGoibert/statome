@@ -717,57 +717,77 @@ async function suggestMagazines(queryStr) {
   return merged.slice(0, 8);
 }
 
-/** Suggestions de livres via le catalogue de la BnF (titre) : une entrée par série / œuvre, tome 1 en tête. */
+async function bnfBookSearch(words) {
+  const q = words.join(" ");
+  const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.recordtype+all+"mon"&recordSchema=unimarcXchange&maximumRecords=20`;
+  const resp = await Promise.race([
+    fetch(url, { headers: DEFAULT_HEADERS }),
+    new Promise((resolve) => setTimeout(() => resolve(null), 4500))
+  ]);
+  if (!resp || !resp.ok) return [];
+  const xml = await resp.text();
+  const records = [...xml.matchAll(/<mxc:record[^>]*id="([^"]*)"[^>]*>([\s\S]*?)<\/mxc:record>/gi)];
+  const groups = new Map();
+  for (const rec of records) {
+    const arkId = rec[1] || "";
+    const body = rec[2] || "";
+    const field = (tag, code) => {
+      const re = new RegExp(`<mxc:datafield[^>]*tag="${tag}"[^>]*>[\\s\\S]*?<mxc:subfield[^>]*code="${code}"[^>]*>([\\s\\S]*?)<\\/mxc:subfield>`, "i");
+      const m = body.match(re);
+      return m ? unescapeHtml(m[1]).trim() : "";
+    };
+    const title = field("200", "a").replace(/\s+/g, " ");
+    if (!title || title.startsWith("[")) continue;
+    const author = `${field("700", "b")} ${field("700", "a")}`.trim() || field("200", "f");
+    const volRaw = field("200", "h");
+    const vm = volRaw.match(/^\s*(\d+(?:[.,]\d+)?)\s*$/);
+    const volume = vm ? parseFloat(vm[1].replace(",", ".")) : null;
+    const isbn = field("010", "a").replace(/\D/g, "");
+    const publisher = (field("214", "c") || field("210", "c") || "").replace(/^[\[\]\s:]+|[\[\]\s:]+$/g, "");
+    const key = `${normStr(title)}|${authorLastNameToken(author)}`;
+    const cur = groups.get(key);
+    const item = {
+      title,
+      author,
+      cover_url: arkId && body.toLowerCase().includes("couverture") ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1` : "",
+      isbn: isbn.length === 13 ? isbn : "",
+      publisher,
+      popularity_score: null,
+      page_count: null,
+      series_name: volume != null ? title : "",
+      series_volume: volume,
+      is_fr: true
+    };
+    const vol = volume == null ? Infinity : volume;
+    if (!cur || vol < cur._vol) groups.set(key, { ...item, _vol: vol });
+  }
+  return [...groups.values()].map(({ _vol, ...clean }) => clean);
+}
+
+/**
+ * Suggestions de livres via le catalogue de la BnF (titre) : une entrée par série / œuvre, tome 1 en tête.
+ * Tolérant : si la saisie contient en plus un début de nom d'auteur (« le bateau de thésée tosh »),
+ * on réessaie sans le ou les derniers mots.
+ */
 async function fetchBnfBookSuggestions(queryStr) {
-  const q = String(queryStr || "").replace(/\b(?:tome|t\.?|vol\.?|volume)\s*\d+\b/gi, " ").replace(/["+]/g, " ").replace(/\s+/g, " ").trim();
-  if (q.length < 3) return [];
+  const words = String(queryStr || "").replace(/\b(?:tome|t\.?|vol\.?|volume)\s*\d+\b/gi, " ").replace(/["+]/g, " ").split(/\s+/).filter(Boolean);
+  if (words.join(" ").length < 3) return [];
+  const variants = [words];
+  if (words.length >= 3) variants.push(words.slice(0, -1));
+  if (words.length >= 4) variants.push(words.slice(0, -2));
   try {
-    const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.recordtype+all+"mon"&recordSchema=unimarcXchange&maximumRecords=20`;
-    const resp = await Promise.race([
-      fetch(url, { headers: DEFAULT_HEADERS }),
-      new Promise((resolve) => setTimeout(() => resolve(null), 4500))
-    ]);
-    if (!resp || !resp.ok) return [];
-    const xml = await resp.text();
-    const records = [...xml.matchAll(/<mxc:record[^>]*id="([^"]*)"[^>]*>([\s\S]*?)<\/mxc:record>/gi)];
-    const groups = new Map();
-    for (const rec of records) {
-      const arkId = rec[1] || "";
-      const body = rec[2] || "";
-      const field = (tag, code) => {
-        const re = new RegExp(`<mxc:datafield[^>]*tag="${tag}"[^>]*>[\\s\\S]*?<mxc:subfield[^>]*code="${code}"[^>]*>([\\s\\S]*?)<\\/mxc:subfield>`, "i");
-        const m = body.match(re);
-        return m ? unescapeHtml(m[1]).trim() : "";
-      };
-      const title = field("200", "a").replace(/\s+/g, " ");
-      if (!title || title.startsWith("[")) continue;
-      const author = `${field("700", "b")} ${field("700", "a")}`.trim() || field("200", "f");
-      const volRaw = field("200", "h");
-      const vm = volRaw.match(/^\s*(\d+(?:[.,]\d+)?)\s*$/);
-      const volume = vm ? parseFloat(vm[1].replace(",", ".")) : null;
-      const isbn = field("010", "a").replace(/\D/g, "");
-      const publisher = (field("214", "c") || field("210", "c") || "").replace(/^[\[\]\s:]+|[\[\]\s:]+$/g, "");
-      const key = `${normStr(title)}|${authorLastNameToken(author)}`;
-      const cur = groups.get(key);
-      const item = {
-        title,
-        author,
-        cover_url: arkId && body.toLowerCase().includes("couverture") ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1` : "",
-        isbn: isbn.length === 13 ? isbn : "",
-        publisher,
-        popularity_score: null,
-        page_count: null,
-        series_name: volume != null ? title : "",
-        series_volume: volume,
-        is_fr: true
-      };
-      const vol = volume == null ? Infinity : volume;
-      if (!cur || vol < cur._vol) groups.set(key, { ...item, _vol: vol });
-    }
-    return [...groups.values()].map(({ _vol, ...clean }) => clean).slice(0, 4);
+    const lists = await Promise.all(variants.map((w) => bnfBookSearch(w).catch(() => [])));
+    const first = lists.find((l) => l.length > 0) || [];
+    return first.slice(0, 4);
   } catch {
     return [];
   }
+}
+
+/** Couverture Open Library par ISBN (l'image peut ne pas exister : l'affichage retombe alors sur la tuile colorée). */
+function openLibraryCoverUrl(isbn, size = "M") {
+  const clean = String(isbn || "").replace(/\D/g, "");
+  return clean.length === 13 ? `https://covers.openlibrary.org/b/isbn/${clean}-${size}.jpg?default=false` : "";
 }
 
 export async function fetchQuickAutocomplete(queryStr, formatHint = "", googleBooksApiKey = "") {
@@ -824,19 +844,29 @@ export async function fetchQuickAutocomplete(queryStr, formatHint = "", googleBo
       });
     }
 
+    const qTokens = normStr(q).split(" ").filter((t) => t.length >= 3 && t !== "tome");
     const mappedBnf = bnfItems.filter((it) => {
       const k = `${normStr(it.title)}|${authorLastNameToken(it.author)}`;
       if (seenKeys.has(k)) return false;
       seenKeys.add(k);
       return true;
-    });
-    const combined = [
+    }).map((it) => ({ ...it, cover_url: it.cover_url || openLibraryCoverUrl(it.isbn) }));
+    // Une fiche BnF qui contient tous les mots tapés (titre ou auteur) passe en tête : catalogue fiable, auteur renseigné
+    const bnfHay = (it) => normStr(`${it.title} ${it.author}`);
+    const bnfStrong = mappedBnf.filter((it) => qTokens.length > 0 && qTokens.every((t) => bnfHay(it).includes(t)));
+    const bnfOthers = mappedBnf.filter((it) => !bnfStrong.includes(it));
+    let combined = [
+      ...bnfStrong,
       ...mappedGb.filter((x) => x.is_fr),
       ...mappedApple,
-      ...mappedBnf,
+      ...bnfOthers,
       ...mappedGb.filter((x) => !x.is_fr)
     ];
-    return combined.slice(0, 7);
+    // Une fiche sans auteur est écartée si le même titre existe avec un auteur
+    const hasAuthor = (x) => x.author && !/^auteur inconnu$/i.test(String(x.author).trim());
+    const authored = new Set(combined.filter(hasAuthor).map((x) => normStr(x.title)));
+    combined = combined.filter((x) => hasAuthor(x) || !authored.has(normStr(x.title)));
+    return combined.slice(0, 8);
   } catch {
     return [];
   }
@@ -1060,6 +1090,17 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
     } else {
       result.ai_debug = `ℹ️ Plan B local (${(aiCls && aiCls.reason) || "inactif"})`;
     }
+  }
+  // Aucune couverture trouvée : dernier recours, la couverture Open Library par ISBN (vérifiée, pour ne pas enregistrer un lien mort)
+  if (!result.cover_url && /^\d{13}$/.test(String(result.isbn || "").replace(/\D/g, ""))) {
+    try {
+      const olUrl = openLibraryCoverUrl(result.isbn, "L");
+      const head = await Promise.race([
+        fetch(olUrl, { method: "HEAD", headers: DEFAULT_HEADERS }),
+        new Promise((resolve) => setTimeout(() => resolve(null), 3000))
+      ]);
+      if (head && head.ok) result.cover_url = olUrl;
+    } catch { /* pas de couverture de secours */ }
   }
   result.taxonomy_v = TAXONOMY_VERSION;
 

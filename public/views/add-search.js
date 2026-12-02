@@ -164,6 +164,20 @@ function extractGraphicSeriesBaseInfo(rawTitle = "") {
   return { baseTitle: base, volNum };
 }
 
+// Un résultat est pertinent s'il contient la plupart des mots tapés (titre ou auteur) ; évite les livres sans rapport
+function suggestionMatchesQuery(item, queryStr, ratio = 0.6) {
+  const tokens = normStr(queryStr).split(" ").filter((t) => t.length >= 3 && t !== "tome");
+  if (!tokens.length) return true;
+  const hay = normStr(`${item.title || ""} ${item.author || ""}`);
+  const hits = tokens.filter((t) => hay.includes(t)).length;
+  return hits / tokens.length >= ratio;
+}
+
+function keepRelevantSuggestions(items, queryStr) {
+  const good = (items || []).filter((it) => suggestionMatchesQuery(it, queryStr));
+  return good.length ? good : (items || []).slice(0, 3);
+}
+
 function groupGraphicSeriesSuggestions(items = [], queryStr = "") {
   const qNorm = normStr(queryStr);
   const byKey = new Map();
@@ -207,7 +221,23 @@ function groupGraphicSeriesSuggestions(items = [], queryStr = "") {
       if (betterVol) existing._bestVol = volNum;
     }
   }
-  return Array.from(byKey.values()).sort((a, b) => b._groupScore - a._groupScore);
+  // Une série sans auteur est fusionnée dans la même série quand elle est connue avec un auteur
+  const all = Array.from(byKey.values());
+  const hasAuth = (e) => e.author && !/^auteur inconnu$/i.test(String(e.author).trim());
+  const withAuthor = new Map();
+  for (const e of all) if (hasAuth(e)) withAuthor.set(normStr(e.title), e);
+  const merged = [];
+  for (const e of all) {
+    const twin = !hasAuth(e) ? withAuthor.get(normStr(e.title)) : null;
+    if (twin) {
+      if (!twin.cover_url && e.cover_url) twin.cover_url = e.cover_url;
+      if (!twin.summary && e.summary) twin.summary = e.summary;
+      if (e._groupScore > twin._groupScore) twin._groupScore = e._groupScore;
+    } else {
+      merged.push(e);
+    }
+  }
+  return merged.sort((a, b) => b._groupScore - a._groupScore);
 }
 
 async function fetchAppleBooksFrClient(q, limit = 10) {
@@ -313,17 +343,16 @@ window.onExtSearchInput = function (val) {
 
       // Mode Série Manga / BD / Comics : regrouper les résultats par SÉRIE (1 seule ligne par série, sans chapitres ni doublons de tomes)
       if (isGraphicSeriesFormat(state.addDraft.format)) {
-        const [appleItems, appleTome1] = await Promise.all([
+        // Apple Books ne connaît pas toutes les séries : on interroge toujours aussi le serveur (BnF, Google Books, Open Library)
+        const [appleItemsRaw, appleTome1Raw, apiRes] = await Promise.all([
           fetchAppleBooksFrClient(q, 25),
-          fetchAppleBooksFrClient(`${q} Tome 1`, 8)
+          fetchAppleBooksFrClient(`${q} Tome 1`, 8),
+          apiCall("quick_autocomplete", { q }).catch(() => ({ suggestions: [] }))
         ]);
         if (seq !== extAutocompleteSeq) return;
-        let grouped = groupGraphicSeriesSuggestions([...appleTome1, ...appleItems], q);
-        if (grouped.length < 2) {
-          const apiRes = await apiCall("quick_autocomplete", { q }).catch(() => ({ suggestions: [] }));
-          if (seq !== extAutocompleteSeq) return;
-          grouped = groupGraphicSeriesSuggestions([...appleTome1, ...appleItems, ...((apiRes && apiRes.suggestions) || [])], q);
-        }
+        const appleAll = [...appleTome1Raw, ...appleItemsRaw].filter((it) => suggestionMatchesQuery(it, q));
+        const serverAll = keepRelevantSuggestions((apiRes && apiRes.suggestions) || [], q);
+        const grouped = groupGraphicSeriesSuggestions([...serverAll, ...appleAll], q);
         state.autocompleteLoading = false;
         state.autocompleteResults = grouped.slice(0, 6);
         renderAutocompleteBox();
