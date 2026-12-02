@@ -908,7 +908,7 @@
   window.exportQuoteStory = async function (noteId) {
     const notes = (window.state && window.state.notes) || [];
     const books = (window.state && window.state.books) || [];
-    const note = notes.find((n) => Number(n.id) === Number(noteId));
+    const note = notes.find((n) => String(n.id) === String(noteId)); // « local-… » pour une note créée hors-ligne
     if (!note) return;
     const book = books.find((b) => Number(b.id) === Number(note.book_id)) || {};
 

@@ -805,7 +805,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
                 <b style="color:var(--primary-light);">${escapeHtml(n.note_type)}</b> ${n.page_number ? `(p. ${n.page_number}${n.chapter_number ? ` • ch. ${n.chapter_number}` : ""})` : (n.chapter_number ? `(ch. ${n.chapter_number})` : "")}<br/>
                 <span>${escapeHtml(n.content)}</span>
               </div>
-              <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" title="Exporter en Carte Citation" onclick="window.exportQuoteStory(${n.id})">📸</button>
+              <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" title="Exporter en Carte Citation" onclick="window.exportQuoteStory('${escapeJsAttr(String(n.id))}')">📸</button>
               <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Modifier la note" title="Modifier" onclick="window.openEditNoteModal('${escapeJsAttr(String(n.id))}', 'book')">${icon("edit", { size: 14 })}</button>
               <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Supprimer la note" onclick="window.deleteNoteFromDetail('${escapeJsAttr(String(n.id))}', ${book.id})">🗑️</button>
             </div>

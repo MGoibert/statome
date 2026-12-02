@@ -99,3 +99,31 @@ test("fiche livre : onglet Sessions séparé (résumé + liste), l'onglet Notes 
   assert.equal(r.noteForm, false, "le formulaire de note n'est pas dans l'onglet Sessions");
   assert.deepEqual(errors, []);
 });
+
+test("carte citation : une note créée hors-ligne (identifiant « local-… ») s'exporte sans erreur, depuis la fiche et le carnet", async () => {
+  const { page, errors } = ctx;
+  const r = await page.evaluate(async () => {
+    const b = window.state.books.find((x) => x.status === "Terminé") || window.state.books[0];
+    const realFetch = window.fetch;
+    window.fetch = () => Promise.reject(new TypeError("offline")); // la note reste en file : identifiant local
+    await window.recordNote({ bookId: b.id, noteType: "Citation", pageNumber: 7, content: "Une citation écrite sans réseau" });
+    window.fetch = realFetch;
+    const note = window.state.notes.find((n) => /sans réseau/.test(n.content));
+    return { id: String(note.id), bookId: b.id };
+  });
+  assert.match(r.id, /^local-/);
+  // depuis la fiche : le bouton existe et son clic ne lève aucune erreur
+  await page.evaluate((id) => window.openBookDetailModal(id, "notes"), r.bookId);
+  await wait(200);
+  const btn = await page.$('#app-modal button[title="Exporter en Carte Citation"]');
+  assert.ok(btn, "bouton d'export présent");
+  await btn.click();
+  await page.waitForSelector("#story-carousel-track img, #modal-content img", { timeout: 30000 });
+  // depuis le carnet
+  await page.evaluate(() => { window.closeModal(); window.switchTab("library"); window.setLibViewMode("notes"); window.setLibSearch("sans réseau"); });
+  await wait(300);
+  assert.equal(await page.$$eval("#lib-results-box .carnet-item", (e) => e.length), 1);
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => { window.closeModal(); window.setLibSearch(""); window.setLibViewMode("books"); });
+  await page.evaluate(async () => { await window.syncFromServer(false); const n = window.state.notes.find((x) => /sans réseau/.test(x.content)); if (n) await window.removeNote(n.id); });
+});

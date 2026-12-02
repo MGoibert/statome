@@ -1327,7 +1327,7 @@ function renderNotesCarnetHtml(el) {
                 <span class="carnet-actions">
                   ${e.kind === "note" ? `
                     <button type="button" class="btn btn-icon-sm" aria-label="Modifier" onclick="window.openEditNoteModal('${escapeJsAttr(String(e.id))}', 'carnet')">${icon("edit", { size: 14 })}</button>
-                    <button type="button" class="btn btn-icon-sm" aria-label="Créer une carte citation" onclick="window.exportQuoteStory(${Number(e.id) || 0})">${icon("share", { size: 14 })}</button>` : ""}
+                    <button type="button" class="btn btn-icon-sm" aria-label="Créer une carte citation" onclick="window.exportQuoteStory('${escapeJsAttr(String(e.id))}')">${icon("share", { size: 14 })}</button>` : ""}
                 </span>
               </div>
             </article>
