@@ -6,10 +6,12 @@ node_modules/
 .env
 .dev.vars
 
-# Fichiers locaux hérités / OS
+# Fichiers locaux hérités / OS / notes personnelles
 .streamlit/
 venv/
 __pycache__/
 *.py[cod]
 reading_tracker.db
 .DS_Store
+GUIDE_LANCEMENT_TOMEFAB.md
+AUDIT_STATOME_*.md
