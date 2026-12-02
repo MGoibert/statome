@@ -16,6 +16,10 @@ test("page Confidentialité & mentions légales accessible avant connexion (et d
   await page.waitForSelector("#app-modal[open] .legal-text");
   const txt = await page.$eval(".legal-text", (el) => el.innerText);
   for (const s of ["Éditeur", "Hébergement", "Cloudflare Web Analytics", "RGPD", "Cookies"]) assert.ok(txt.includes(s), s);
+  // Contact renseigné ; adresse et SIRET masqués tant qu'ils sont vides ; plus aucun « à compléter » visible
+  assert.ok(txt.includes("contact@tomefab.com"), "contact affiché");
+  assert.ok(!/à compléter/i.test(txt), "aucun « à compléter » ne doit rester");
+  assert.ok(!/SIRET/.test(txt) && !/Adresse :/.test(txt), "adresse et SIRET vides sont masqués");
   await page.evaluate(() => window.closeModal());
   await login(page);
   await page.evaluate(() => window.openAccountModal());

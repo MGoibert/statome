@@ -350,13 +350,14 @@ window.adminDeleteFeedback = async function (feedbackId) {
 // ==========================================
 /**
  * Informations légales de l'éditeur : À COMPLÉTER par la propriétaire avant une ouverture publique / payante.
- * Tant qu'un champ est vide, la page affiche « à compléter » à sa place.
+ * Adresse et SIRET : tant qu'ils sont vides (pas encore d'entreprise déclarée), ils sont simplement masqués.
+ * À renseigner avant une ouverture publique / payante. Éditeur et contact vides affichent « à compléter ».
  */
 const LEGAL_INFO = {
   editor: "TomeFab",        // ex. « Prénom Nom, entrepreneur individuel » ou raison sociale
   address: "",       // adresse postale (ou adresse de domiciliation)
   siret: "",         // SIRET, si micro-entreprise / société
-  contact: "",       // email de contact
+  contact: "contact@tomefab.com",       // email de contact
   publication: ""    // directeur·rice de la publication (en général l'éditeur)
 };
 
@@ -370,8 +371,7 @@ window.openLegalModal = function () {
     </div>
     <div class="legal-text">
       ${h("Éditeur")}
-      <p>${v(LEGAL_INFO.editor)}<br/>Adresse : ${v(LEGAL_INFO.address)}<br/>SIRET : ${v(LEGAL_INFO.siret)}<br/>
-      Contact : ${v(LEGAL_INFO.contact)}<br/>Directeur·rice de la publication : ${v(LEGAL_INFO.publication || LEGAL_INFO.editor)}</p>
+      <p>${v(LEGAL_INFO.editor)}<br/>${LEGAL_INFO.address ? `Adresse : ${v(LEGAL_INFO.address)}<br/>` : ""}${LEGAL_INFO.siret ? `SIRET : ${v(LEGAL_INFO.siret)}<br/>` : ""}Contact : ${v(LEGAL_INFO.contact)}<br/>Directeur·rice de la publication : ${v(LEGAL_INFO.publication || LEGAL_INFO.editor)}</p>
 
       ${h("Hébergement")}
       <p>Application et serveur : Cloudflare, Inc. (Cloudflare Workers).<br/>
