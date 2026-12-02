@@ -296,9 +296,10 @@ window.setAuthorFollowed = async function (rawAuthor, shouldFollow, artistId = n
   state.radarPrefs = prefs;
   state.radarData = null;
   saveLocalCache();
-  await apiCall("save_radar_prefs", prefs).catch(() => {});
+  await apiCall("save_radar_prefs", prefs);
   return shouldFollow;
 };
+window.setAuthorFollowed = guardAction(window.setAuthorFollowed, "Auteur non mis à jour");
 
 function getAuthToken() {
   try {

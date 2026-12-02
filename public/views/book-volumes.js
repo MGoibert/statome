@@ -280,7 +280,7 @@ window.enrichGraphicSeriesVolumes = async function (bookId) {
     if (updatedCount > 0) {
       book.magazine_issues = issues;
       saveLocalCache();
-      await apiCall("update_book", { book_id: book.id, data: { magazine_issues: issues } }).catch(() => {});
+      await apiCall("update_book", { book_id: book.id, data: { magazine_issues: issues } });
     }
     const missing = extVols
       .filter((ev) => ev.series_volume !== null && ev.series_volume !== undefined && !ownedNums.has(String(Number(ev.series_volume))))
@@ -513,7 +513,7 @@ window.convertBookToGraphicSeries = async function (bookId) {
   Object.assign(book, patch);
   saveLocalCache();
   setSyncStatus(true, "Conversion en série...");
-  await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
+  await apiCall("update_book", { book_id: book.id, data: patch });
   await window.syncFromServer();
   window.openBookDetailModal(book.id, "issues");
 };
@@ -524,3 +524,10 @@ window.deleteMagIssue = async function (bookId, issueId) {
   const issues = (book.magazine_issues || []).filter((i) => String(i.id) !== String(issueId));
   await persistMagIssues(bookId, issues);
 };
+
+// Messages d'erreur clairs sur les actions de tomes et numéros (voir guardAction dans app.js)
+for (const [name, label] of [
+  ["enrichGraphicSeriesVolumes", "Tomes non mis à jour"], ["convertBookToGraphicSeries", "Conversion non enregistrée"]
+]) {
+  if (typeof window[name] === "function") window[name] = window.guardAction(window[name], label);
+}

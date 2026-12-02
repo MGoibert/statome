@@ -66,3 +66,26 @@ test("bandeau « nouvelle version » : affiché une seule fois, bouton Recharger
   });
   assert.deepEqual(r, { n: 1, hasReload: true, closed: true });
 });
+
+test("fiche : un changement de statut ou de progression refusé affiche un message et l'écran se resynchronise", async () => {
+  const { page } = ctx;
+  await wait(3200); // antispam des messages
+  await clearToasts(page);
+  const r = await page.evaluate(async () => {
+    const b = window.state.books.find((x) => x.status === "En cours" && !/audio|manga|magazine/i.test(x.format || ""));
+    const serverPage = Number((await window.apiCall("bootstrap")).books.find((x) => x.id === b.id).current_page);
+    window.__realFetch2 = window.fetch;
+    window.fetch = (u, i) => (String(u).includes("action=update_book")
+      ? Promise.resolve(new Response(JSON.stringify({ ok: false, error: "Valeur invalide pour la page actuelle." }), { status: 400, headers: { "Content-Type": "application/json" } }))
+      : window.__realFetch2(u, i));
+    window.openBookDetailModal(b.id, "info");
+    const inp = document.getElementById("m-quick-page");
+    inp.value = String(serverPage + 77);
+    await window.quickUpdateBookProgress(b.id);
+    await new Promise((res) => setTimeout(res, 400));
+    window.fetch = window.__realFetch2;
+    return { toast: document.getElementById("toast-host").innerText, pageAfter: window.state.books.find((x) => x.id === b.id).current_page, serverPage };
+  });
+  assert.match(r.toast, /Progression non enregistrée/);
+  assert.equal(r.pageAfter, r.serverPage, "la page affichée est revenue à celle du serveur");
+});

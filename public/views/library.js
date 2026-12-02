@@ -871,7 +871,7 @@ window.hideRadarRelease = async function (key) {
   }
   saveLocalCache();
   renderLibraryResultsOnly();
-  await apiCall("save_radar_prefs", prefs).catch(() => {});
+  await apiCall("save_radar_prefs", prefs);
 };
 
 window.removeRadarAuthor = async function (name) {
@@ -1340,3 +1340,5 @@ window.setCarnetType = function (t) {
   state.libNotesType = CARNET_TYPES.includes(t) ? t : "Tous";
   renderLibraryResultsOnly();
 };
+
+window.hideRadarRelease = window.guardAction(window.hideRadarRelease, "Sortie non masquée");

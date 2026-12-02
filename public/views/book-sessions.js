@@ -284,7 +284,7 @@ window.saveManualSession = async function (bookId, inputMode = "default") {
       await window.finishActiveGraphicTome(bookId);
       return;
     }
-    await apiCall("update_book", { book_id: book.id, data: { magazine_issues: book.magazine_issues } }).catch(() => {});
+    await apiCall("update_book", { book_id: book.id, data: { magazine_issues: book.magazine_issues } });
   }
   renderCurrentTab();
   await window.syncFromServer();
@@ -448,7 +448,7 @@ window.closeEditAndReturn = function (bookId, back) {
 
 // Messages d'erreur clairs sur les actions de notes et de sessions (voir guardAction dans app.js)
 for (const [name, label] of [
-  ["confirmFinishBook", "Fin de lecture non enregistrée"], ["addNoteFromDetail", "Note non enregistrée"],
+  ["confirmFinishBook", "Fin de lecture non enregistrée"], ["saveManualSession", "Session non enregistrée"], ["addNoteFromDetail", "Note non enregistrée"],
   ["saveQuickNote", "Note non enregistrée"], ["deleteNoteFromDetail", "Note non supprimée"],
   ["deleteSessionFromDetail", "Session non supprimée"]
 ]) {

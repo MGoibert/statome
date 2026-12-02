@@ -904,7 +904,7 @@ window.quickUpdateBookStatus = async function (bookId, rawStatus) {
   saveLocalCache();
   renderCurrentTab();
   window.openBookDetailModal(book.id, "info");
-  await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
+  await apiCall("update_book", { book_id: book.id, data: patch });
 };
 
 window.quickUpdateBookProgress = async function (bookId) {
@@ -931,7 +931,7 @@ window.quickUpdateBookProgress = async function (bookId) {
   if (edPage && patch.current_page !== undefined) edPage.value = patch.current_page;
   saveLocalCache();
   renderCurrentTab();
-  await apiCall("update_book", { book_id: book.id, data: patch }).catch(() => {});
+  await apiCall("update_book", { book_id: book.id, data: patch });
 };
 
 function rerenderModalGenreChips() {
@@ -1135,7 +1135,7 @@ window.removeBook = async function (bookId) {
 for (const [name, label] of [
   ["saveBookEdits", "Fiche non enregistrée"], ["removeBook", "Livre non supprimé"], ["saveBookRatings", "Avis non enregistré"],
   ["startBookReread", "Relecture non démarrée"], ["toggleModalFollowAuthor", "Auteur non mis à jour"],
-  ["quickUpdateBookProgress", "Progression non enregistrée"]
+  ["quickUpdateBookProgress", "Progression non enregistrée"], ["quickUpdateBookStatus", "Statut non enregistré"]
 ]) {
   if (typeof window[name] === "function") window[name] = window.guardAction(window[name], label);
 }
