@@ -396,34 +396,47 @@ function extractCoreDupTitle(str) {
   return s;
 }
 
+// Raison du dernier doublon détecté (affichée dans la fenêtre de confirmation)
+let lastDuplicateReason = "";
+
+function containsWholeWords(haystack, needle) {
+  if (!needle) return false;
+  return (` ${haystack} `).includes(` ${needle} `);
+}
+
 function findExistingLibraryDuplicate(title, isbn, seriesName = "", seriesVolume = null) {
   const normT = normalizeDupTitle(title);
   const coreT = extractCoreDupTitle(title);
   const normS = normalizeDupTitle(seriesName);
   const volNum = seriesVolume !== null && seriesVolume !== undefined && seriesVolume !== "" ? Number(seriesVolume) : null;
   const cleanIsbn = String(isbn || "").replace(/[^0-9xX]/g, "").toUpperCase();
+  lastDuplicateReason = "";
+  const hit = (reason) => { lastDuplicateReason = reason; return true; };
   return (state.books || []).find((b) => {
     if (cleanIsbn.length >= 8) {
       const bIsbn = String(b.isbn || "").replace(/[^0-9xX]/g, "").toUpperCase();
-      if (bIsbn && bIsbn === cleanIsbn) return true;
+      if (bIsbn && bIsbn === cleanIsbn) return hit("même ISBN");
     }
     const bNormT = normalizeDupTitle(b.title);
-    if (normT.length >= 2 && bNormT === normT) return true;
+    if (normT.length >= 2 && bNormT === normT) return hit("même titre");
 
     const bVol = b.series_volume !== null && b.series_volume !== undefined && b.series_volume !== "" ? Number(b.series_volume) : null;
-    const sameVolOrUnknown = volNum === null || bVol === null || volNum === bVol;
 
     // Même saga + même numéro de tome (ex: "Harry Potter" tome 1)
-    if (normS.length >= 3 && volNum !== null && bVol === volNum) {
+    if (normS.length >= 4 && volNum !== null && bVol === volNum) {
       const bNormS = normalizeDupTitle(b.series_name);
-      if (bNormS && (bNormS === normS || bNormS.includes(normS) || normS.includes(bNormS))) return true;
+      if (bNormS.length >= 4 && (bNormS === normS || containsWholeWords(bNormS, normS) || containsWholeWords(normS, bNormS))) {
+        return hit(`même série (« ${b.series_name} ») et même tome ${volNum}`);
+      }
     }
 
-    // Correspondance par inclusion du titre principal (ex: "La Voie des rois" vs "Les Archives de Roshar, Tome 1 : La Voie des rois")
+    // Titre principal contenu dans l'autre (ex: "La Voie des rois" vs "Les Archives de Roshar, Tome 1 : La Voie des rois"),
+    // seulement si les numéros de tome sont connus des deux côtés et identiques, ou inconnus des deux
     const bCoreT = extractCoreDupTitle(b.title);
     const minLen = Math.min(coreT.length, bCoreT.length);
-    if (sameVolOrUnknown && minLen >= 8 && (coreT.includes(bCoreT) || bCoreT.includes(coreT))) {
-      return true;
+    const sameVol = volNum === bVol;
+    if (sameVol && minLen >= 10 && (containsWholeWords(coreT, bCoreT) || containsWholeWords(bCoreT, coreT))) {
+      return hit("titre très proche");
     }
     return false;
   }) || null;
@@ -633,7 +646,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
   const lockedGraphicTitle = isGroupedGraphic ? state.addDraft.title : "";
   const lockedGraphicAuthor = isGroupedGraphic ? state.addDraft.author : "";
   const fullQ = isGroupedGraphic
-    ? `${lockedGraphicTitle} Tome 1 ${lockedGraphicAuthor}`.trim()
+    ? (lockedGraphicAuthor ? `${lockedGraphicTitle} Tome 1 ${lockedGraphicAuthor}` : lockedGraphicTitle).trim()
     : `${item.title} ${item.author || ""}`.trim();
   const enrichQ = item.isbn ? item.isbn : fullQ;
   const preferredCover = item.cover_url && /mzstatic\.com/i.test(item.cover_url) ? item.cover_url : "";

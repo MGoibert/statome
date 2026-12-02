@@ -717,6 +717,59 @@ async function suggestMagazines(queryStr) {
   return merged.slice(0, 8);
 }
 
+/** Suggestions de livres via le catalogue de la BnF (titre) : une entrée par série / œuvre, tome 1 en tête. */
+async function fetchBnfBookSuggestions(queryStr) {
+  const q = String(queryStr || "").replace(/\b(?:tome|t\.?|vol\.?|volume)\s*\d+\b/gi, " ").replace(/["+]/g, " ").replace(/\s+/g, " ").trim();
+  if (q.length < 3) return [];
+  try {
+    const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(q)}"+and+bib.recordtype+all+"mon"&recordSchema=unimarcXchange&maximumRecords=20`;
+    const resp = await Promise.race([
+      fetch(url, { headers: DEFAULT_HEADERS }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4500))
+    ]);
+    if (!resp || !resp.ok) return [];
+    const xml = await resp.text();
+    const records = [...xml.matchAll(/<mxc:record[^>]*id="([^"]*)"[^>]*>([\s\S]*?)<\/mxc:record>/gi)];
+    const groups = new Map();
+    for (const rec of records) {
+      const arkId = rec[1] || "";
+      const body = rec[2] || "";
+      const field = (tag, code) => {
+        const re = new RegExp(`<mxc:datafield[^>]*tag="${tag}"[^>]*>[\\s\\S]*?<mxc:subfield[^>]*code="${code}"[^>]*>([\\s\\S]*?)<\\/mxc:subfield>`, "i");
+        const m = body.match(re);
+        return m ? unescapeHtml(m[1]).trim() : "";
+      };
+      const title = field("200", "a").replace(/\s+/g, " ");
+      if (!title || title.startsWith("[")) continue;
+      const author = `${field("700", "b")} ${field("700", "a")}`.trim() || field("200", "f");
+      const volRaw = field("200", "h");
+      const vm = volRaw.match(/^\s*(\d+(?:[.,]\d+)?)\s*$/);
+      const volume = vm ? parseFloat(vm[1].replace(",", ".")) : null;
+      const isbn = field("010", "a").replace(/\D/g, "");
+      const publisher = (field("214", "c") || field("210", "c") || "").replace(/^[\[\]\s:]+|[\[\]\s:]+$/g, "");
+      const key = `${normStr(title)}|${authorLastNameToken(author)}`;
+      const cur = groups.get(key);
+      const item = {
+        title,
+        author,
+        cover_url: arkId && body.toLowerCase().includes("couverture") ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1` : "",
+        isbn: isbn.length === 13 ? isbn : "",
+        publisher,
+        popularity_score: null,
+        page_count: null,
+        series_name: volume != null ? title : "",
+        series_volume: volume,
+        is_fr: true
+      };
+      const vol = volume == null ? Infinity : volume;
+      if (!cur || vol < cur._vol) groups.set(key, { ...item, _vol: vol });
+    }
+    return [...groups.values()].map(({ _vol, ...clean }) => clean).slice(0, 4);
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchQuickAutocomplete(queryStr, formatHint = "", googleBooksApiKey = "") {
   const q = String(queryStr || "").trim();
   if (q.length < 2 || /^https?:\/\//i.test(q)) return [];
@@ -730,7 +783,8 @@ export async function fetchQuickAutocomplete(queryStr, formatHint = "", googleBo
       .then((j) => (j && Array.isArray(j.results) ? j.results : []))
       .catch(() => []);
 
-    const [gbItems, appleItems] = await Promise.all([gbPromise, applePromise]);
+    const bnfPromise = fetchBnfBookSuggestions(q);
+    const [gbItems, appleItems, bnfItems] = await Promise.all([gbPromise, applePromise, bnfPromise]);
     const mappedGb = gbItems.slice(0, 8).map((it) => ({
       title: it.title,
       author: it.author,
@@ -770,12 +824,19 @@ export async function fetchQuickAutocomplete(queryStr, formatHint = "", googleBo
       });
     }
 
+    const mappedBnf = bnfItems.filter((it) => {
+      const k = `${normStr(it.title)}|${authorLastNameToken(it.author)}`;
+      if (seenKeys.has(k)) return false;
+      seenKeys.add(k);
+      return true;
+    });
     const combined = [
       ...mappedGb.filter((x) => x.is_fr),
       ...mappedApple,
+      ...mappedBnf,
       ...mappedGb.filter((x) => !x.is_fr)
     ];
-    return combined.slice(0, 6);
+    return combined.slice(0, 7);
   } catch {
     return [];
   }
@@ -1003,7 +1064,7 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
   result.taxonomy_v = TAXONOMY_VERSION;
 
   // Garde-fou Manga / BD / Comics : les éditeurs spécialisés & labels officiels priment sur un classement "Fantasy" / "Action"
-  const graphicPubRe = /\b(?:kana|gl[ée]nat|ki-oon|pika\s*[ée]dition|pika|kaz[ée]|crunchyroll|kurokawa|tonkam|akata|soleil\s+manga|panini\s+(?:manga|comics)|urban\s+comics|hi\s*comics|bliss\s+comics|dupuis|dargaud|le\s+lombard|casterman|shueisha|kodansha|shogakukan|viz\s+media|mangetsu|noeve\s+grafx|meian|nobi\s+nobi|ototo|doki-doki|komikku|vegas\s+manga|vega-dupuis)\b/i;
+  const graphicPubRe = /\b(?:kana|gl[ée]nat|ki-oon|pika\s*[ée]dition|pika|kaz[ée]|crunchyroll|kurokawa|tonkam|akata|soleil\s+manga|panini\s+(?:manga|comics)|urban\s+comics|hi\s*comics|bliss\s+comics|dupuis|dargaud|le\s+lombard|casterman|shueisha|kodansha|shogakukan|viz\s+media|mangetsu|noeve\s+grafx|meian|nobi\s+nobi|ototo|doki-doki|komikku|vegas\s+manga|v[ée]ga(?:-dupuis)?)\b/i;
   const graphicLabelRe = /\b(?:manga|sh[oō]nen|seinen|sh[oō]jo|josei|manhwa|webtoon|bande\s+dessin[ée]e|bandes\s+dessin[ée]es|comics|graphic\s+novel|roman\s+graphique)\b/i;
   const isClearGraphicWork =
     !looksLikeMagazine &&

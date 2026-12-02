@@ -656,7 +656,7 @@ async function submitNewBookNow() {
   if (!d.title.trim()) return toast("Le titre du livre est obligatoire.", "error");
   const dupBook = findExistingLibraryDuplicate(d.title, d.isbn, d.series_name, d.series_volume);
   if (dupBook && state.confirmedDupTitle !== normalizeDupTitle(dupBook.title) && state.confirmedDupTitle !== normalizeDupTitle(d.title)) {
-    if (!(await confirmDialog(`« ${dupBook.title} » est déjà dans ta bibliothèque (${dupBook.status}).`, { title: "Ajouter un doublon ?", confirmLabel: "Ajouter quand même" }))) {
+    if (!(await confirmDialog(`« ${dupBook.title} » est déjà dans ta bibliothèque (${dupBook.status}) — ${lastDuplicateReason || "titre proche"}.`, { title: "Ajouter un doublon ?", confirmLabel: "Ajouter quand même" }))) {
       return;
     }
   }
