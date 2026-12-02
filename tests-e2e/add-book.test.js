@@ -86,3 +86,33 @@ test("ajout : un double clic ne crée qu'un livre, et la fiche suivante repart v
   });
   await page.reload({ waitUntil: "networkidle0" });
 });
+
+test("choisir un livre : si la fiche est ajoutée pendant l'enrichissement, pas de faux « déjà dans ta bibliothèque »", async () => {
+  const { page } = ctx;
+  await openSearch(page, "Broché");
+  const popups = await page.evaluate(async () => {
+    const realApi = window.apiCall;
+    const realPopup = window.showDuplicateBookPopup;
+    let count = 0;
+    window.showDuplicateBookPopup = () => { count += 1; };
+    // Le livre « existe » déjà (il vient d'être ajouté) et l'enrichissement arrive après l'ajout
+    window.state.books = [...(window.state.books || []), { id: 999001, title: "Le bateau de Thésée", status: "À lire", series_name: "", series_volume: null }];
+    window.apiCall = async (action, payload) => {
+      if (action === "enrich_book") {
+        await new Promise((r) => setTimeout(r, 600));
+        return { ok: true, best: { title: "Le bateau de Thésée", author: "Toshiya Higashimoto", genres: [] }, results: [] };
+      }
+      return realApi(action, payload);
+    };
+    window.state.autocompleteResults = [{ title: "Le bateau de Thésée", author: "Toshiya Higashimoto", cover_url: "", is_fr: true }];
+    const p = window.pickAutocompleteSuggestion(0);
+    await new Promise((r) => setTimeout(r, 100));
+    window.resetAddDraft({ render: false }); // = ajout validé pendant l'enrichissement
+    await p;
+    window.apiCall = realApi;
+    window.showDuplicateBookPopup = realPopup;
+    window.state.books = window.state.books.filter((b) => b.id !== 999001);
+    return count;
+  });
+  assert.equal(popups, 0);
+});

@@ -389,6 +389,7 @@ window.openManualBookDraft = function () {
  * aucune donnée du livre précédent (auteur, série, genres, résumé…) ne passe au suivant.
  */
 window.resetAddDraft = function ({ render = true } = {}) {
+  state.addGen = (state.addGen || 0) + 1; // invalide les recherches / enrichissements encore en cours
   state.addFormManualOpen = false;
   state.lastScannedCode = "";
   state.scanNotFound = "";

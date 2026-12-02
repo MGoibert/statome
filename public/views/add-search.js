@@ -613,6 +613,7 @@ window.searchByTitleKeepingCode = async function () {
 window.pickAutocompleteSuggestion = async function (idx) {
   const item = (state.autocompleteResults || [])[idx];
   if (!item) return;
+  const addGen = state.addGen || 0;
   state.autocompleteLoading = false;
   state.autocompleteResults = [];
   state.confirmedDupTitle = "";
@@ -658,6 +659,8 @@ window.pickAutocompleteSuggestion = async function (idx) {
       ? { summary: item.summary || "", genres: item.apple_genres || [], cover_url: preferredCover }
       : null;
     const data = await apiCall("enrich_book", { q: enrichQ, apple_hint: appleHint });
+    // La fiche a été ajoutée ou vidée pendant l'enrichissement : on n'y touche plus (sinon faux « déjà dans ta bibliothèque »)
+    if ((state.addGen || 0) !== addGen) { setAddEnrichBanner(""); return; }
     if (data && data.best) {
       populateDraftFromMeta(mergeEnrichedWithDraft(data.best, item), {
         preserveGraphicSeries: isGroupedGraphic,
@@ -698,6 +701,7 @@ window.pickAutocompleteSuggestion = async function (idx) {
       );
     }
   } catch (e) {
+    if ((state.addGen || 0) !== addGen) { setAddEnrichBanner(""); return; }
     // L'enrichissement a échoué : on garde la fiche telle que choisie, à compléter à la main
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
@@ -711,6 +715,7 @@ window.runExternalSearch = async function () {
   const qEl = document.getElementById("ext-search-q");
   const q = qEl ? qEl.value.trim() : "";
   if (!q) return;
+  const addGen = state.addGen || 0;
   state.extSearchQuery = q;
   state.autocompleteLoading = false;
   state.autocompleteResults = [];
@@ -806,6 +811,7 @@ window.runExternalSearch = async function () {
     renderAddView();
     forceSyncDraftToDom();
     fillDraftCommunityRating();
+    if ((state.addGen || 0) !== addGen) return;
     const existingDup = findExistingLibraryDuplicate(
       state.addDraft.title,
       state.addDraft.isbn,
