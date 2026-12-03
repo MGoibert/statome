@@ -57,3 +57,36 @@ test("story : une carte seule (citation) est redessinée en 1080×1350, puis rev
   await page.evaluate(() => { try { localStorage.removeItem("statome_story_format"); } catch {} });
   assert.deepEqual(errors, []);
 });
+
+test("story : « Partager dans l'ordre » envoie les images dans l'ordre des slides, et le téléchargement groupé aussi", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(() => window.closeModal());
+  // Faux partage (le navigateur de test n'a pas de feuille de partage) et faux téléchargements qui notent l'ordre
+  await page.evaluate(() => {
+    window.__shared = [];
+    window.__downloaded = [];
+    Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true });
+    Object.defineProperty(navigator, "share", { value: async (d) => { window.__shared = (d.files || []).map((f) => f.name); }, configurable: true });
+    const realClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download) { window.__downloaded.push(this.download); return; }
+      return realClick.call(this);
+    };
+  });
+  await page.evaluate(() => window.exportWrapUpStory("month", 1));
+  await page.waitForSelector("#story-carousel-track img", { timeout: 60000 });
+  await page.evaluate(() => window.setStoryFormat("post"));
+  const labels = await page.$$eval("#story-carousel-track img", (els) => els.map((e) => e.alt));
+  await page.evaluate(() => window.shareAllStorySlides());
+  const shared = await page.evaluate(() => window.__shared);
+  assert.equal(shared.length, labels.length);
+  const numbers = (names) => names.map((n) => Number((n.match(/-(\d+)-[a-z-]+-4x5\.png$/) || [])[1]));
+  assert.deepEqual(numbers(shared), numbers(shared).slice().sort((a, b) => a - b), "ordre du partage");
+  assert.deepEqual(numbers(shared), shared.map((_, i) => i + 1), "numérotation continue 1, 2, 3…");
+
+  await page.evaluate(() => window.downloadAllStorySlides());
+  const downloaded = await page.evaluate(() => window.__downloaded);
+  assert.deepEqual(downloaded, shared, "le téléchargement groupé suit le même ordre");
+  await page.evaluate(() => { try { localStorage.removeItem("statome_story_format"); } catch {} });
+  assert.deepEqual(errors, []);
+});

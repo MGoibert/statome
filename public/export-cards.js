@@ -655,7 +655,7 @@
 
     const multiShareHtml = total > 1 ? `
       <div style="display:grid;grid-template-columns:${canShare ? "1fr 1fr" : "1fr"};gap:8px;margin-top:8px;">
-        ${canShare ? `<button class="btn btn-primary" style="padding:10px;font-size:0.84rem;" onclick="window.shareAllStorySlides()">📤 Partager tout (${total} slides)</button>` : ""}
+        ${canShare ? `<button class="btn btn-primary" style="padding:10px;font-size:0.84rem;" onclick="window.shareAllStorySlides()">📤 Partager dans l'ordre (${total})</button>` : ""}
         <button class="btn" style="padding:10px;font-size:0.84rem;" onclick="window.downloadAllStorySlides()">⬇️ Tout télécharger (${total})</button>
       </div>
     ` : "";
@@ -683,7 +683,7 @@
         <button class="btn ${!canShare && total === 1 ? "btn-primary" : ""}" style="padding:9px;font-size:0.82rem;" onclick="window.downloadCurrentStorySlide()">⬇️ ${total > 1 ? "Télécharger cette slide" : "Télécharger PNG"}</button>
       </div>
       <div style="font-size:0.72rem;color:var(--muted);text-align:center;margin-top:7px;">
-        ${total > 1 ? "👈 Glisse horizontalement pour parcourir les slides • " : ""}${carouselFormat === "post" ? "1080×1350 (4:5) : publication ou carrousel du fil Instagram." : "1080×1920 (9:16) : Story Instagram, TikTok, Reels."}
+        ${total > 1 ? (canShare ? "Pour Instagram : « Partager dans l'ordre », puis choisis Instagram dans la liste. Les images partent dans l'ordre des slides. " : "Les images se téléchargent dans l'ordre des slides, une par une. ") + "👈 Glisse pour parcourir • " : ""}${carouselFormat === "post" ? "1080×1350 (4:5) : publication ou carrousel du fil Instagram." : "1080×1920 (9:16) : Story Instagram, TikTok, Reels."}
       </div>
     `, { replaceTop: true });
   }
@@ -747,10 +747,13 @@
     if (s) triggerBlobDownload(s.blob, s.filename);
   };
 
-  window.downloadAllStorySlides = function () {
-    carouselSlides.forEach((s, i) => {
-      setTimeout(() => triggerBlobDownload(s.blob, s.filename), i * 300);
-    });
+  // Téléchargements l'un après l'autre, dans l'ordre des slides : la galerie du téléphone classe les images par date
+  // d'enregistrement, donc un envoi simultané les mélangeait.
+  window.downloadAllStorySlides = async function () {
+    for (const s of carouselSlides) {
+      triggerBlobDownload(s.blob, s.filename);
+      await new Promise((r) => setTimeout(r, 900));
+    }
   };
 
   window.shareCurrentStorySlide = async function () {
