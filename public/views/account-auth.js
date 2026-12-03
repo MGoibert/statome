@@ -6,6 +6,8 @@
 // 6. AUTHENTIFICATION & ESPACES UTILISATEURS ISOLÉS
 // ==========================================
 function showAppShell(authenticated) {
+  // Une personne connectée n'a plus besoin de la page de présentation à sa prochaine visite
+  if (authenticated) { try { localStorage.setItem("statome_returning", "1"); } catch {} }
   const authEl = document.getElementById("view-auth");
   const viewsEl = document.getElementById("app-views");
   const navEl = document.getElementById("bottom-nav");
@@ -135,12 +137,31 @@ function renderAuthView(statusObj = null) {
           ✨ Créer mon espace Bêta-Testeur
         </button>
       `}
-      <div style="text-align:center;margin-top:16px;">
+      <div style="text-align:center;margin-top:16px;display:flex;flex-direction:column;gap:6px;">
+        <a href="#" onclick="event.preventDefault();window.backToLanding();" style="font-size:0.78rem;color:var(--muted);">← Découvrir StaTome</a>
         <a href="#" onclick="event.preventDefault();window.openLegalModal();" style="font-size:0.78rem;color:var(--muted);">Confidentialité & mentions légales</a>
       </div>
     </div>
   `;
 }
+
+// Page de présentation → écran de connexion (ou d'inscription sur invitation) et retour
+window.showLogin = function (mode = "login") {
+  document.documentElement.classList.add("no-landing");
+  try { history.replaceState(null, "", "#connexion"); } catch {}
+  authScreenMode = mode === "register" ? "register" : "login";
+  renderAuthView();
+  window.scrollTo({ top: 0 });
+  const field = document.getElementById(authScreenMode === "register" ? "reg-code" : "login-email");
+  if (field) field.focus({ preventScroll: true });
+};
+
+window.backToLanding = function () {
+  try { localStorage.removeItem("statome_returning"); } catch {}
+  try { history.replaceState(null, "", location.pathname); } catch {}
+  document.documentElement.classList.remove("no-landing");
+  window.scrollTo({ top: 0 });
+};
 
 window.setAuthScreenMode = function (m) {
   authScreenMode = m;

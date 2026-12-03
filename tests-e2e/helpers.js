@@ -24,7 +24,8 @@ export async function launch() {
 export async function login(page, email = "demo@statome.test", password = "demo-statome-1") {
   await page.goto(BASE_URL, { waitUntil: "networkidle0" });
   await page.evaluate(() => localStorage.clear());
-  await page.goto(BASE_URL, { waitUntil: "networkidle0" });
+  // « ?connexion » passe la page de présentation et ouvre directement l'écran de connexion
+  await page.goto(`${BASE_URL}/?connexion`, { waitUntil: "networkidle0" });
   await page.waitForSelector("#login-email");
   await page.type("#login-email", email);
   await page.type("#login-pass", password);

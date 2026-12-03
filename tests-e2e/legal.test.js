@@ -11,8 +11,9 @@ test("page Confidentialité & mentions légales accessible avant connexion (et d
   await page.goto(BASE_URL, { waitUntil: "networkidle0" });
   await page.evaluate(() => localStorage.clear());
   await page.goto(BASE_URL, { waitUntil: "networkidle0" });
-  await page.waitForSelector("#login-email");
-  await page.evaluate(() => [...document.querySelectorAll("a")].find((a) => /Confidentialité/.test(a.textContent)).click());
+  // Visiteur : la page de présentation affiche déjà le lien vers les mentions légales
+  await page.waitForSelector("#landing .landing-foot a");
+  await page.evaluate(() => [...document.querySelectorAll("#landing a")].find((a) => /Confidentialité/.test(a.textContent)).click());
   await page.waitForSelector("#app-modal[open] .legal-text");
   const txt = await page.$eval(".legal-text", (el) => el.innerText);
   for (const s of ["Éditeur", "Hébergement", "Cloudflare Web Analytics", "RGPD", "Cookies"]) assert.ok(txt.includes(s), s);

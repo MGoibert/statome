@@ -439,8 +439,11 @@
 
     ctx.textAlign = "right";
     ctx.fillStyle = "#94A3B8";
-    ctx.font = "500 26px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(subtitle, STORY_W - 80, h - 72);
+    ctx.font = "500 25px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(subtitle, STORY_W - 80, h - 90);
+    ctx.fillStyle = "#A5B4FC";
+    ctx.font = "700 29px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText("statome.com", STORY_W - 80, h - 50);
     ctx.restore();
   }
 

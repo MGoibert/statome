@@ -10,7 +10,7 @@ test("connexion : chaque libellé est relié à son champ", async () => {
   const { page } = ctx;
   await page.goto(BASE_URL, { waitUntil: "networkidle0" });
   await page.evaluate(() => localStorage.clear());
-  await page.goto(BASE_URL, { waitUntil: "networkidle0" });
+  await page.goto(`${BASE_URL}/?connexion`, { waitUntil: "networkidle0" });
   await page.waitForSelector("#login-email");
   await wait(100);
   const linked = await page.evaluate(() => [...document.querySelectorAll("label")].filter((l) => l.control).map((l) => l.control.id));

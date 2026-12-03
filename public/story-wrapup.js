@@ -209,7 +209,8 @@
       ctx.restore();
     }
     text(ctx, "StaTome", logo ? 146 : 70, H - 76, { size: 40, weight: 900 });
-    text(ctx, right, W - 70, H - 76, { size: 28, weight: 600, color: "#94A3B8", align: "right" });
+    text(ctx, right, W - 70, H - 96, { size: 27, weight: 600, color: "#94A3B8", align: "right" });
+    text(ctx, "statome.com", W - 70, H - 52, { size: 30, weight: 800, color: "#A5B4FC", align: "right" });
   }
 
   function gradientText(ctx, str, x, y, size, t) {
