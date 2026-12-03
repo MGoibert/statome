@@ -14,6 +14,19 @@ await wait(6000);
 await page.evaluate(() => {
   for (const b of window.state.books) b.cover_url = "";
   for (const s of window.state.sessions) s.book_cover = "";
+  // Compte de démonstration présentable : un prénom courant et une semaine de lecture régulière (en mémoire seulement)
+  const user = JSON.parse(localStorage.getItem("statome_auth_user_v1") || "{}");
+  user.name = "Camille";
+  localStorage.setItem("statome_auth_user_v1", JSON.stringify(user));
+  const tpl = window.state.sessions[0];
+  const book = window.state.books.find((b) => b.status === "En cours") || window.state.books[0];
+  for (let k = 0; k < 7; k++) {
+    if (k === 3) continue;
+    const d = new Date();
+    d.setDate(d.getDate() - k);
+    d.setHours(20, 30, 0, 0);
+    window.state.sessions.push({ ...tpl, id: 900000 + k, book_id: book.id, book_title: book.title, start_time: d.toISOString(), end_time: new Date(d.getTime() + 40 * 60000).toISOString(), duration_minutes: 40 + k * 4, pages_read: 24 + k * 3 });
+  }
 });
 const shoot = async (name, fn) => {
   await page.evaluate(() => window.closeModal && window.closeModal());

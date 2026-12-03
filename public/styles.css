@@ -2282,6 +2282,7 @@ button.sync-badge {
 html:not(.no-landing) #view-auth,
 html:not(.no-landing) #app-views,
 html:not(.no-landing) #bottom-nav,
+html:not(.no-landing) .topbar,
 html:not(.no-landing) #sync-badge,
 html:not(.no-landing) #account-btn { display: none !important; }
 
@@ -2310,7 +2311,7 @@ html:not(.no-landing) #account-btn { display: none !important; }
 }
 .landing-shots figcaption { margin-top: 8px; font-size: 0.78rem; color: var(--muted); }
 
-.landing-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.landing-features { list-style: none; margin: 30px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .landing-features li {
   display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: var(--radius);
   background: var(--bg-card); border: 1px solid var(--border);
@@ -2322,9 +2323,6 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .landing-features b { display: block; font-size: 0.95rem; margin-bottom: 3px; }
 .landing-features span { font-size: 0.84rem; color: var(--muted); line-height: 1.45; }
 
-.landing-install { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.landing-install > div { padding: 14px; border-radius: var(--radius); background: var(--bg-card); border: 1px solid var(--border); }
-.landing-install p { margin: 6px 0 0; font-size: 0.86rem; color: #cbd5e1; line-height: 1.5; }
 .nowrap { white-space: nowrap; }
 
 .landing-faq { margin-top: 28px; }

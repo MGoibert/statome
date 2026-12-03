@@ -117,8 +117,15 @@
       ctx.fillRect(x, y, w, h);
       ctx.fillStyle = "rgba(255,255,255,0.92)";
       ctx.textAlign = "center";
-      font(ctx, 800, Math.max(18, Math.round(w * 0.13)));
-      window.STORY_KIT.wrapText(ctx, title || "", x + w / 2, y + h / 2 - 10, w - 24, Math.max(22, Math.round(w * 0.16)), 4);
+      if (w < 90) {
+        // Trop petite pour un titre lisible : les initiales des mots significatifs
+        const initials = String(title || "").split(/\s+/).filter((t) => t.length > 2 || /^\d+$/.test(t)).map((t) => t[0]).join("").slice(0, 3).toUpperCase() || String(title || "").slice(0, 2).toUpperCase();
+        font(ctx, 800, Math.round(w * 0.38));
+        ctx.fillText(initials, x + w / 2, y + h / 2 + Math.round(w * 0.13));
+      } else {
+        font(ctx, 800, Math.max(18, Math.round(w * 0.13)));
+        window.STORY_KIT.wrapText(ctx, title || "", x + w / 2, y + h / 2 - 10, w - 24, Math.max(22, Math.round(w * 0.16)), 4);
+      }
     }
     ctx.restore();
     ctx.save();
