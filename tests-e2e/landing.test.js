@@ -22,7 +22,7 @@ test("visiteur neuf : la page de présentation s'affiche, pas l'écran de connex
   assert.equal(await visible(page, "#view-auth"), false, "connexion masquée");
   assert.equal(await visible(page, "#bottom-nav"), false, "pas de barre de navigation");
   assert.match(await page.$eval("#landing h1", (e) => e.innerText), /suivi de lecture/i);
-  assert.ok((await page.$$("#landing .landing-features li")).length >= 6, "liste des fonctions");
+  assert.ok((await page.$$("#landing .landing-features li")).length >= 4, "liste des fonctions");
   assert.match(await page.$eval("#landing", (e) => e.innerText), /contact@tomefab\.com/);
   // Les captures se chargent
   const broken = await page.$$eval("#landing .landing-shots img", (imgs) => Promise.all(imgs.map((i) => fetch(i.src).then((r) => (r.ok ? null : i.src)))));

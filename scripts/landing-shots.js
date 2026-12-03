@@ -22,7 +22,6 @@ const shoot = async (name, fn) => {
   await page.screenshot({ path: `${OUT}/${name}.webp`, type: "webp", quality: 82 });
 };
 await shoot("lecture", () => window.switchTab("reading"));
-await shoot("bibliotheque", () => window.switchTab("library"));
 await shoot("stats", () => { window.switchTab("stats"); window.setStatsSubTab("summary"); });
 
 // Bilan du mois (publication 4:5) : l'image de la première slide
