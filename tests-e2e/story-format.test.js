@@ -22,12 +22,38 @@ test("story : le choix « Publication 4:5 » donne des images 1080×1350 (Instag
 
   await page.evaluate(() => window.setStoryFormat("post"));
   assert.deepEqual(await sizeOfFirst(), [1080, 1350]);
-  assert.equal(await page.$$eval("#story-carousel-track img", (els) => els.length), 4, "toutes les slides sont converties");
+  // En 4:5 les images sont redessinées (et réparties sur davantage de slides), pas seulement réduites
+  const count = await page.$$eval("#story-carousel-track img", (els) => els.length);
+  assert.ok(count >= 6 && count <= 7, `slides 4:5 : ${count}`);
+  const allSizes = await page.$$eval("#story-carousel-track img", (els) => els.map((e) => [e.naturalWidth, e.naturalHeight]));
+  assert.ok(allSizes.every(([w, h]) => w === 1080 && h === 1350), JSON.stringify(allSizes));
+  const names = await page.evaluate(() => window.STORY_KIT && true);
+  assert.ok(names);
   const pressed = await page.$$eval('[aria-label="Format de l\'image"] button', (b) => b.map((x) => x.getAttribute("aria-pressed")));
   assert.deepEqual(pressed, ["false", "true"]);
 
   await page.evaluate(() => window.setStoryFormat("story"));
   assert.deepEqual(await sizeOfFirst(), [1080, 1920]);
+  await page.evaluate(() => { try { localStorage.removeItem("statome_story_format"); } catch {} });
+  assert.deepEqual(errors, []);
+});
+
+test("story : une carte seule (citation) est redessinée en 1080×1350, puis revient en 1080×1920", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(() => { try { localStorage.removeItem("statome_story_format"); } catch {} });
+  await page.evaluate(() => window.closeModal());
+  await page.evaluate(() => {
+    const b = window.state.books[0];
+    window.state.notes = [{ id: "local-test", book_id: b.id, page_number: 12, note_type: "Citation", content: "Une phrase de test, assez longue pour occuper plusieurs lignes de la carte et vérifier que la taille du texte s'adapte à la place disponible." }];
+    return window.exportQuoteStory("local-test");
+  });
+  await page.waitForSelector("#story-carousel-track img", { timeout: 60000 });
+  const size = () => page.$eval("#story-carousel-track img", (e) => [e.naturalWidth, e.naturalHeight]);
+  assert.deepEqual(await size(), [1080, 1920]);
+  await page.evaluate(() => window.setStoryFormat("post"));
+  assert.deepEqual(await size(), [1080, 1350]);
+  await page.evaluate(() => window.setStoryFormat("story"));
+  assert.deepEqual(await size(), [1080, 1920]);
   await page.evaluate(() => { try { localStorage.removeItem("statome_story_format"); } catch {} });
   assert.deepEqual(errors, []);
 });

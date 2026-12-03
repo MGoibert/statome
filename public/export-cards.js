@@ -312,32 +312,32 @@
     });
   }
 
-  function createStoryCanvas() {
+  function createStoryCanvas(h = STORY_H) {
     const canvas = document.createElement("canvas");
     canvas.width = STORY_W;
-    canvas.height = STORY_H;
+    canvas.height = h;
     const ctx = canvas.getContext("2d");
 
     // Fond premium dégradé sombre StaTome
-    const bg = ctx.createLinearGradient(0, 0, STORY_W, STORY_H);
+    const bg = ctx.createLinearGradient(0, 0, STORY_W, h);
     bg.addColorStop(0, "#0B1120");
     bg.addColorStop(0.5, "#111A33");
     bg.addColorStop(1, "#090E1C");
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, STORY_W, STORY_H);
+    ctx.fillRect(0, 0, STORY_W, h);
 
     // Halos lumineux subtils
     const glow1 = ctx.createRadialGradient(180, 220, 20, 180, 220, 520);
     glow1.addColorStop(0, "rgba(99, 102, 241, 0.24)");
     glow1.addColorStop(1, "rgba(99, 102, 241, 0)");
     ctx.fillStyle = glow1;
-    ctx.fillRect(0, 0, STORY_W, STORY_H);
+    ctx.fillRect(0, 0, STORY_W, h);
 
-    const glow2 = ctx.createRadialGradient(900, 1650, 20, 900, 1650, 560);
+    const glow2 = ctx.createRadialGradient(900, h - 270, 20, 900, h - 270, 560);
     glow2.addColorStop(0, "rgba(56, 189, 248, 0.16)");
     glow2.addColorStop(1, "rgba(56, 189, 248, 0)");
     ctx.fillStyle = glow2;
-    ctx.fillRect(0, 0, STORY_W, STORY_H);
+    ctx.fillRect(0, 0, STORY_W, h);
 
     return { canvas, ctx };
   }
@@ -423,24 +423,24 @@
     return curY;
   }
 
-  function drawBrandFooter(ctx, subtitle = "Mon suivi de lecture") {
+  function drawBrandFooter(ctx, subtitle = "Mon suivi de lecture", h = STORY_H) {
     ctx.save();
     ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(80, STORY_H - 135);
-    ctx.lineTo(STORY_W - 80, STORY_H - 135);
+    ctx.moveTo(80, h - 135);
+    ctx.lineTo(STORY_W - 80, h - 135);
     ctx.stroke();
 
     ctx.textAlign = "left";
     ctx.fillStyle = "#F8FAFC";
     ctx.font = "800 34px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText("📖 StaTome", 80, STORY_H - 72);
+    ctx.fillText("📖 StaTome", 80, h - 72);
 
     ctx.textAlign = "right";
     ctx.fillStyle = "#94A3B8";
     ctx.font = "500 26px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(subtitle, STORY_W - 80, STORY_H - 72);
+    ctx.fillText(subtitle, STORY_W - 80, h - 72);
     ctx.restore();
   }
 
@@ -518,6 +518,7 @@
   let carouselSources = []; // [{ label, canvas, filename }] toujours au format Story d'origine (1080×1920)
   let carouselIdx = 0;
   let carouselModalTitle = "Story";
+  let carouselRender = null; // (format) => slides : redessine les images pour ce format ; sinon repli « image entière sur fond flou »
 
   // Formats d'export : la Story (9:16) pour Instagram / TikTok, la publication du fil Instagram (4:5, rectangle vertical)
   const POST_W = 1080;
@@ -571,10 +572,10 @@
   async function buildCarouselSlides() {
     carouselSlides = await Promise.all(
       carouselSources.map(async (s) => {
-        const canvas = carouselFormat === "post" ? toPostCanvas(s.canvas) : s.canvas;
+        const canvas = carouselFormat === "post" && !carouselRender ? toPostCanvas(s.canvas) : s.canvas;
         return {
           label: s.label || "Slide",
-          filename: carouselFormat === "post" ? String(s.filename).replace(/\.png$/i, "-4x5.png") : s.filename,
+          filename: carouselFormat === "post" && !carouselRender ? String(s.filename).replace(/\.png$/i, "-4x5.png") : s.filename,
           dataUrl: canvas.toDataURL("image/png"),
           blob: await canvasToBlobAsync(canvas)
         };
@@ -587,9 +588,15 @@
     if (next === carouselFormat) return;
     carouselFormat = next;
     try { localStorage.setItem(FORMAT_KEY, next); } catch {}
+    if (carouselRender) {
+      const raw = await carouselRender(next);
+      carouselSources = raw.map((x) => ({ label: x.label || "Slide", filename: x.filename || "statome-story.png", canvas: x.canvas }));
+      carouselIdx = Math.min(carouselIdx, carouselSources.length - 1);
+    }
     await buildCarouselSlides();
     renderCarouselModalBody();
   };
+  window.getStoryFormat = () => carouselFormat;
 
   function canvasToBlobAsync(canvas) {
     return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
@@ -681,16 +688,30 @@
     `, { replaceTop: true });
   }
 
-  async function openStoryCarouselModal(rawSlides, title) {
+  async function openStoryCarouselModal(rawSlides, title, renderFn = null) {
     carouselModalTitle = title || "Carrousel Story";
+    carouselRender = typeof renderFn === "function" ? renderFn : null;
     carouselIdx = 0;
     carouselSources = rawSlides.map((s) => ({ label: s.label || "Slide", filename: s.filename || "statome-story.png", canvas: s.canvas }));
     await buildCarouselSlides();
     renderCarouselModalBody();
   }
 
-  async function openStoryPreviewModal(canvas, title, filename) {
-    await openStoryCarouselModal([{ label: title, canvas, filename }], title);
+  /** Ouvre la fenêtre d'export avec des images dessinées pour le format choisi (Story 9:16 ou publication 4:5). */
+  async function openStorySlides(build, title) {
+    await openStoryCarouselModal(await build(carouselFormat), title, async (fmt) => build(fmt));
+  }
+
+  /** Nombre de lignes qu'occuperait un texte une fois coupé à la largeur donnée (même découpe que wrapText). */
+  function countWrapLines(ctx, text, maxWidth) {
+    const words = String(text || "").split(/\s+/).filter(Boolean);
+    let line = "";
+    let n = words.length ? 1 : 0;
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx.measureText(test).width > maxWidth && line) { n++; line = w; } else { line = test; }
+    }
+    return n;
   }
 
   window.setStorySlide = function (idx) {
@@ -814,72 +835,78 @@
       })
     );
 
-    const { canvas, ctx } = createStoryCanvas();
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#818CF8";
-    ctx.font = "700 30px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText("CALENDRIER DE LECTURE", STORY_W / 2, 130);
+    const build = (fmt) => {
+      const post = fmt === "post";
+        const H = post ? POST_H : STORY_H;
+        const { canvas, ctx } = createStoryCanvas(H);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#818CF8";
+      ctx.font = "700 30px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText("CALENDRIER DE LECTURE", STORY_W / 2, post ? 100 : 130);
 
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 68px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(`${mName} ${year}`, STORY_W / 2, 215);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = "800 68px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(`${mName} ${year}`, STORY_W / 2, post ? 176 : 215);
 
-    const activeDays = Object.keys(dayCoverMap).length;
-    ctx.fillStyle = "#94A3B8";
-    ctx.font = "600 30px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(`${activeDays} jours lus • ${totPages} pages • ${Math.round((totMins / 60) * 10) / 10} h`, STORY_W / 2, 275);
+      const activeDays = Object.keys(dayCoverMap).length;
+      ctx.fillStyle = "#94A3B8";
+      ctx.font = "600 30px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(`${activeDays} jours lus • ${totPages} pages • ${Math.round((totMins / 60) * 10) / 10} h`, STORY_W / 2, post ? 232 : 275);
 
-    const padX = 56;
-    const gap = 12;
-    const cellW = Math.floor((STORY_W - padX * 2 - gap * 6) / 7);
-    const cellH = 195;
-    const startY = 365;
-    const headers = ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"];
+      const padX = 56;
+      const gap = post ? 10 : 12;
+      const cellW = Math.floor((STORY_W - padX * 2 - gap * 6) / 7);
+      const rows = Math.ceil((firstDow + daysInMonth) / 7);
+      const startY = post ? 318 : 365;
+      const cellH = post ? Math.min(160, Math.floor((H - 160 - startY - (rows - 1) * gap) / rows)) : 195;
+      const headers = ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"];
 
-    ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillStyle = "#64748B";
-    headers.forEach((h, i) => {
-      ctx.fillText(h, padX + i * (cellW + gap) + cellW / 2, startY - 22);
-    });
+      ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillStyle = "#64748B";
+      headers.forEach((h, i) => {
+        ctx.fillText(h, padX + i * (cellW + gap) + cellW / 2, startY - (post ? 16 : 22));
+      });
 
-    for (let d = 1; d <= daysInMonth; d++) {
-      const idx = firstDow + (d - 1);
-      const col = idx % 7;
-      const row = Math.floor(idx / 7);
-      const x = padX + col * (cellW + gap);
-      const y = startY + row * (cellH + gap);
+      for (let d = 1; d <= daysInMonth; d++) {
+        const idx = firstDow + (d - 1);
+        const col = idx % 7;
+        const row = Math.floor(idx / 7);
+        const x = padX + col * (cellW + gap);
+        const y = startY + row * (cellH + gap);
 
-      const info = dayCoverMap[d];
-      if (info && info.cover && imgCache[info.cover]) {
-        drawCoverFit(ctx, imgCache[info.cover], x, y, cellW, cellH, 12, info.title);
-      } else {
-        drawRoundedRect(ctx, x, y, cellW, cellH, 12);
-        ctx.fillStyle = info ? "rgba(99,102,241,0.22)" : "rgba(30,41,59,0.55)";
-        ctx.fill();
-        ctx.strokeStyle = info ? "rgba(129,140,248,0.5)" : "rgba(148,163,184,0.14)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        if (info) {
-          ctx.fillStyle = "#E2E8F0";
-          ctx.font = "600 20px -apple-system, BlinkMacSystemFont, sans-serif";
-          wrapText(ctx, info.title, x + cellW / 2, y + cellH / 2, cellW - 14, 24, 3);
+        const info = dayCoverMap[d];
+        if (info && info.cover && imgCache[info.cover]) {
+          drawCoverFit(ctx, imgCache[info.cover], x, y, cellW, cellH, 12, info.title);
+        } else {
+          drawRoundedRect(ctx, x, y, cellW, cellH, 12);
+          ctx.fillStyle = info ? "rgba(99,102,241,0.22)" : "rgba(30,41,59,0.55)";
+          ctx.fill();
+          ctx.strokeStyle = info ? "rgba(129,140,248,0.5)" : "rgba(148,163,184,0.14)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          if (info) {
+            ctx.fillStyle = "#E2E8F0";
+            ctx.font = "600 20px -apple-system, BlinkMacSystemFont, sans-serif";
+            wrapText(ctx, info.title, x + cellW / 2, y + cellH / 2, cellW - 14, 24, 3);
+          }
         }
+
+        // Pastille numéro du jour
+        ctx.save();
+        drawRoundedRect(ctx, x + 6, y + 6, 36, 30, 8);
+        ctx.fillStyle = "rgba(11,17,32,0.78)";
+        ctx.fill();
+        ctx.fillStyle = "#F8FAFC";
+        ctx.font = "700 20px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(String(d), x + 24, y + 28);
+        ctx.restore();
       }
 
-      // Pastille numéro du jour
-      ctx.save();
-      drawRoundedRect(ctx, x + 6, y + 6, 36, 30, 8);
-      ctx.fillStyle = "rgba(11,17,32,0.78)";
-      ctx.fill();
-      ctx.fillStyle = "#F8FAFC";
-      ctx.font = "700 20px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(String(d), x + 24, y + 28);
-      ctx.restore();
-    }
-
-    drawBrandFooter(ctx, `Calendrier ${mName} ${year}`);
-    openStoryPreviewModal(canvas, `Calendrier ${mName} ${year}`, `statome-calendrier-${year}-${monthIdx + 1}.png`);
+      drawBrandFooter(ctx, `Calendrier ${mName} ${year}`, H);
+      return [{ label: `Calendrier ${mName} ${year}`, canvas, filename: `statome-calendrier-${year}-${monthIdx + 1}${post ? "-4x5" : ""}.png` }];
+    };
+    await openStorySlides(build, `Calendrier ${mName} ${year}`);
   };
 
   // ==========================================
@@ -893,7 +920,9 @@
     drawRoundedRect,
     wrapText,
     openStoryCarouselModal,
-    showExportLoading
+    showExportLoading,
+    getFormat: () => carouselFormat,
+    POST_H
   };
 
   // ==========================================
@@ -906,35 +935,6 @@
     showExportLoading(`Fiche Avis : ${book.title}`);
 
     const coverImg = await loadCoverImage(book.cover_url);
-    const { canvas, ctx } = createStoryCanvas();
-
-    // Couverture centrée en haut
-    drawCoverFit(ctx, coverImg, (STORY_W - 290) / 2, 105, 290, 435, 20, book.title);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 50px -apple-system, BlinkMacSystemFont, sans-serif";
-    const afterTitleY = wrapText(ctx, book.title, STORY_W / 2, 605, 920, 58, 2);
-
-    ctx.fillStyle = "#94A3B8";
-    ctx.font = "600 32px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(book.author || "", STORY_W / 2, afterTitleY + 6);
-
-    // Note globale
-    const gNote = Number(book.rating_global || 0);
-    if (gNote > 0) {
-      drawRoundedRect(ctx, STORY_W / 2 - 140, afterTitleY + 34, 280, 68, 34);
-      ctx.fillStyle = "rgba(251, 191, 36, 0.18)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.fillStyle = "#FBBF24";
-      ctx.font = "800 38px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(`★ ${gNote} / 5`, STORY_W / 2, afterTitleY + 81);
-    }
-
-    // Radar 6 critères
     const radarLabels = ["Global", "Intrigue", "Persos", "Worldb.", "Plume", "Rythme"];
     const radarValues = [
       book.rating_global || 0,
@@ -944,30 +944,153 @@
       book.rating_writing || 0,
       book.rating_pacing || 0
     ];
-    drawRadarPolygon(ctx, STORY_W / 2, 1075, 225, radarLabels, radarValues);
+    const gNote = Number(book.rating_global || 0);
+    const review = book.final_review && book.final_review.trim() ? book.final_review.trim() : "";
 
-    // Avis écrit si présent
-    if (book.final_review && book.final_review.trim()) {
-      const rY = 1430;
-      drawRoundedRect(ctx, 80, rY, STORY_W - 160, 290, 24);
-      ctx.fillStyle = "rgba(30,41,59,0.78)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(148,163,184,0.22)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    // Story 9:16 : tout sur une seule image
+    const buildStory = () => {
+      const { canvas, ctx } = createStoryCanvas();
+      // Couverture centrée en haut
+      drawCoverFit(ctx, coverImg, (STORY_W - 290) / 2, 105, 290, 435, 20, book.title);
 
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#818CF8";
-      ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText("MON AVIS", 120, rY + 52);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = "800 50px -apple-system, BlinkMacSystemFont, sans-serif";
+      const afterTitleY = wrapText(ctx, book.title, STORY_W / 2, 605, 920, 58, 2);
 
-      ctx.fillStyle = "#E2E8F0";
-      ctx.font = "italic 30px Georgia, serif";
-      wrapText(ctx, `« ${book.final_review.trim()} »`, 120, rY + 106, STORY_W - 240, 42, 4);
-    }
+      ctx.fillStyle = "#94A3B8";
+      ctx.font = "600 32px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(book.author || "", STORY_W / 2, afterTitleY + 6);
 
-    drawBrandFooter(ctx, "Fiche Avis & Radar");
-    openStoryPreviewModal(canvas, `Avis : ${book.title}`, `statome-avis-${book.id}.png`);
+      // Note globale
+      const gNote = Number(book.rating_global || 0);
+      if (gNote > 0) {
+        drawRoundedRect(ctx, STORY_W / 2 - 140, afterTitleY + 34, 280, 68, 34);
+        ctx.fillStyle = "rgba(251, 191, 36, 0.18)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = "#FBBF24";
+        ctx.font = "800 38px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText(`★ ${gNote} / 5`, STORY_W / 2, afterTitleY + 81);
+      }
+
+      // Radar 6 critères
+      const radarLabels = ["Global", "Intrigue", "Persos", "Worldb.", "Plume", "Rythme"];
+      const radarValues = [
+        book.rating_global || 0,
+        book.rating_plot || 0,
+        book.rating_chars || 0,
+        book.rating_world || 0,
+        book.rating_writing || 0,
+        book.rating_pacing || 0
+      ];
+      drawRadarPolygon(ctx, STORY_W / 2, 1075, 225, radarLabels, radarValues);
+
+      // Avis écrit si présent
+      if (book.final_review && book.final_review.trim()) {
+        const rY = 1430;
+        drawRoundedRect(ctx, 80, rY, STORY_W - 160, 290, 24);
+        ctx.fillStyle = "rgba(30,41,59,0.78)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(148,163,184,0.22)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#818CF8";
+        ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText("MON AVIS", 120, rY + 52);
+
+        ctx.fillStyle = "#E2E8F0";
+        ctx.font = "italic 30px Georgia, serif";
+        wrapText(ctx, `« ${book.final_review.trim()} »`, 120, rY + 106, STORY_W - 240, 42, 4);
+      }
+
+
+      drawBrandFooter(ctx, "Fiche Avis & Radar");
+      return [{ label: `Avis : ${book.title}`, canvas, filename: `statome-avis-${book.id}.png` }];
+    };
+
+    // Publication 4:5 : couverture, titre, note et radar sur la première image ; l'avis écrit sur une seconde
+    const buildPost = () => {
+      const H = POST_H;
+      const slides = [];
+      {
+        const { canvas, ctx } = createStoryCanvas(H);
+        drawCoverFit(ctx, coverImg, (STORY_W - 230) / 2, 60, 230, 345, 20, book.title);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#F8FAFC";
+        ctx.font = "800 46px -apple-system, BlinkMacSystemFont, sans-serif";
+        const afterTitleY = wrapText(ctx, book.title, STORY_W / 2, 462, 920, 54, 2);
+        ctx.fillStyle = "#94A3B8";
+        ctx.font = "600 30px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText(book.author || "", STORY_W / 2, afterTitleY + 4);
+        let bottom = afterTitleY + 24;
+        if (gNote > 0) {
+          drawRoundedRect(ctx, STORY_W / 2 - 130, afterTitleY + 26, 260, 60, 30);
+          ctx.fillStyle = "rgba(251, 191, 36, 0.18)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.fillStyle = "#FBBF24";
+          ctx.font = "800 34px -apple-system, BlinkMacSystemFont, sans-serif";
+          ctx.fillText(`★ ${gNote} / 5`, STORY_W / 2, afterTitleY + 68);
+          bottom = afterTitleY + 86;
+        }
+        // Le radar occupe tout l'espace restant (les étiquettes dépassent d'environ 75 px de chaque côté)
+        const top = bottom + 14;
+        const free = H - 150 - top;
+        const radius = Math.max(90, Math.min(175, Math.floor(free / 2) - 76));
+        drawRadarPolygon(ctx, STORY_W / 2, top + free / 2, radius, radarLabels, radarValues);
+        drawBrandFooter(ctx, "Fiche Avis & Radar", H);
+        slides.push({ label: `Avis : ${book.title}`, canvas, filename: `statome-avis-${book.id}-1-4x5.png` });
+      }
+      if (review) {
+        const { canvas, ctx } = createStoryCanvas(H);
+        drawCoverFit(ctx, coverImg, 80, 80, 130, 195, 14, book.title);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#F8FAFC";
+        ctx.font = "800 38px -apple-system, BlinkMacSystemFont, sans-serif";
+        const afterTitle = wrapText(ctx, book.title, 245, 130, 755, 46, 2);
+        ctx.fillStyle = "#94A3B8";
+        ctx.font = "600 28px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText(book.author || "", 245, afterTitle + 6);
+        if (gNote > 0) {
+          ctx.fillStyle = "#FBBF24";
+          ctx.font = "800 30px -apple-system, BlinkMacSystemFont, sans-serif";
+          ctx.fillText(`★ ${gNote} / 5`, 245, afterTitle + 46);
+        }
+        const cardY = 330, cardH = H - 150 - cardY - 10;
+        drawRoundedRect(ctx, 80, cardY, STORY_W - 160, cardH, 28);
+        ctx.fillStyle = "rgba(30,41,59,0.78)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(148,163,184,0.22)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#818CF8";
+        ctx.font = "700 26px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText("MON AVIS", 125, cardY + 66);
+        const text = `« ${review} »`;
+        // Plus gros caractère qui tient dans la carte
+        const areaW = STORY_W - 250, areaH = cardH - 150;
+        let fs = 40;
+        for (; fs > 26; fs -= 2) {
+          ctx.font = `italic ${fs}px Georgia, serif`;
+          if (countWrapLines(ctx, text, areaW) * Math.round(fs * 1.42) <= areaH) break;
+        }
+        ctx.font = `italic ${fs}px Georgia, serif`;
+        ctx.fillStyle = "#E2E8F0";
+        wrapText(ctx, text, 125, cardY + 130, areaW, Math.round(fs * 1.42), Math.max(3, Math.floor(areaH / Math.round(fs * 1.42))));
+        drawBrandFooter(ctx, "Mon avis", H);
+        slides.push({ label: "Mon avis", canvas, filename: `statome-avis-${book.id}-2-4x5.png` });
+      }
+      return slides;
+    };
+
+    await openStorySlides(async (fmt) => (fmt === "post" ? buildPost() : buildStory()), `Avis : ${book.title}`);
   };
 
   // ==========================================
@@ -982,48 +1105,65 @@
 
     showExportLoading("Carte Citation");
     const coverImg = await loadCoverImage(book.cover_url);
-    const { canvas, ctx } = createStoryCanvas();
+    const build = (fmt) => {
+      const post = fmt === "post";
+      const H = post ? POST_H : STORY_H;
+      const { canvas, ctx } = createStoryCanvas(H);
 
-    // Guillemet décoratif
-    ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(129, 140, 248, 0.32)";
-    ctx.font = "800 220px Georgia, serif";
-    ctx.fillText("“", STORY_W / 2, 340);
+      // Guillemet décoratif
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(129, 140, 248, 0.32)";
+      ctx.font = `800 ${post ? 170 : 220}px Georgia, serif`;
+      ctx.fillText("“", STORY_W / 2, post ? 270 : 340);
 
-    // Citation centrée
-    const text = String(note.content || "").trim();
-    const fontSize = text.length > 260 ? 38 : (text.length > 140 ? 46 : 54);
-    const lineH = Math.round(fontSize * 1.42);
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = `italic ${fontSize}px Georgia, serif`;
-    wrapText(ctx, text, STORY_W / 2, 460, 860, lineH, 13);
+      // Citation centrée : en 4:5, la taille du texte s'adapte à la place disponible
+      const text = String(note.content || "").trim();
+      const cardH = post ? 190 : 240;
+      const cardY = post ? H - 150 - cardH - 14 : 1430;
+      const textTop = post ? 350 : 460;
+      let fontSize = text.length > 260 ? 38 : (text.length > 140 ? 46 : 54);
+      if (post) {
+        const room = cardY - 40 - textTop;
+        fontSize = 54;
+        for (; fontSize > 28; fontSize -= 2) {
+          ctx.font = `italic ${fontSize}px Georgia, serif`;
+          if (countWrapLines(ctx, text, 860) * Math.round(fontSize * 1.4) <= room) break;
+        }
+      }
+      const lineH = Math.round(fontSize * (post ? 1.4 : 1.42));
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = `italic ${fontSize}px Georgia, serif`;
+      wrapText(ctx, text, STORY_W / 2, textTop, 860, lineH, post ? Math.max(3, Math.floor((cardY - 40 - textTop) / lineH)) : 13);
 
-    // Carte livre en bas
-    const cardY = 1430;
-    drawRoundedRect(ctx, 90, cardY, STORY_W - 180, 240, 24);
-    ctx.fillStyle = "rgba(30,41,59,0.82)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(129,140,248,0.35)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+      // Carte livre en bas
+      drawRoundedRect(ctx, 90, cardY, STORY_W - 180, cardH, 24);
+      ctx.fillStyle = "rgba(30,41,59,0.82)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(129,140,248,0.35)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
-    drawCoverFit(ctx, coverImg, 125, cardY + 30, 120, 180, 12, book.title || "");
+      const cw = post ? 96 : 120, chh = post ? 144 : 180;
+      drawCoverFit(ctx, coverImg, 125, cardY + (cardH - chh) / 2, cw, chh, 12, book.title || "");
 
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 36px -apple-system, BlinkMacSystemFont, sans-serif";
-    wrapText(ctx, book.title || note.book_title || "", 275, cardY + 90, 670, 44, 2);
+      const tx = 125 + cw + 30;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = `800 ${post ? 32 : 36}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      wrapText(ctx, book.title || note.book_title || "", tx, cardY + (post ? 74 : 90), STORY_W - tx - 120, post ? 40 : 44, 2);
 
-    ctx.fillStyle = "#94A3B8";
-    ctx.font = "600 28px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(
-      `${book.author || ""}${note.page_number ? ` • p. ${note.page_number}` : ""}`,
-      275,
-      cardY + 190
-    );
+      ctx.fillStyle = "#94A3B8";
+      ctx.font = `600 ${post ? 26 : 28}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.fillText(
+        `${book.author || ""}${note.page_number ? ` • p. ${note.page_number}` : ""}`,
+        tx,
+        cardY + (post ? 150 : 190)
+      );
 
-    drawBrandFooter(ctx, note.note_type || "Citation");
-    openStoryPreviewModal(canvas, "Carte Citation", `statome-citation-${note.id}.png`);
+      drawBrandFooter(ctx, note.note_type || "Citation", H);
+      return [{ label: "Carte Citation", canvas, filename: `statome-citation-${note.id}${post ? "-4x5" : ""}.png` }];
+    };
+    await openStorySlides(async (fmt) => build(fmt), "Carte Citation");
   };
 
   // ==========================================
@@ -1032,25 +1172,6 @@
   window.exportReaderDnaStory = async function () {
     showExportLoading("Carte ADN Lecteur");
     const dna = window.computeReaderDna();
-    const { canvas, ctx } = createStoryCanvas();
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#818CF8";
-    ctx.font = "700 30px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText("MON ADN LECTEUR", STORY_W / 2, 135);
-
-    ctx.font = "120px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(dna.archetype.emoji, STORY_W / 2, 295);
-
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 64px -apple-system, BlinkMacSystemFont, sans-serif";
-    wrapText(ctx, dna.archetype.title, STORY_W / 2, 390, 920, 72, 2);
-
-    ctx.fillStyle = "#CBD5E1";
-    ctx.font = "500 30px -apple-system, BlinkMacSystemFont, sans-serif";
-    wrapText(ctx, dna.archetype.desc, STORY_W / 2, 485, 860, 42, 3);
-
-    // 4 blocs d'insights ADN
     const blocks = [
       {
         title: "🎯 MOTEUR DE MES COUPS DE CŒUR",
@@ -1073,40 +1194,89 @@
           : `${dna.finishedCount} livres terminés`
       }
     ];
+    const footerText = `${dna.finishedCount} livres • ${dna.totalHours} h lues`;
 
-    let curY = 640;
-    for (const bl of blocks) {
-      drawRoundedRect(ctx, 80, curY, STORY_W - 160, 175, 24);
-      ctx.fillStyle = "rgba(30,41,59,0.82)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(129,140,248,0.32)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    const build = (fmt) => {
+      const post = fmt === "post";
+      const H = post ? POST_H : STORY_H;
+      const { canvas, ctx } = createStoryCanvas(H);
 
-      ctx.textAlign = "left";
+      ctx.textAlign = "center";
       ctx.fillStyle = "#818CF8";
-      ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(bl.title, 120, curY + 58);
+      ctx.font = "700 30px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText("MON ADN LECTEUR", STORY_W / 2, post ? 100 : 135);
+
+      ctx.font = `${post ? 96 : 120}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.fillText(dna.archetype.emoji, STORY_W / 2, post ? 215 : 295);
 
       ctx.fillStyle = "#F8FAFC";
-      ctx.font = "800 36px -apple-system, BlinkMacSystemFont, sans-serif";
-      wrapText(ctx, bl.val, 120, curY + 118, STORY_W - 240, 44, 2);
-      curY += 205;
-    }
+      ctx.font = `800 ${post ? 58 : 64}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      wrapText(ctx, dna.archetype.title, STORY_W / 2, post ? 290 : 390, 920, post ? 66 : 72, 2);
 
-    // Mots-clés des notes
-    if (dna.topKeywords.length > 0) {
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#94A3B8";
-      ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText("MOTIFS RÉCURRENTS DANS MES NOTES", STORY_W / 2, 1510);
+      ctx.fillStyle = "#CBD5E1";
+      ctx.font = `500 ${post ? 28 : 30}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      wrapText(ctx, dna.archetype.desc, STORY_W / 2, post ? 372 : 485, 860, post ? 38 : 42, post ? 2 : 3);
 
-      ctx.fillStyle = "#38BDF8";
-      ctx.font = "700 34px -apple-system, BlinkMacSystemFont, sans-serif";
-      wrapText(ctx, dna.topKeywords.slice(0, 6).map((k) => `#${k.word}`).join("   "), STORY_W / 2, 1575, 900, 48, 2);
-    }
+      // 4 blocs d'insights ADN
+      let curY = post ? 480 : 640;
+      const blockH = post ? 160 : 175;
+      const step = post ? 176 : 205;
+      for (const bl of blocks) {
+        drawRoundedRect(ctx, 80, curY, STORY_W - 160, blockH, 24);
+        ctx.fillStyle = "rgba(30,41,59,0.82)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(129,140,248,0.32)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
 
-    drawBrandFooter(ctx, `${dna.finishedCount} livres • ${dna.totalHours} h lues`);
-    openStoryPreviewModal(canvas, "Mon ADN Lecteur", "statome-adn-lecteur.png");
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#818CF8";
+        ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText(bl.title, 120, curY + (post ? 50 : 58));
+
+        ctx.fillStyle = "#F8FAFC";
+        ctx.font = `800 ${post ? 34 : 36}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        wrapText(ctx, bl.val, 120, curY + (post ? 106 : 118), STORY_W - 240, post ? 42 : 44, 2);
+        curY += step;
+      }
+
+      const slides = [];
+      // Mots-clés des notes : en Story sous les blocs, en 4:5 sur une image à part (pas de place sinon)
+      if (!post && dna.topKeywords.length > 0) {
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#94A3B8";
+        ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText("MOTIFS RÉCURRENTS DANS MES NOTES", STORY_W / 2, 1510);
+
+        ctx.fillStyle = "#38BDF8";
+        ctx.font = "700 34px -apple-system, BlinkMacSystemFont, sans-serif";
+        wrapText(ctx, dna.topKeywords.slice(0, 6).map((k) => `#${k.word}`).join("   "), STORY_W / 2, 1575, 900, 48, 2);
+      }
+      drawBrandFooter(ctx, footerText, H);
+      slides.push({ label: "Mon ADN Lecteur", canvas, filename: `statome-adn-lecteur${post ? "-1-4x5" : ""}.png` });
+
+      if (post && dna.topKeywords.length > 0) {
+        const k = createStoryCanvas(H);
+        const kc = k.ctx;
+        kc.textAlign = "center";
+        kc.fillStyle = "#818CF8";
+        kc.font = "700 30px -apple-system, BlinkMacSystemFont, sans-serif";
+        kc.fillText("MON ADN LECTEUR", STORY_W / 2, 100);
+        kc.fillStyle = "#F8FAFC";
+        kc.font = "800 58px -apple-system, BlinkMacSystemFont, sans-serif";
+        kc.fillText("Motifs récurrents", STORY_W / 2, 190);
+        kc.fillStyle = "#94A3B8";
+        kc.font = "600 28px -apple-system, BlinkMacSystemFont, sans-serif";
+        kc.fillText("dans mes notes", STORY_W / 2, 238);
+        const words = dna.topKeywords.slice(0, 8).map((w) => `#${w.word}`);
+        kc.fillStyle = "#38BDF8";
+        kc.font = "800 58px -apple-system, BlinkMacSystemFont, sans-serif";
+        words.forEach((w, i) => kc.fillText(w, STORY_W / 2, 400 + i * 100));
+        drawBrandFooter(kc, footerText, H);
+        slides.push({ label: "Motifs récurrents", canvas: k.canvas, filename: "statome-adn-lecteur-2-4x5.png" });
+      }
+      return slides;
+    };
+    await openStorySlides(async (fmt) => build(fmt), "Mon ADN Lecteur");
   };
 })();
