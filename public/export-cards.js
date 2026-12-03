@@ -514,9 +514,82 @@
     ctx.restore();
   }
 
-  let carouselSlides = []; // [{ label, dataUrl, blob, filename }]
+  let carouselSlides = []; // [{ label, dataUrl, blob, filename }] dans le format choisi
+  let carouselSources = []; // [{ label, canvas, filename }] toujours au format Story d'origine (1080×1920)
   let carouselIdx = 0;
   let carouselModalTitle = "Story";
+
+  // Formats d'export : la Story (9:16) pour Instagram / TikTok, la publication du fil Instagram (4:5, rectangle vertical)
+  const POST_W = 1080;
+  const POST_H = 1350;
+  const FORMAT_KEY = "statome_story_format";
+  let carouselFormat = (() => { try { return localStorage.getItem(FORMAT_KEY) === "post" ? "post" : "story"; } catch { return "story"; } })();
+
+  /**
+   * Adapte une image Story (1080×1920) à une publication Instagram 4:5 (1080×1350) : l'image entière est conservée
+   * (rien n'est coupé par Instagram), posée sur un fond flou issu d'elle-même.
+   */
+  function toPostCanvas(src) {
+    const out = document.createElement("canvas");
+    out.width = POST_W;
+    out.height = POST_H;
+    const ctx = out.getContext("2d");
+    // Fond : l'image réduite très petit puis agrandie (flou sans dépendre de ctx.filter, absent de certains Safari)
+    const tiny = document.createElement("canvas");
+    tiny.width = 27;
+    tiny.height = Math.round(27 * (POST_H / POST_W));
+    const tctx = tiny.getContext("2d");
+    tctx.imageSmoothingQuality = "high";
+    const cover = Math.max(tiny.width / src.width, tiny.height / src.height);
+    const cw = src.width * cover, ch = src.height * cover;
+    tctx.drawImage(src, (tiny.width - cw) / 2, (tiny.height - ch) / 2, cw, ch);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(tiny, 0, 0, POST_W, POST_H);
+    ctx.fillStyle = "rgba(7,11,24,0.5)";
+    ctx.fillRect(0, 0, POST_W, POST_H);
+    // Image entière, à la hauteur de la publication, centrée
+    const margin = 20;
+    const fh = POST_H - margin * 2;
+    const fw = Math.round(fh * (src.width / src.height));
+    const fx = Math.round((POST_W - fw) / 2);
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = 40;
+    drawRoundedRect(ctx, fx, margin, fw, fh, 40);
+    ctx.fillStyle = "#0B1226";
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    drawRoundedRect(ctx, fx, margin, fw, fh, 40);
+    ctx.clip();
+    ctx.drawImage(src, fx, margin, fw, fh);
+    ctx.restore();
+    return out;
+  }
+
+  async function buildCarouselSlides() {
+    carouselSlides = await Promise.all(
+      carouselSources.map(async (s) => {
+        const canvas = carouselFormat === "post" ? toPostCanvas(s.canvas) : s.canvas;
+        return {
+          label: s.label || "Slide",
+          filename: carouselFormat === "post" ? String(s.filename).replace(/\.png$/i, "-4x5.png") : s.filename,
+          dataUrl: canvas.toDataURL("image/png"),
+          blob: await canvasToBlobAsync(canvas)
+        };
+      })
+    );
+  }
+
+  window.setStoryFormat = async function (fmt) {
+    const next = fmt === "post" ? "post" : "story";
+    if (next === carouselFormat) return;
+    carouselFormat = next;
+    try { localStorage.setItem(FORMAT_KEY, next); } catch {}
+    await buildCarouselSlides();
+    renderCarouselModalBody();
+  };
 
   function canvasToBlobAsync(canvas) {
     return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
@@ -585,6 +658,10 @@
         <h3 style="margin:0;font-size:0.98rem;">📸 ${esc(carouselModalTitle)}</h3>
         <button class="btn" style="padding:4px 10px;" aria-label="Fermer" onclick="window.closeModal()">✕</button>
       </div>
+      <div role="group" aria-label="Format de l'image" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+        <button class="btn ${carouselFormat === "story" ? "btn-primary" : ""}" aria-pressed="${carouselFormat === "story"}" style="padding:7px;font-size:0.78rem;" onclick="window.setStoryFormat('story')">Story · 9:16</button>
+        <button class="btn ${carouselFormat === "post" ? "btn-primary" : ""}" aria-pressed="${carouselFormat === "post"}" style="padding:7px;font-size:0.78rem;" onclick="window.setStoryFormat('post')">Publication · 4:5</button>
+      </div>
       ${navHtml}
       <div id="story-carousel-track" onscroll="window.onStoryCarouselScroll(this)" style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;background:#070B14;border-radius:12px;border:1px solid var(--border);">
         ${carouselSlides.map((s) => `
@@ -599,7 +676,7 @@
         <button class="btn ${!canShare && total === 1 ? "btn-primary" : ""}" style="padding:9px;font-size:0.82rem;" onclick="window.downloadCurrentStorySlide()">⬇️ ${total > 1 ? "Télécharger cette slide" : "Télécharger PNG"}</button>
       </div>
       <div style="font-size:0.72rem;color:var(--muted);text-align:center;margin-top:7px;">
-        ${total > 1 ? "👈 Glisse horizontalement pour parcourir les slides • " : ""}Format HD 1080×1920 prêt pour Instagram / TikTok.
+        ${total > 1 ? "👈 Glisse horizontalement pour parcourir les slides • " : ""}${carouselFormat === "post" ? "1080×1350 (4:5) : publication ou carrousel du fil Instagram." : "1080×1920 (9:16) : Story Instagram, TikTok, Reels."}
       </div>
     `, { replaceTop: true });
   }
@@ -607,14 +684,8 @@
   async function openStoryCarouselModal(rawSlides, title) {
     carouselModalTitle = title || "Carrousel Story";
     carouselIdx = 0;
-    carouselSlides = await Promise.all(
-      rawSlides.map(async (s) => ({
-        label: s.label || "Slide",
-        filename: s.filename || "statome-story.png",
-        dataUrl: s.canvas.toDataURL("image/png"),
-        blob: await canvasToBlobAsync(s.canvas)
-      }))
-    );
+    carouselSources = rawSlides.map((s) => ({ label: s.label || "Slide", filename: s.filename || "statome-story.png", canvas: s.canvas }));
+    await buildCarouselSlides();
     renderCarouselModalBody();
   }
 
