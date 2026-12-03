@@ -53,10 +53,12 @@
   <main class="container">
     <section id="landing" class="landing" aria-label="Présentation de StaTome">
       <div class="landing-hero">
-        <img src="/logo-512.png" alt="" width="72" height="72" class="landing-logo" />
-        <p class="landing-kicker">Bêta privée · sur invitation</p>
-        <h1>Ton suivi de lecture, enfin complet.</h1>
-        <p class="landing-lead">Chronomètre tes sessions, suis ta bibliothèque et tes mangas tome par tome, et partage de beaux bilans.</p>
+        <h1>
+          <span class="landing-brand"><img src="/logo-512.png" alt="" width="84" height="84" class="landing-logo" /><span class="landing-brand-name">StaTome</span></span>
+          <span class="landing-tagline">Ton suivi de lecture, enfin complet.</span>
+        </h1>
+        <p class="landing-by">par TomeFab · bêta privée sur invitation</p>
+        <p class="landing-lead">Chronomètre tes sessions, suis ta bibliothèque et tes mangas tome par tome, découvre ton profil de lecteur et partage de beaux bilans.</p>
         <div class="landing-cta">
           <button type="button" class="btn btn-primary" onclick="window.showLogin('register')">J'ai un code d'invitation</button>
           <button type="button" class="btn" onclick="window.showLogin('login')">Se connecter</button>
@@ -64,18 +66,27 @@
       </div>
 
       <div class="landing-shots" aria-label="Aperçu de l'application">
-        <figure><img src="/landing/lecture.webp" alt="Écran de lecture : chronomètre Focus, progression du livre et objectifs" width="390" height="844" loading="lazy" /><figcaption>Chrono et progression</figcaption></figure>
-        <figure><img src="/landing/stats.webp" alt="Statistiques : temps de lecture de la semaine, objectifs annuels et quotidiens" width="390" height="844" loading="lazy" /><figcaption>Statistiques</figcaption></figure>
-        <figure class="shot-wide"><img src="/landing/bilan.webp" alt="Bilan du mois à partager : nombre de livres lus, pages, temps de lecture et coup de cœur" width="628" height="786" loading="lazy" /><figcaption>Bilans à partager</figcaption></figure>
+        <figure><img src="/landing/lecture.webp" alt="Page de lecture : chronomètre Focus, progression du livre en cours, série de jours et niveau" width="390" height="844" loading="lazy" /><figcaption>Ta page de lecture</figcaption></figure>
+        <figure><img src="/landing/adn.webp" alt="Profil de lecteur : archétype et traits de caractère calculés à partir de tes lectures" width="390" height="548" loading="lazy" /><figcaption>Ton ADN de lecteur</figcaption></figure>
+        <figure><img src="/landing/stats.webp" alt="Statistiques : temps de lecture de la semaine, objectifs annuels et quotidiens" width="390" height="844" loading="lazy" /><figcaption>Tes statistiques</figcaption></figure>
+        <figure><img src="/landing/bilan.webp" alt="Bilan du mois à partager : nombre de livres lus, pages, temps de lecture, couvertures et coup de cœur" width="628" height="786" loading="lazy" /><figcaption>Tes bilans à partager</figcaption></figure>
       </div>
 
+      <h2>Tout ce qu'il te faut pour lire mieux</h2>
       <ul class="landing-features">
         <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><div><b>Chrono Focus ou Détente</b><span>Ta vitesse de lecture réelle, session après session.</span></div></li>
-        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg><div><b>Sagas, mangas et BD</b><span>Ta collection tome par tome, avec un scan de code-barres pour ajouter un livre.</span></div></li>
-        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg><div><b>Statistiques et objectifs</b><span>Genres, rythme, calendrier, séries de jours et ton profil de lecteur.</span></div></li>
-        <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><div><b>Bilans à partager</b><span>Ton bilan du mois ou de l'année, prêt pour Instagram.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M11 8v8M15 8v8"/></svg><div><b>Scan de code-barres</b><span>Ajoute un livre en le scannant ou en le cherchant, avec sa couverture et ses infos.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg><div><b>Sagas, mangas et BD</b><span>Ta collection tome par tome, avec les tomes lus, à lire et manquants.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg><div><b>Statistiques détaillées</b><span>Genres, auteurs, rythme, calendrier de lecture et coût par heure.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><div><b>Ton ADN de lecteur</b><span>Ton archétype, ton créneau préféré et ce qui fait tes coups de cœur.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg><div><b>Objectifs, quêtes et séries</b><span>Un objectif annuel, des quêtes du mois, des niveaux et des séries de jours.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><div><b>Bilans à partager</b><span>Ton bilan du mois ou de l'année en images pour Instagram, en Story ou en publication.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h12l4 4v12H4z"/><path d="M8 12h8M8 16h5"/></svg><div><b>Notes, citations et avis</b><span>Garde tes passages préférés et note chaque livre sur plusieurs critères.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg><div><b>Radar des sorties</b><span>Suis tes autrices et auteurs préférés et ne rate plus leurs nouveautés.</span></div></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><div><b>Hors ligne et exportable</b><span>Fonctionne sans connexion, et tes données t'appartiennent : export complet à tout moment.</span></div></li>
       </ul>
 
+      <h2>Questions fréquentes</h2>
       <div class="landing-faq">
         <details><summary>Comment rejoindre la bêta ?</summary><p>La bêta est ouverte sur invitation. Si tu as un code, touche « J'ai un code d'invitation » ci-dessus. Sinon, écris-nous : contact@tomefab.com.</p></details>
         <details><summary>Comment l'installer sur mon téléphone ?</summary><p>Aucun magasin d'applications : ouvre <span class="nowrap">statome.com</span> dans Safari (iPhone) puis « Partager » → « Sur l'écran d'accueil », ou dans Chrome (Android) puis menu → « Installer l'application ».</p></details>
