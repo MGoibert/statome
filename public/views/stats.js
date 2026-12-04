@@ -950,7 +950,7 @@ function renderStatsDnaTab() {
       ${dna.ready ? `
         <div class="dna-stats">
           <span><b>${dna.finishedCount}</b> terminés</span>
-          <span><b>${dna.totalHours} h</b> lues</span>
+          <span><b>${String(dna.totalHours).replace(".", ",")} h</b> lues</span>
           ${dna.avgRating ? `<span><b>${String(dna.avgRating).replace(".", ",")}/5</b> en moyenne</span>` : ""}
         </div>
         <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.exportReaderDnaStory()">${icon("share")} Partager ma carte ADN</button>
@@ -1014,7 +1014,7 @@ function renderStatsDnaTab() {
       ${dna.rankedCriteria.length >= 2 ? `
         <div style="font-size:0.82rem;color:#CBD5E1;margin-bottom:10px;line-height:1.45;">
           ${dna.topDriver
-            ? `Ton critère le plus décisif est <b>${dna.topDriver.emoji} ${dna.topDriver.label}</b> (moyenne <b>${dna.topDriver.avgTop}/5</b> sur tes meilleures lectures)${dna.forgivenCriterion && dna.forgivenCriterion.key !== dna.topDriver.key ? `, tandis que tu pardonnes plus facilement <b>${dna.forgivenCriterion.emoji} ${dna.forgivenCriterion.label}</b>.` : "."}`
+            ? `Ton critère le plus décisif est <b>${dna.topDriver.emoji} ${dna.topDriver.label}</b> (moyenne <b>${String(dna.topDriver.avgTop).replace(".", ",")}/5</b> sur tes meilleures lectures)${dna.forgivenCriterion && dna.forgivenCriterion.key !== dna.topDriver.key ? `, tandis que tu pardonnes plus facilement <b>${dna.forgivenCriterion.emoji} ${dna.forgivenCriterion.label}</b>.` : "."}`
             : "Pour l'instant, tes critères pèsent à égalité dans tes coups de cœur. Les écarts apparaîtront au fil de tes notes."}
         </div>
         <div style="display:grid;gap:8px;">
@@ -1024,7 +1024,7 @@ function renderStatsDnaTab() {
               <div>
                 <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:3px;">
                   <span>${c.emoji} <b>${c.label}</b></span>
-                  <span style="color:var(--primary-light);">Tops : <b>${c.avgTop}/5</b> <span style="color:var(--muted);">(moy. ${c.avgAll})</span></span>
+                  <span style="color:var(--primary-light);">Tops : <b>${String(c.avgTop).replace(".", ",")}/5</b> <span style="color:var(--muted);">(moy. ${String(c.avgAll).replace(".", ",")})</span></span>
                 </div>
                 <div class="progress-track" style="height:7px;">
                   <div class="progress-fill" style="width:${barW}%;"></div>
@@ -1095,7 +1095,7 @@ function renderStatsDnaTab() {
               <b>${escapeHtml(g.genre)}</b>
               <span style="color:var(--muted);">
                 <b style="color:var(--text);">${g.read}</b> lus
-                ${g.avgRating ? ` • <b style="color:#FBBF24;">★ ${g.avgRating}</b>` : ""}
+                ${g.avgRating ? ` • <b style="color:#FBBF24;">★ ${String(g.avgRating).replace(".", ",")}</b>` : ""}
                 ${g.dnf > 0 ? ` • <span style="color:#F87171;">${g.dnfRate}% DNF</span>` : ""}
               </span>
             </div>

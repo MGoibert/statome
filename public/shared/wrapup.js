@@ -235,5 +235,17 @@
     };
   }
 
-  root.STATOME_WRAPUP = { compute, GENRE_COLORS };
+  /**
+   * Date de référence d'un bilan : aujourd'hui pour la période en cours ; pour une période passée, son DERNIER jour
+   * (sinon un mois terminé serait compté comme à moitié écoulé : « 26 jours lus sur 15 »).
+   * `back` : nombre de mois (ou d'années) en arrière.
+   */
+  function referenceDate(mode, back, today = new Date()) {
+    if (!(back > 0)) return today;
+    return mode === "year"
+      ? new Date(today.getFullYear() - back, 11, 31, 12)
+      : new Date(today.getFullYear(), today.getMonth() - back + 1, 0, 12);
+  }
+
+  root.STATOME_WRAPUP = { compute, referenceDate, GENRE_COLORS };
 })(typeof globalThis !== "undefined" ? globalThis : window);

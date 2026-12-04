@@ -92,3 +92,15 @@ test("bilans : un livre importé « Terminé » sans date ni session n'est attri
   const dec = W.compute({ books, sessions: [], mode: "month", now: new Date("2026-12-02T12:00:00") });
   assert.equal(dec.books.length, 0, "la date d'ajout ne sert jamais de date de fin");
 });
+
+test("bilan d'une période passée : tous ses jours comptent (pas « 26 jours lus sur 15 »)", () => {
+  const { referenceDate } = globalThis.STATOME_WRAPUP;
+  const today = new Date("2026-12-04T10:00:00");
+  const prev = compute({ books, sessions, mode: "month", now: referenceDate("month", 1, today) });
+  assert.equal(prev.prefix, "2026-11");
+  assert.equal(prev.elapsedDays, 30);
+  assert.ok(prev.activeDays <= prev.elapsedDays);
+  assert.equal(compute({ books, sessions, mode: "year", now: referenceDate("year", 1, today) }).elapsedDays, 365);
+  assert.equal(compute({ books, sessions, mode: "month", now: referenceDate("month", 0, today) }).elapsedDays, 4, "mois en cours : jours écoulés");
+  assert.equal(referenceDate("month", 1, new Date("2027-01-10T10:00:00")).getMonth(), 11, "janvier → décembre de l'année d'avant");
+});

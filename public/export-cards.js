@@ -857,7 +857,7 @@
       const activeDays = Object.keys(dayCoverMap).length;
       ctx.fillStyle = "#94A3B8";
       ctx.font = "600 30px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(`${activeDays} jours lus • ${totPages} pages • ${Math.round((totMins / 60) * 10) / 10} h`, STORY_W / 2, post ? 232 : 275);
+      ctx.fillText(`${activeDays} jours lus • ${totPages} pages • ${String(Math.round((totMins / 60) * 10) / 10).replace(".", ",")} h`, STORY_W / 2, post ? 232 : 275);
 
       const padX = 56;
       const gap = post ? 10 : 12;
@@ -1181,7 +1181,7 @@
     const blocks = [
       {
         title: "🎯 MOTEUR DE MES COUPS DE CŒUR",
-        val: dna.topDriver ? `${dna.topDriver.emoji} ${dna.topDriver.label} (${dna.topDriver.avgTop}/5 sur mes tops)` : "En cours de calcul"
+        val: dna.topDriver ? `${dna.topDriver.emoji} ${dna.topDriver.label} (${String(dna.topDriver.avgTop).replace(".", ",")}/5 sur mes tops)` : "En cours de calcul"
       },
       {
         title: "🕒 CRÉNEAU DE PRÉDILECTION",
@@ -1196,11 +1196,11 @@
       {
         title: "📚 GENRE SIGNATURE",
         val: dna.mostReadGenre
-          ? `${dna.mostReadGenre.genre} (${dna.mostReadGenre.read} lus${dna.mostReadGenre.avgRating ? ` • ★ ${dna.mostReadGenre.avgRating}` : ""})`
+          ? `${dna.mostReadGenre.genre} (${dna.mostReadGenre.read} lus${dna.mostReadGenre.avgRating ? ` • ★ ${String(dna.mostReadGenre.avgRating).replace(".", ",")}` : ""})`
           : `${dna.finishedCount} livres terminés`
       }
     ];
-    const footerText = `${dna.finishedCount} livres • ${dna.totalHours} h lues`;
+    const footerText = `${dna.finishedCount} livres • ${String(dna.totalHours).replace(".", ",")} h lues`;
 
     const build = (fmt) => {
       const post = fmt === "post";

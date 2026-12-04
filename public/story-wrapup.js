@@ -1045,9 +1045,7 @@
   window.exportWrapUpStory = async function (mode = "month", back = 0) {
     const K = window.STORY_KIT;
     const today = new Date();
-    const now = back > 0
-      ? (mode === "month" ? new Date(today.getFullYear(), today.getMonth() - back, 15) : new Date(today.getFullYear() - back, 5, 15))
-      : today;
+    const now = window.STATOME_WRAPUP.referenceDate(mode, back, today);
     K.showExportLoading(mode === "month" ? "Bilan du mois" : "Bilan de l'année");
 
     const st = window.state || {};
