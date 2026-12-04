@@ -497,11 +497,12 @@ window.adminDeleteFeedback = async function (feedbackId) {
 // CONFIDENTIALITÉ & MENTIONS LÉGALES
 // ==========================================
 /**
- * Informations légales de l'éditeur : À COMPLÉTER par la propriétaire avant une ouverture publique / payante.
- * Adresse et SIRET : tant qu'ils sont vides (pas encore d'entreprise déclarée), ils sont simplement masqués.
- * À renseigner avant une ouverture publique / payante. Éditeur et contact vides affichent « à compléter ».
+ * Informations légales. Tant que `professional` vaut false (bêta gratuite, aucune entreprise déclarée), la page applique
+ * le régime de l'éditeur non professionnel : nom et adresse personnels non publiés, hébergeur indiqué.
+ * À L'OUVERTURE D'UNE ENTREPRISE (et avant tout paiement) : passer `professional` à true et remplir tous les champs.
  */
 const LEGAL_INFO = {
+  professional: false,
   editor: "TomeFab",        // ex. « Prénom Nom, entrepreneur individuel » ou raison sociale
   address: "",       // adresse postale (ou adresse de domiciliation)
   siret: "",         // SIRET, si micro-entreprise / société
@@ -519,10 +520,12 @@ window.openLegalModal = function () {
     </div>
     <div class="legal-text">
       ${h("Éditeur")}
-      <p>${v(LEGAL_INFO.editor)}<br/>${LEGAL_INFO.address ? `Adresse : ${v(LEGAL_INFO.address)}<br/>` : ""}${LEGAL_INFO.siret ? `SIRET : ${v(LEGAL_INFO.siret)}<br/>` : ""}Contact : ${v(LEGAL_INFO.contact)}<br/>Directeur·rice de la publication : ${v(LEGAL_INFO.publication || LEGAL_INFO.editor)}</p>
+      ${LEGAL_INFO.professional
+        ? `<p>${v(LEGAL_INFO.editor)}<br/>Adresse : ${v(LEGAL_INFO.address)}<br/>SIRET : ${v(LEGAL_INFO.siret)}<br/>Contact : ${v(LEGAL_INFO.contact)}<br/>Directeur·rice de la publication : ${v(LEGAL_INFO.publication || LEGAL_INFO.editor)}</p>`
+        : `<p>StaTome, par ${v(LEGAL_INFO.editor)}, est édité <b>à titre non professionnel</b> pendant sa bêta gratuite. Comme la loi le permet dans ce cas, les coordonnées personnelles de la personne qui l'édite ne sont pas publiées ; elles sont connues de l'hébergeur.<br/>Contact : ${v(LEGAL_INFO.contact)}</p>`}
 
       ${h("Hébergement")}
-      <p>Application et serveur : Cloudflare, Inc. (Cloudflare Workers).<br/>
+      <p>Application et serveur : Cloudflare, Inc. (Cloudflare Workers), 101 Townsend Street, San Francisco, CA 94107, États-Unis — cloudflare.com.<br/>
       Base de données : Neon (PostgreSQL), hébergée dans l'Union européenne (Francfort).</p>
 
       ${h("Données que StaTome conserve")}
@@ -550,7 +553,8 @@ window.openLegalModal = function () {
       <p>Tes données sont gardées tant que ton compte existe. Tu peux tout supprimer à tout moment depuis <b>Mon compte → Zone sensible</b> : l'effacement est immédiat et définitif.</p>
 
       ${h("Tes droits (RGPD)")}
-      <p>Tu peux accéder à tes données, les corriger, les exporter (<b>Mon compte → Sauvegarde complète</b>) ou les supprimer.
+      <p>La personne qui édite StaTome est responsable de ces données ; elle répond à l'adresse ci-dessous.<br/>
+      Tu peux accéder à tes données, les corriger, les exporter (<b>Mon compte → Sauvegarde complète</b>) ou les supprimer.
       Pour toute question : ${v(LEGAL_INFO.contact)}. Tu peux aussi saisir la CNIL (cnil.fr).</p>
     </div>
   `);

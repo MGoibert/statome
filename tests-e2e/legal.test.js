@@ -21,6 +21,9 @@ test("page Confidentialité & mentions légales accessible avant connexion (et d
   assert.ok(txt.includes("contact@tomefab.com"), "contact affiché");
   assert.ok(!/à compléter/i.test(txt), "aucun « à compléter » ne doit rester");
   assert.ok(!/SIRET/.test(txt) && !/Adresse :/.test(txt), "adresse et SIRET vides sont masqués");
+  assert.match(txt, /non professionnel/i, "régime de l'éditeur non professionnel");
+  assert.match(txt, /101 Townsend/, "coordonnées de l'hébergeur");
+  assert.match(txt, /responsable de ces données/i);
   await page.evaluate(() => window.closeModal());
   await login(page);
   await page.evaluate(() => window.openAccountModal());
