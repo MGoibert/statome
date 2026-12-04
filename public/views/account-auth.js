@@ -692,6 +692,17 @@ window.restoreBackupFromFile = async function (file) {
   }
 };
 
+/** « Vu hier · actif 5 jours sur les 14 derniers » : jours où le compte a ouvert l'app (dates UTC). */
+function adminActivityText(usr) {
+  if (!usr.last_seen) return "Pas vu depuis le début de la mesure";
+  const ago = Math.round((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(usr.last_seen)) / 86400000);
+  const when = ago <= 0
+    ? "aujourd'hui"
+    : (ago === 1 ? "hier" : (ago < 7 ? `il y a ${ago} jours` : `le ${new Date(`${usr.last_seen}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}`));
+  const n = usr.active_days_14;
+  return `Vu ${when} · ${n > 0 ? `actif ${n} jour${n > 1 ? "s" : ""} sur les 14 derniers` : "aucune visite sur les 14 derniers jours"}`;
+}
+
 window.openAdminModal = async function () {
   openModal(`
     <div class="modal-header">
@@ -726,6 +737,7 @@ window.openAdminModal = async function () {
         <div style="min-width:0;flex:1;">
           <div><b>${escapeHtml(usr.display_name)}</b>${usr.is_admin ? ' <span style="color:#818CF8;">(admin)</span>' : ""}</div>
           <div style="color:var(--muted);font-size:0.78rem;overflow-wrap:anywhere;">${escapeHtml(usr.email)} · ${usr.books_count} livres · ${usr.sessions_count} sessions${usr.source ? ` · via ${escapeHtml(usr.source)}` : ""}${usr.email_opt_in ? " · e-mails acceptés" : ""}</div>
+          <div class="admin-activity" style="font-size:0.78rem;margin-top:2px;">${escapeHtml(adminActivityText(usr))}</div>
           <select style="margin-top:6px;max-width:160px;padding:6px 8px;font-size:0.8rem;" aria-label="Offre de ${escapeHtml(usr.display_name)}" onchange="window.adminSetPlan(${usr.id}, this.value)">
             ${["free", "beta", "premium"].map((pl) => `<option value="${pl}" ${usr.plan === pl ? "selected" : ""}>${pl === "free" ? "Gratuit" : (pl === "beta" ? "Bêta" : "Premium")}</option>`).join("")}
           </select>

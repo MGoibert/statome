@@ -63,6 +63,12 @@ test("mesure du retour : un point par jour d'ouverture et par compte, cohortes J
   const th = adm.cohorts.find((x) => x.source === "threads");
   assert.deepEqual([th.accounts, th.with_book, th.with_session, th.d1, th.d1_eligible, th.d7, th.d7_eligible], [1, 1, 0, 1, 1, 1, 1]);
   assert.ok(!adm.cohorts.some((x) => x.accounts === 0));
+  // Détail par compte : dernière visite (le jour même, après le bootstrap ci-dessus ou le plus récent noté) et jours actifs sur 14
+  const row = adm.users.find((u) => u.id === c.uid);
+  const seen = await neon.query("SELECT MAX(day)::text AS last, COUNT(*) FILTER (WHERE day > (NOW() AT TIME ZONE 'UTC')::date - 14) AS n FROM user_activity_days WHERE user_id = $1", [c.uid]);
+  assert.equal(row.last_seen, String(seen[0].last).slice(0, 10));
+  assert.equal(row.active_days_14, Number(seen[0].n));
+  assert.ok(row.active_days_14 >= 3);
 });
 
 test("suppression d'un compte : ses jours d'activité disparaissent", async () => {

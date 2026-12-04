@@ -522,7 +522,9 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
         connStr,
         `SELECT u.id, u.email, u.display_name, u.is_admin, u.plan, u.created_at, u.signup_source, u.email_opt_in,
                 (SELECT COUNT(*) FROM books b WHERE b.user_id = u.id) AS books_count,
-                (SELECT COUNT(*) FROM reading_sessions s WHERE s.user_id = u.id) AS sessions_count
+                (SELECT COUNT(*) FROM reading_sessions s WHERE s.user_id = u.id) AS sessions_count,
+                (SELECT MAX(a.day)::text FROM user_activity_days a WHERE a.user_id = u.id) AS last_seen,
+                (SELECT COUNT(*) FROM user_activity_days a WHERE a.user_id = u.id AND a.day > (NOW() AT TIME ZONE 'UTC')::date - 14) AS active_days_14
          FROM users u
          ORDER BY u.id ASC`
       ),
@@ -556,7 +558,9 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
           email_opt_in: pgBool(u.email_opt_in),
           created_at: u.created_at,
           books_count: Number(u.books_count || 0),
-          sessions_count: Number(u.sessions_count || 0)
+          sessions_count: Number(u.sessions_count || 0),
+          last_seen: u.last_seen ? String(u.last_seen).slice(0, 10) : null,
+          active_days_14: Number(u.active_days_14 || 0)
         }))
       }
     };
