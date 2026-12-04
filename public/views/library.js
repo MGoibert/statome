@@ -389,8 +389,7 @@ window.openSagaNotesModal = function (seriesName, maxVolume = 9999) {
 let palPickerState = { duration: "all", genre: "all", sagaOnly: false, highRated: false, picks: [] };
 
 function computePalPickerPool() {
-  const { refFocusSpeed } = computeSpeeds();
-  const speed = refFocusSpeed > 0 ? refFocusSpeed : 45;
+  const { refSpeed: speed, refSource: speedSource } = computeSpeeds();
   const startedSagas = new Set(
     state.books
       .filter((b) => b.series_name && (b.status === "Terminé" || b.status === "En cours"))
@@ -426,11 +425,11 @@ function computePalPickerPool() {
   if (palPickerState.highRated) {
     pool = pool.filter((b) => Number(b.popularity_score || 0) >= 4.0);
   }
-  return { pool, speed, startedSagas };
+  return { pool, speed, speedSource, startedSagas };
 }
 
 function runPalPickerDraw(redraw = true) {
-  const { pool, speed, startedSagas } = computePalPickerPool();
+  const { pool, speed, speedSource, startedSagas } = computePalPickerPool();
   if (redraw || palPickerState.picks.length === 0) {
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     palPickerState.picks = shuffled.slice(0, 3);
@@ -439,11 +438,11 @@ function runPalPickerDraw(redraw = true) {
       .map((old) => state.books.find((b) => b.id === old.id))
       .filter(Boolean);
   }
-  return { totalMatches: pool.length, speed, startedSagas };
+  return { totalMatches: pool.length, speed, speedSource, startedSagas };
 }
 
 window.openPalPickerModal = function (redraw = true) {
-  const { totalMatches, speed, startedSagas } = runPalPickerDraw(redraw);
+  const { totalMatches, speed, speedSource, startedSagas } = runPalPickerDraw(redraw);
   const palGenres = Array.from(
     new Set(
       state.books
@@ -519,7 +518,7 @@ window.openPalPickerModal = function (redraw = true) {
                         ${escapeHtml(b.author)}${b.series_name ? ` • ${escapeHtml(b.series_name)}${b.series_volume ? ` #${b.series_volume}` : ""}` : ""}
                       </div>
                       <div style="font-size:0.72rem;color:#38BDF8;margin-top:3px;">
-                        📏 ${b.page_count} p. (~${est})${b.popularity_score ? ` • ⭐ ${b.popularity_score}` : ""}${isSagaCont ? " • 🐉 Suite" : ""}
+                        📏 ${b.page_count} p. (~${est}${speedSource === "default" ? " à un rythme moyen" : ""})${b.popularity_score ? ` • ⭐ ${b.popularity_score}` : ""}${isSagaCont ? " • 🐉 Suite" : ""}
                       </div>
                     </div>
                   </div>

@@ -85,12 +85,14 @@ function renderReadingView() {
   const pagesLeft = Math.max(0, totP - curP);
   const audioMinsLeft = Math.max(0, audioTotal - audioCur);
 
-  const { refFocusSpeed, globalChillSpeed } = computeSpeeds(book.id);
-  const hoursLeftFocus = refFocusSpeed > 0 ? pagesLeft / refFocusSpeed : 0;
-  const estFocusStr = formatHoursMinutes(hoursLeftFocus);
-  const chillHint = globalChillSpeed > 0
-    ? `En Détente : ${formatHoursMinutes(pagesLeft / globalChillSpeed)} (${Math.round(globalChillSpeed)} p/h)`
-    : "";
+  const { refSpeed, refSource, globalChillSpeed } = computeSpeeds(book.id);
+  const estStr = formatHoursMinutes(pagesLeft / refSpeed).replace(/^~/, ""); // « environ » est déjà écrit
+  const speedHint = refSource === "default"
+    ? "Estimation moyenne : tes sessions chronométrées donneront la tienne"
+    : (refSource === "chill"
+      ? "Calculé sur tes sessions Détente"
+      : (globalChillSpeed > 0 ? `En Détente : ${formatHoursMinutes(pagesLeft / globalChillSpeed)} (${Math.round(globalChillSpeed)} p/h)` : ""));
+  const speedLabel = refSource === "default" ? "à un rythme moyen" : "à ton rythme";
 
   let targetDateHtml = `
     <div style="margin-top:7px;">
@@ -110,7 +112,7 @@ function renderReadingView() {
     const isOverdue = targetDt < todayMid;
     const paceStr = useAudioTracking
       ? `<b>${Math.ceil(audioMinsLeft / daysLeft)} min/jour</b> d'écoute`
-      : `<b>${Math.ceil(pagesLeft / daysLeft)} p./jour</b> (~${Math.max(1, Math.round((Math.ceil(pagesLeft / daysLeft) / refFocusSpeed) * 60))} min/j)`;
+      : `<b>${Math.ceil(pagesLeft / daysLeft)} p./jour</b> (~${Math.max(1, Math.round((Math.ceil(pagesLeft / daysLeft) / refSpeed) * 60))} min/j)`;
     targetDateHtml = `
       <div onclick="window.openTargetDateModal(${book.id})" style="cursor:pointer;margin-top:8px;padding:6px 9px;border-radius:8px;background:${isOverdue ? "rgba(239,68,68,0.14)" : "rgba(99,102,241,0.14)"};border:1px solid ${isOverdue ? "rgba(239,68,68,0.4)" : "rgba(99,102,241,0.38)"};font-size:0.75rem;color:${isOverdue ? "#fca5a5" : "#c7d2fe"};display:flex;justify-content:space-between;align-items:center;gap:6px;">
         <span>${isOverdue ? "Date cible dépassée" : `Finir avant le <b>${dateFr}</b> (${daysLeft} j.) : ${paceStr}`}</span>
@@ -219,7 +221,7 @@ function renderReadingView() {
     const showPctToggle = useAudioTracking || isEbook || isAudio;
     const isPctMode = showPctToggle && state.valInputMode === "pct";
     const sugAudioMin = useAudioTracking ? Math.min(audioTotal, Math.round(audioCur + curSec / 60)) : 0;
-    const sugPage = Math.min(totP, curP + Math.max(1, Math.round((curSec / 3600) * refFocusSpeed)));
+    const sugPage = Math.min(totP, curP + Math.max(1, Math.round((curSec / 3600) * refSpeed)));
     const sugPct = useAudioTracking
       ? Math.min(100, Math.round((sugAudioMin / audioTotal) * 100))
       : Math.min(100, Math.round((sugPage / totP) * 100));
@@ -305,7 +307,7 @@ function renderReadingView() {
     ? `<b>${formatAudioHM(audioMinsLeft)}</b> d'écoute restantes`
     : (isAudio
       ? "Ajoute la durée totale dans la fiche pour suivre l'écoute en heures."
-      : `<b>${pagesLeft} p.</b> restantes · environ <b>${estFocusStr}</b> à ton rythme <span class="muted-help" title="${escapeHtml(chillHint)}">(${Math.round(refFocusSpeed)} p/h)</span>`);
+      : `<b>${pagesLeft} p.</b> restantes · environ <b>${estStr}</b> ${speedLabel} <span class="muted-help" title="${escapeHtml(speedHint)}">(${Math.round(refSpeed)} p/h)</span>`);
 
   // Toucher la couverture ou le titre ouvre la fiche du livre (même cible que le bouton « Fiche » / « Tomes »)
   const openDetailJs = `window.openBookDetailModal(${book.id}, '${isGraphicSeries || isMagazineFormat(book.format) ? "issues" : "info"}')`;

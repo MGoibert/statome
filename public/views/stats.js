@@ -312,7 +312,9 @@ function renderStatsSummaryTab() {
       </div>
       <div class="sum-chips">
         <span class="sum-chip">Record : ${streak.streakMode === "weekly" ? streak.bestWeeklyStreak : streak.bestStreak} ${streakUnit}</span>
-        ${speeds.globalFocusSpeed > 0 ? `<span class="sum-chip">${Math.round(speeds.globalFocusSpeed)} pages/h en Focus</span>` : ""}
+        ${speeds.globalFocusSpeed > 0
+          ? `<span class="sum-chip">${Math.round(speeds.globalFocusSpeed)} pages/h en Focus</span>`
+          : (speeds.globalChillSpeed > 0 ? `<span class="sum-chip">${Math.round(speeds.globalChillSpeed)} pages/h en Détente</span>` : "")}
         <span class="sum-chip">${formatMinutesShort(year.minutes)} en ${now.getFullYear()}</span>
       </div>
     </div>
@@ -659,7 +661,10 @@ function renderStatsRhythmTab() {
     box.innerHTML = statsEmptyStateHtml();
     return;
   }
-  const { globalFocusSpeed, globalChillSpeed, focusCount, chillCount, refFocusSpeed } = computeSpeeds();
+  const { globalFocusSpeed, globalChillSpeed, focusCount, chillCount, refSpeed, refSource } = computeSpeeds();
+  const speedBasis = refSource === "default"
+    ? `à un rythme moyen de ${Math.round(refSpeed)} p/h, en attendant tes sessions chronométrées`
+    : `sur la base de ta vitesse ${refSource === "chill" ? "en Détente" : "Focus"} de ${refSpeed.toFixed(1).replace(".", ",")} p/h`;
 
   const now = Date.now();
   const s7 = state.sessions.filter((s) => now - new Date(s.start_time).getTime() <= 7 * 86400 * 1000);
@@ -675,7 +680,7 @@ function renderStatsRhythmTab() {
   const curMonthFr = formatMonthYearFrench(curMonthCode);
   const palBooks = state.books.filter((b) => b.pal_month === curMonthCode && normalizeBookStatus(b.status) !== "Terminé");
   const pagesRemainingPal = palBooks.reduce((a, b) => a + Math.max(0, Number(b.page_count || 0) - Number(b.current_page || 0)), 0);
-  const hoursNeeded = refFocusSpeed > 0 ? pagesRemainingPal / refFocusSpeed : 0;
+  const hoursNeeded = pagesRemainingPal / refSpeed;
   const lastDayOfMonth = new Date(curDate.getFullYear(), curDate.getMonth() + 1, 0).getDate();
   const daysLeft = Math.max(1, lastDayOfMonth - curDate.getDate());
   const dailyPagesNeeded = pagesRemainingPal / daysLeft;
@@ -724,7 +729,7 @@ function renderStatsRhythmTab() {
       ${palBooks.length > 0 ? `
         <div style="margin-top:8px;font-size:0.9rem;line-height:1.6;">
           📄 <b>${pagesRemainingPal} pages</b> à lire pour terminer ta sélection mensuelle.<br/>
-          ⏱️ Temps estimé nécessaire : <b style="color:#38BDF8;">~${hoursNeeded.toFixed(1)} heures</b> (sur base de ta vitesse Focus de ${refFocusSpeed.toFixed(1)} p/h).<br/>
+          ⏱️ Temps estimé nécessaire : <b style="color:#38BDF8;">~${hoursNeeded.toFixed(1).replace(".", ",")} heures</b> (${speedBasis}).<br/>
           📅 Objectif quotidien restant : <b style="color:#34D399;">${dailyPagesNeeded.toFixed(1)} pages / jour</b> pendant les ${daysLeft} jours restants ce mois-ci.
         </div>
       ` : `<div style="margin-top:6px;font-size:0.86rem;color:var(--muted);">Aucun livre non terminé dans la PAL de ce mois.</div>`}

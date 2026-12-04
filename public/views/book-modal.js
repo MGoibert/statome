@@ -742,13 +742,18 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     const speed = focusMin > 0 ? Math.round((focus.reduce((a, s) => a + Number(s.pages_read || 0), 0) / focusMin) * 60) : 0;
     const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "");
     const hm = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}` : `${Math.round(m)} min`);
+    // Uniquement des sessions Détente : leur vitesse est la bonne à montrer
+    const chill = bookSessions.filter((s) => s.is_focused === false && Number(s.duration_minutes) > 0);
+    const chillMin = chill.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
+    const chillSpeed = chillMin > 0 ? Math.round((chill.reduce((a, s) => a + Number(s.pages_read || 0), 0) / chillMin) * 60) : 0;
+    const shownSpeed = speed || (isAudioFormat(book.format) ? 0 : chillSpeed);
     tabBody = `
       ${bookSessions.length > 0 ? `
         <div class="session-summary">
           <div><b>${hm(totalMin)}</b><span>de lecture</span></div>
           <div><b>${bookSessions.length}</b><span>session${bookSessions.length > 1 ? "s" : ""}</span></div>
           <div><b>${totalPages}</b><span>pages</span></div>
-          <div><b>${speed > 0 ? `${speed} p/h` : "—"}</b><span>vitesse Focus</span></div>
+          <div><b>${shownSpeed > 0 ? `${shownSpeed} p/h` : "—"}</b><span>vitesse ${!speed && shownSpeed ? "Détente" : "Focus"}</span></div>
         </div>
         <div class="session-span">Du ${fmtDay(sorted[sorted.length - 1].start_time)} au ${fmtDay(sorted[0].start_time)}</div>
       ` : ""}

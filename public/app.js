@@ -1127,6 +1127,8 @@ function getActiveGraphicTome(book) {
 }
 window.getActiveGraphicTome = getActiveGraphicTome;
 
+const DEFAULT_SPEED_PPH = 45;
+
 function computeSpeeds(bookId = null) {
   const audioBookIds = new Set(
     state.books.filter((b) => isAudioFormat(b.format)).map((b) => Number(b.id))
@@ -1150,15 +1152,26 @@ function computeSpeeds(bookId = null) {
   const globalChillSpeed = calc(chillAll);
 
   let bookFocusSpeed = 0;
+  let bookChillSpeed = 0;
+  let graphic = false;
   if (bookId && !audioBookIds.has(Number(bookId))) {
-    const thisBookFocus = state.sessions.filter(
-      (s) => Number(s.book_id) === Number(bookId) && s.is_focused !== false
-    );
-    bookFocusSpeed = calc(thisBookFocus);
+    const thisBook = state.sessions.filter((s) => Number(s.book_id) === Number(bookId));
+    bookFocusSpeed = calc(thisBook.filter((s) => s.is_focused !== false));
+    bookChillSpeed = calc(thisBook.filter((s) => s.is_focused === false));
+    graphic = isGraphicOrMangaBook(state.books.find((b) => Number(b.id) === Number(bookId)));
   }
 
+  // Vitesse servant aux estimations : toujours la tienne quand elle existe (Focus d'abord, sinon Détente) ;
+  // un manga préfère son propre rythme à celui des romans. À défaut : une moyenne, annoncée comme telle.
+  const candidates = [
+    [bookFocusSpeed, "focus"], ...(graphic ? [[bookChillSpeed, "chill"]] : []),
+    [globalFocusSpeed, "focus"], [bookChillSpeed, "chill"], [globalChillSpeed, "chill"], [DEFAULT_SPEED_PPH, "default"]
+  ];
+  const [refSpeed, refSource] = candidates.find(([v]) => v > 0);
+
   return {
-    refFocusSpeed: bookFocusSpeed > 0 ? bookFocusSpeed : (globalFocusSpeed > 0 ? globalFocusSpeed : 45),
+    refSpeed,
+    refSource,
     globalFocusSpeed,
     globalChillSpeed,
     focusCount: focusAll.length,
