@@ -462,6 +462,18 @@
     }
 
     const queryList = Array.from(queryAuthorsMap.values());
+    // Réponses refusées ou injoignables d'Apple Books : à signaler, sinon le radar affiche « rien à paraître » à tort
+    let appleRequests = 0;
+    let appleFailures = 0;
+    const askApple = async (url) => {
+      appleRequests++;
+      try {
+        const resp = await fetch(url);
+        if (resp.ok) return await resp.json();
+      } catch { /* réseau, bloqueur de contenu… */ }
+      appleFailures++;
+      return null;
+    };
     const isBoxOrGuide = (t) =>
       /^(?:résumé|resume|fiche de lecture|analyse complète|summary of|study guide)\b/i.test(t) ||
       /\b(?:intégrale|integrale|coffret|box\s*set|omnibus|tomes?\s*\d+\s*[-àa]\s*\d+)\b/i.test(t) ||
@@ -475,9 +487,8 @@
         let canonicalName = authorObj.name;
         let searchItems = [];
 
-        const sResp = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(authorObj.name)}&attribute=authorTerm&country=fr&lang=fr_fr&media=ebook&limit=25`);
-        if (sResp.ok) {
-          const sJson = await sResp.json();
+        const sJson = await askApple(`https://itunes.apple.com/search?term=${encodeURIComponent(authorObj.name)}&attribute=authorTerm&country=fr&lang=fr_fr&media=ebook&limit=25`);
+        if (sJson) {
           searchItems = Array.isArray(sJson && sJson.results) ? sJson.results : [];
           for (const it of searchItems) {
             const fullArt = String(it.artistName || "").trim();
@@ -503,9 +514,8 @@
 
         let lookupItems = [];
         if (artistId) {
-          const lResp = await fetch(`https://itunes.apple.com/lookup?id=${artistId}&entity=ebook&country=fr&lang=fr_fr&limit=100&sort=recent`);
-          if (lResp.ok) {
-            const lJson = await lResp.json();
+          const lJson = await askApple(`https://itunes.apple.com/lookup?id=${artistId}&entity=ebook&country=fr&lang=fr_fr&limit=100&sort=recent`);
+          if (lJson) {
             lookupItems = (Array.isArray(lJson && lJson.results) ? lJson.results : []).filter(
               (x) => x.kind === "ebook" || x.wrapperType === "track"
             );
@@ -518,6 +528,9 @@
     };
 
     const rawBatches = await Promise.all(queryList.map(fetchByAuthor));
+    if (appleRequests > 0 && appleFailures === appleRequests) {
+      throw new Error("Apple Books ne répond pas pour le moment (connexion, bloqueur de contenu ou trop de demandes). Réessaie dans quelques minutes.");
+    }
     const candidatesByKey = new Map();
     const unseenSagaHighestByKey = new Map();
 
@@ -536,6 +549,10 @@
         const summary = cleanFrenchSummary(it.description || "");
         const hasFrSummary = summary.length >= 30 && isFrenchSummaryText(summary);
         const isFuture = relIso > today;
+        // Un résumé un peu long qui n'est pas du français désigne une édition étrangère, même si le titre a des accents
+        // (« melodieën », « Flammengeküsst ») : le titre seul ne sert de repère que lorsqu'il n'y a pas de résumé
+        const rawDesc = String(it.description || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (!hasFrSummary && rawDesc.length >= 80 && !isFrenchSummaryText(rawDesc)) continue;
         if (!hasFrSummary && !(isFuture && looksFrenchTitleClient(rawTrack) && !/\b(?:the|of|and|in|with|for)\b/i.test(rawTrack))) continue;
 
         const { seriesName: extSeries, seriesVolume: extVol } = extractSeriesClient(rawTrack);
@@ -633,6 +650,7 @@
 
     const followedList = Array.from(followedMap.values());
     return {
+      warning: appleFailures > 0 ? "Apple Books n'a pas répondu à toutes les demandes : certaines sorties peuvent manquer. Actualise dans quelques minutes." : "",
       upcoming,
       recent,
       tracked_authors: followedList.map((a) => ({

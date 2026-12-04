@@ -737,7 +737,7 @@ function renderReleasesRadarHtml(resultsEl) {
         ${recent.map((it, i) => renderRadarCardHtml(it, i, "rec")).join("")}
       ` : ""}
 
-      ${upcoming.length === 0 && recent.length === 0 && !state.radarLoading ? `
+      ${upcoming.length === 0 && recent.length === 0 && !state.radarLoading && !state.radarError ? `
         <div class="card" style="text-align:center;padding:26px 16px;color:var(--muted);font-size:0.84rem;">
           Aucune nouvelle parution VF non possédée détectée pour le moment.<br/>
           <span style="font-size:0.76rem;">Tu peux rechercher et suivre tes auteurs favoris dans « 🔔 Gérer mes auteurs suivis » !</span>
@@ -803,7 +803,15 @@ window.loadReleasesRadar = async function (force = false) {
   try {
     // Exécuté directement depuis le navigateur sur Apple Books FR (`access-control-allow-origin: *`)
     // pour éviter tout blocage Akamai sur les IP datacenter Cloudflare Workers !
-    const res = await computeAppleReleasesRadarClient(state.books, state.radarPrefs);
+    // Si les auteurs suivis changent pendant le chargement, on recommence : sinon la sortie du nouvel auteur serait perdue
+    const followedNow = () => JSON.stringify((state.radarPrefs && state.radarPrefs.followed_authors) || []);
+    let res;
+    let asked;
+    do {
+      asked = followedNow();
+      res = await computeAppleReleasesRadarClient(state.books, state.radarPrefs);
+    } while (asked !== followedNow());
+    state.radarError = res.warning || "";
     state.radarData = {
       upcoming: res.upcoming || [],
       recent: res.recent || [],
