@@ -163,10 +163,11 @@ function renderReadingView() {
   // Série dont tous les tomes enregistrés sont lus : proposer la suite plutôt qu'un « 0 p. restantes »
   const seriesAllRead = isGraphicSeries && !activeGraphicTome && (book.magazine_issues || []).length > 0;
   if (seriesAllRead) {
-    const nextNum = window.nextGraphicTomeNumber(book);
+    const seriesPlan = window.STATOME_SERIES.tomePlan(book.magazine_issues);
+    const nextNum = escapeHtml(seriesPlan.next.number);
     graphicTomeBannerHtml = `
       <div class="series-uptodate">
-        <div><b>Tous tes tomes sont lus.</b> Le tome ${nextNum} est sorti ?</div>
+        <div><b>Tous tes tomes sont lus.</b> ${seriesPlan.gaps.map(String).includes(seriesPlan.next.number) ? `Il te manque le tome ${nextNum}.` : `Le tome ${nextNum} est sorti ?`}</div>
         <div class="series-uptodate-actions">
           <button type="button" class="btn btn-primary" onclick="window.addNextGraphicTome(${book.id})">${icon("plus", { size: 16 })} Commencer le tome ${nextNum}</button>
           <button type="button" class="btn" onclick="window.quickUpdateBookStatus(${book.id}, 'Terminé')">${icon("check", { size: 16 })} Série finie</button>

@@ -70,5 +70,37 @@
     return (books || []).filter((b) => b && b.is_expanded_tome).length;
   }
 
-  root.STATOME_SERIES = { collapse, label, isGraphic, tomeCount };
+  /**
+   * Quel tome proposer pour une série ? `issues` : les tomes enregistrés (les hors-séries ne comptent pas).
+   * - un tome « En cours » : on le continue ;
+   * - sinon le premier tome non lu dans l'ordre : celui que tu possèdes déjà, ou celui qui manque avant lui ;
+   * - sinon le suivant du dernier enregistré.
+   * `addNumber` : le tome à ajouter (d'abord un trou dans la collection, sinon le suivant).
+   */
+  function tomePlan(issues) {
+    const list = (issues || [])
+      .filter((i) => i && !i.is_hs)
+      .map((i) => ({ i, n: parseFloat(String(i.number || "").replace(",", ".")) }))
+      .filter((x) => !isNaN(x.n))
+      .sort((a, b) => a.n - b.n);
+    const owned = new Set(list.map((x) => x.n));
+    const max = list.length ? Math.floor(list[list.length - 1].n) : 0;
+    const gaps = [];
+    for (let k = list.length ? Math.ceil(list[0].n) : 1; k <= max; k++) if (!owned.has(k)) gaps.push(k);
+    const reading = list.find((x) => x.i.status === "En cours");
+    const readMax = list.filter((x) => x.i.status === "Terminé").reduce((m, x) => Math.max(m, x.n), 0);
+    const todo = list.find((x) => x.i.status === "À lire" || x.i.status === "Wishlist");
+    let next;
+    if (reading) {
+      next = { kind: "continue", number: String(reading.i.number), id: reading.i.id };
+    } else {
+      const gap = gaps.find((k) => k > readMax);
+      if (gap !== undefined && (!todo || gap < todo.n)) next = { kind: "new", number: String(gap) };
+      else if (todo) next = { kind: "owned", number: String(todo.i.number), id: todo.i.id };
+      else next = { kind: "new", number: String(max + 1) };
+    }
+    return { next, addNumber: String(gaps.length ? gaps[0] : max + 1), gaps };
+  }
+
+  root.STATOME_SERIES = { collapse, label, isGraphic, tomeCount, tomePlan };
 })(typeof globalThis !== "undefined" ? globalThis : window);

@@ -336,8 +336,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
 
       ${isGraphicBook ? `
         <div class="grid-2" style="margin-bottom:10px;">
-          <button class="btn btn-primary" onclick="window.addNextGraphicTomeWithStatus(${book.id}, 'En cours')">${icon("play", { size: 15 })} Commencer le T.${window.nextGraphicTomeNumber(book)}</button>
-          <button class="btn" onclick="window.addNextGraphicTomeWithStatus(${book.id}, 'À lire')">${icon("plus", { size: 15 })} Ajouter le T.${window.nextGraphicTomeNumber(book)}</button>
+          ${window.seriesTomeButtonsHtml(book)}
         </div>
       ` : ""}
       <details class="add-volume-box">

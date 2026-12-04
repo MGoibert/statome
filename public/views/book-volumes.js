@@ -346,18 +346,38 @@ window.quickAddDiscoveredGraphicTome = async function (bookId, idx, status = "À
 };
 
 /** Numéro du tome suivant d'une série (plus grand numéro régulier + 1). */
-window.nextGraphicTomeNumber = function (book) {
-  const nums = (book.magazine_issues || [])
-    .filter((i) => !i.is_hs)
-    .map((i) => parseFloat(String(i.number || "").replace(",", ".")))
-    .filter((n) => !isNaN(n));
-  return nums.length > 0 ? Math.floor(Math.max(...nums)) + 1 : 1;
+/** Boutons de la fiche d'une série : le tome à lire maintenant, et celui à ajouter. */
+window.seriesTomeButtonsHtml = function (book) {
+  const plan = window.STATOME_SERIES.tomePlan(book.magazine_issues);
+  const n = escapeHtml(plan.next.number);
+  const main = plan.next.kind === "continue"
+    ? `<button class="btn btn-primary" onclick="window.continueSeries(${book.id})">${icon("play", { size: 15 })} Continuer le T.${n}</button>`
+    : (plan.next.kind === "owned"
+      ? `<button class="btn btn-primary" onclick="window.startGraphicTome(${book.id}, '${escapeJsAttr(String(plan.next.id))}')">${icon("play", { size: 15 })} Commencer le T.${n}</button>`
+      : `<button class="btn btn-primary" onclick="window.addNextGraphicTomeWithStatus(${book.id}, 'En cours', '${escapeJsAttr(plan.next.number)}')">${icon("play", { size: 15 })} Commencer le T.${n}</button>`);
+  const missing = plan.gaps.map(String).includes(plan.addNumber);
+  return `${main}
+    <button class="btn" onclick="window.addNextGraphicTomeWithStatus(${book.id}, 'À lire', '${escapeJsAttr(plan.addNumber)}')">${icon("plus", { size: 15 })} Ajouter le T.${escapeHtml(plan.addNumber)}${missing ? " (manquant)" : ""}</button>`;
 };
 
-window.addNextGraphicTomeWithStatus = async function (bookId, status) {
+window.continueSeries = function (bookId) {
+  state.selectedBookId = Number(bookId);
+  window.closeModal();
+  window.switchTab("reading");
+};
+
+window.startGraphicTome = async function (bookId, issueId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  const num = window.nextGraphicTomeNumber(book);
+  const issues = (book.magazine_issues || []).map((i) => (String(i.id) === String(issueId) ? { ...i, status: "En cours" } : { ...i }));
+  await persistMagIssues(bookId, issues, book.status !== "En cours" ? { status: "En cours" } : {}, { reopen: false });
+  window.continueSeries(bookId);
+};
+
+window.addNextGraphicTomeWithStatus = async function (bookId, status, number = null) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  if (!book) return;
+  const num = number || window.STATOME_SERIES.tomePlan(book.magazine_issues).addNumber;
   const issues = [...(book.magazine_issues || []), {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     number: String(num),
@@ -378,7 +398,7 @@ window.addNextGraphicTomeWithStatus = async function (bookId, status) {
 window.addNextGraphicTome = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  const num = window.nextGraphicTomeNumber(book);
+  const num = window.STATOME_SERIES.tomePlan(book.magazine_issues).next.number;
   const pages = Math.max(1, Number(book.page_count || 192));
   const issues = [...(book.magazine_issues || []), {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,

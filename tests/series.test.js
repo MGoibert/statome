@@ -84,3 +84,23 @@ test("ADN : la part de manga est celle du temps de lecture, pas du nombre de tom
   assert.ok(p.metrics.share.graphic < 0.2, `part manga ${p.metrics.share.graphic}`);
   assert.ok(Math.abs(p.metrics.share.graphic - 300 / 2100) < 0.01);
 });
+
+test("tome proposé : celui en cours, sinon le premier non lu (même manquant), sinon le suivant", () => {
+  const t = (number, status) => ({ id: `t${number}`, number: String(number), status });
+  const read5 = [1, 2, 3, 4, 5].map((n) => t(n, "Terminé"));
+  // Tomes 1 à 5 lus, 6 en cours, 7 absent, 8 à lire : on continue le 6, et c'est le 7 qu'il faut ajouter
+  let p = S.tomePlan([...read5, t(6, "En cours"), t(8, "À lire")]);
+  assert.deepEqual([p.next.kind, p.next.number, p.addNumber], ["continue", "6", "7"]);
+  // 6 à lire (possédé) : on le commence
+  p = S.tomePlan([...read5, t(6, "À lire"), t(8, "À lire")]);
+  assert.deepEqual([p.next.kind, p.next.number], ["owned", "6"]);
+  // 6 lu, 7 absent, 8 à lire : le prochain dans l'ordre est le 7, qu'il manque
+  p = S.tomePlan([...read5, t(6, "Terminé"), t(8, "À lire")]);
+  assert.deepEqual([p.next.kind, p.next.number, p.addNumber], ["new", "7", "7"]);
+  // Tout lu sans trou : le suivant ; hors-séries ignorés ; collection commencée au tome 10 : pas de faux manquants
+  p = S.tomePlan([...read5, { id: "hs", number: "9", is_hs: true, status: "À lire" }]);
+  assert.deepEqual([p.next.number, p.addNumber], ["6", "6"]);
+  p = S.tomePlan([t(10, "Terminé"), t(11, "À lire")]);
+  assert.deepEqual([p.next.number, p.addNumber, p.gaps], ["11", "12", []]);
+  assert.deepEqual([S.tomePlan([]).next.number, S.tomePlan([]).addNumber], ["1", "1"]);
+});
