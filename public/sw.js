@@ -14,6 +14,7 @@ const STATIC_ASSETS = [
   "/shared/charts.js?v=dev",
   "/shared/a11y.js?v=dev",
   "/app.js?v=dev",
+  "/views/onboarding.js?v=dev",
   "/views/reading.js?v=dev",
   "/views/library.js?v=dev",
   "/views/add-book.js?v=dev",

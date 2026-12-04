@@ -71,6 +71,17 @@ test("mesure du retour : un point par jour d'ouverture et par compte, cohortes J
   assert.ok(row.active_days_14 >= 3);
 });
 
+test("app installée : notée une seule fois, visible dans le parcours d'entrée et sur le compte", async () => {
+  const f = await register("installe@test.fr", { source: "salon" });
+  await f.c.call("mark_installed");
+  const first = (await neon.query("SELECT installed_at FROM users WHERE id = $1", [f.uid]))[0].installed_at;
+  await f.c.call("mark_installed");
+  assert.equal(String((await neon.query("SELECT installed_at FROM users WHERE id = $1", [f.uid]))[0].installed_at), String(first));
+  const adm = await owner.call("admin_get_dashboard");
+  assert.equal(adm.users.find((u) => u.id === f.uid).installed, true);
+  assert.equal(adm.users.find((u) => u.is_admin).installed, false);
+});
+
 test("suppression d'un compte : ses jours d'activité disparaissent", async () => {
   const d = await register("d@test.fr");
   await d.c.call("bootstrap");

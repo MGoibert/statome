@@ -837,6 +837,7 @@ window.syncFromServer = async function (manual = false) {
     state.sessions = data.sessions || [];
     state.notes = data.notes || [];
     if (typeof data.email_opt_in === "boolean") state.emailOptIn = data.email_opt_in;
+    if (data.goals) state.goalsChosen = Boolean(data.goals.config);
     if (data.goals) {
       state.goals = {
         annual_books: Number(data.goals.annual_books || 24),
@@ -878,6 +879,7 @@ window.syncFromServer = async function (manual = false) {
     showAppShell(true);
     renderCurrentTab();
     try { checkGameProgress(); } catch {}
+    window.reportInstalled();
     setTimeout(async () => {
       await backfillMissingCovers();
       await backfillCommunityRatings();
@@ -2226,6 +2228,7 @@ window.saveGoalsConfigToServer = async function (closeAfter = false) {
   state.goals.annual_books = yearBooksItem ? Number(yearBooksItem.target) : 24;
   state.goals.daily_minutes = dailyMinItem ? Number(dailyMinItem.target) : 30;
   state.goals.config = cfg;
+  state.goalsChosen = true;
   saveLocalCache();
   if (closeAfter) window.closeModal();
   renderCurrentTab();

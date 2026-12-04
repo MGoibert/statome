@@ -1,4 +1,4 @@
--- StaTome — schéma PostgreSQL complet (version 11)
+-- StaTome — schéma PostgreSQL complet (version 12)
 -- Fichier GÉNÉRÉ par `npm run schema` à partir de api/migrations.js : ne pas modifier à la main.
 -- Les migrations s'appliquent automatiquement au démarrage du Worker (api/db.js → ensureSchema).
 
@@ -204,6 +204,7 @@ CREATE TABLE users (
   signup_source text,
   email_opt_in boolean NOT NULL DEFAULT false,
   email_opt_in_at timestamp with time zone,
+  installed_at timestamp with time zone,
   CONSTRAINT users_pkey PRIMARY KEY (id),
   CONSTRAINT users_email_key UNIQUE (email)
 );

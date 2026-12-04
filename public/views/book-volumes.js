@@ -161,6 +161,58 @@ window.editSeriesPublished = async function (bookId) {
   await apiCall("update_book", { book_id: book.id, data: { volumes_published_manual: n } });
 };
 
+/** Tomes restés à une pagination par défaut : ni saisie à la main, ni déjà tirée du catalogue. */
+function hasDefaultPages(issue) {
+  if (issue.is_hs || issue.pages_estimated === false) return false;
+  return Boolean(issue.pages_estimated) || !issue.page_count || Number(issue.page_count) === 192;
+}
+
+/** Passe toutes les séries manga / BD au catalogue et ne remplace que les pages par défaut. */
+window.completeMangaPages = async function () {
+  if (!navigator.onLine) return toast("Pas de connexion : réessaie une fois en ligne.", "info");
+  const targets = state.books.filter((b) => isGraphicSeriesFormat(b.format) && (b.magazine_issues || []).some(hasDefaultPages));
+  if (targets.length === 0) return toast("Rien à compléter : tes tomes ont déjà leurs pages.", "success");
+  const ok = await confirmDialog(
+    `${targets.length} série(s) ont des tomes à 192 pages ou estimés. Seules ces pages-là seront remplacées par celles du catalogue ; celles que tu as corrigées ne bougent pas. Cela peut prendre une minute.`,
+    { title: "Compléter les pages de mes mangas ?", confirmLabel: "Compléter" }
+  );
+  if (!ok) return;
+  window.closeModal();
+  let tomes = 0;
+  let series = 0;
+  let missed = 0;
+  for (const [i, target] of targets.entries()) {
+    setSyncStatus(true, `Pages des mangas ${i + 1}/${targets.length}…`);
+    const res = await lookupSeries(target);
+    if (!res || res.volumes.length === 0) { missed++; continue; }
+    const book = state.books.find((b) => b.id === target.id);
+    if (!book) continue;
+    const byNum = new Map(res.volumes.map((v) => [Number(v.series_volume), v]));
+    let changed = 0;
+    const issues = (book.magazine_issues || []).map((iss) => {
+      const ev = byNum.get(parseFloat(String(iss.number || "").replace(",", ".")));
+      if (!hasDefaultPages(iss) || !ev || !(Number(ev.page_count) > 10)) return iss;
+      const pages = Number(ev.page_count);
+      changed++;
+      return {
+        ...iss, page_count: pages, pages_estimated: false,
+        current_page: iss.status === "Terminé" ? pages : Math.min(pages, Number(iss.current_page || 0)),
+        cover_url: iss.cover_url || ev.cover_url || ""
+      };
+    });
+    if (changed === 0) continue;
+    book.magazine_issues = issues;
+    saveLocalCache();
+    try {
+      await apiCall("update_book", { book_id: book.id, data: { magazine_issues: issues } });
+      tomes += changed;
+      series++;
+    } catch { missed++; }
+  }
+  await window.syncFromServer();
+  toast(`${tomes} tome(s) complété(s) dans ${series} série(s).${missed ? ` ${missed} série(s) non vérifiée(s) : réessaie plus tard.` : ""}`, missed ? "info" : "success", 6000);
+};
+
 window.updateMagazineSchedule = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;

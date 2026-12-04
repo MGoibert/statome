@@ -316,6 +316,14 @@ export const MIGRATIONS = [
       "ALTER TABLE books ADD COLUMN IF NOT EXISTS volumes_published_manual INTEGER",
       "ALTER TABLE books ADD COLUMN IF NOT EXISTS volumes_checked_at DATE"
     ]
+  },
+  {
+    version: 12,
+    name: "app_installed",
+    statements: [
+      // Première fois où le compte a été vu utiliser l'app installée sur un écran d'accueil
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS installed_at TIMESTAMPTZ"
+    ]
   }
 ];
 

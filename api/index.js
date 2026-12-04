@@ -241,6 +241,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     return reply(volumes);
   }
 
+  if (action === "mark_installed") {
+    await neonQuery(connStr, "UPDATE users SET installed_at = COALESCE(installed_at, NOW()) WHERE id = $1", [userId]);
+    return { status: 200, data: { ok: true } };
+  }
+
   // 5. Synchronisation initiale & Objectifs
   if (action === "bootstrap") {
     const [rawBooks, rawSessions, rawNotes, rawTimer, rawUser, volumesByBook] = await Promise.all([

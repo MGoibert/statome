@@ -533,7 +533,7 @@ window.openLegalModal = function () {
         <li><b>Ton compte</b> : prénom, email, mot de passe (jamais en clair : seule une empreinte chiffrée est gardée).</li>
         <li><b>Ta lecture</b> : livres, sessions, notes et citations, objectifs et préférences.</li>
         <li><b>Sur ton appareil</b> : une copie de ces données (stockage local du navigateur) pour que l'app fonctionne hors connexion.</li>
-        <li><b>Ton utilisation, au minimum</b> : les jours où tu ouvres l'app, et la provenance du lien d'inscription (par exemple Instagram). Cela sert seulement à savoir si l'app donne envie de revenir.</li>
+        <li><b>Ton utilisation, au minimum</b> : les jours où tu ouvres l'app, la provenance du lien d'inscription (par exemple Instagram) et si l'app est installée sur ton écran d'accueil. Cela sert seulement à savoir si l'app donne envie de revenir.</li>
         <li><b>Ton accord pour les e-mails</b>, s'il est donné : facultatif, et retirable à tout moment dans <b>Mon compte</b>.</li>
       </ul>
       <p>Elles servent uniquement à faire fonctionner l'app. Elles ne sont ni vendues, ni utilisées pour de la publicité.</p>
@@ -601,7 +601,9 @@ window.openAccountModal = function () {
     </div>
 
     <div class="settings-list">
+      ${isInstalledApp() ? "" : `<button class="settings-row" onclick="window.openInstallModal()">${icon("download")}<span>Installer l'app sur mon téléphone</span>${icon("chevron-right")}</button>`}
       <div class="settings-title">Mes données</div>
+      ${state.books.some((b) => isGraphicSeriesFormat(b.format)) ? `<button class="settings-row" onclick="window.completeMangaPages()">${icon("refresh")}<span>Compléter les pages de mes mangas</span>${icon("chevron-right")}</button>` : ""}
       <button class="settings-row" onclick="window.openCsvImportModal()">${icon("upload")}<span>Importer depuis Goodreads, StoryGraph, Babelio (CSV)</span>${icon("chevron-right")}</button>
       <button class="settings-row" onclick="window.exportLibraryCsv()">${icon("download")}<span>Exporter ma bibliothèque (CSV)</span>${icon("chevron-right")}</button>
       <button class="settings-row" onclick="window.exportFullBackupJson()">${icon("download")}<span>Sauvegarde complète (JSON)</span>${icon("chevron-right")}</button>
@@ -736,7 +738,7 @@ window.openAdminModal = async function () {
       <div class="admin-row">
         <div style="min-width:0;flex:1;">
           <div><b>${escapeHtml(usr.display_name)}</b>${usr.is_admin ? ' <span style="color:#818CF8;">(admin)</span>' : ""}</div>
-          <div style="color:var(--muted);font-size:0.78rem;overflow-wrap:anywhere;">${escapeHtml(usr.email)} · ${usr.books_count} livres · ${usr.sessions_count} sessions${usr.source ? ` · via ${escapeHtml(usr.source)}` : ""}${usr.email_opt_in ? " · e-mails acceptés" : ""}</div>
+          <div style="color:var(--muted);font-size:0.78rem;overflow-wrap:anywhere;">${escapeHtml(usr.email)} · ${usr.books_count} livres · ${usr.sessions_count} sessions${usr.source ? ` · via ${escapeHtml(usr.source)}` : ""}${usr.email_opt_in ? " · e-mails acceptés" : ""}${usr.installed ? " · app installée" : ""}</div>
           <div class="admin-activity" style="font-size:0.78rem;margin-top:2px;">${escapeHtml(adminActivityText(usr))}</div>
           <select style="margin-top:6px;max-width:160px;padding:6px 8px;font-size:0.8rem;" aria-label="Offre de ${escapeHtml(usr.display_name)}" onchange="window.adminSetPlan(${usr.id}, this.value)">
             ${["free", "beta", "premium"].map((pl) => `<option value="${pl}" ${usr.plan === pl ? "selected" : ""}>${pl === "free" ? "Gratuit" : (pl === "beta" ? "Bêta" : "Premium")}</option>`).join("")}
@@ -780,7 +782,7 @@ window.openAdminModal = async function () {
         ${(adm.cohorts || []).length > 0 ? adm.cohorts.map((c) => `
           <div class="admin-row"><div style="min-width:0;flex:1;font-size:0.82rem;">
             <b>${escapeHtml(c.source)}</b> · ${c.accounts} compte(s)<br/>
-            <span style="color:var(--muted);">1er livre : ${c.with_book} · 1re session : ${c.with_session} · revenus le lendemain : ${c.d1}/${c.d1_eligible} · revenus après 7 jours : ${c.d7}/${c.d7_eligible}</span>
+            <span style="color:var(--muted);">1er livre : ${c.with_book} · 1re session : ${c.with_session} · app installée : ${c.installed} · revenus le lendemain : ${c.d1}/${c.d1_eligible} · revenus après 7 jours : ${c.d7}/${c.d7_eligible}</span>
           </div></div>`).join("") : `<div style="font-size:0.82rem;color:var(--muted);">Les chiffres apparaîtront pour les comptes créés à partir de maintenant.</div>`}
       </div>
       <div class="card">

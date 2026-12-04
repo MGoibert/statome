@@ -18,7 +18,7 @@ const FRONT_SCRIPTS = [
   "public/shared/taxonomy.js", "public/shared/text.js", "public/shared/utils.js", "public/shared/ui.js",
   "public/shared/series.js", "public/shared/dna.js", "public/shared/gaming.js", "public/shared/wrapup.js", "public/shared/charts.js", "public/shared/a11y.js",
   "public/app.js", "public/views/reading.js", "public/views/library.js", "public/views/add-book.js", "public/views/scanner.js", "public/views/add-search.js",
-  "public/views/stats.js", "public/views/book-modal.js", "public/views/book-sessions.js", "public/views/book-summary.js", "public/views/book-volumes.js", "public/views/account-auth.js",
+  "public/views/stats.js", "public/views/book-modal.js", "public/views/book-sessions.js", "public/views/book-summary.js", "public/views/book-volumes.js", "public/views/account-auth.js", "public/views/onboarding.js",
   "public/export-cards.js", "public/story-wrapup.js", "public/csv-import.js"
 ];
 

@@ -56,6 +56,7 @@ function renderReadingView() {
         `}
       </div>
     `;
+    window.decorateReadingView(el);
     return;
   }
 
@@ -394,6 +395,7 @@ function renderReadingView() {
       </button>
     </div>
   `;
+  window.decorateReadingView(el);
 }
 
 window.selectActiveBook = function (id) {

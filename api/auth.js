@@ -209,6 +209,7 @@ async function entryCohorts(connStr) {
             COUNT(*) AS accounts,
             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM books b WHERE b.user_id = u.id)) AS with_book,
             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM reading_sessions s WHERE s.user_id = u.id)) AS with_session,
+            COUNT(*) FILTER (WHERE u.installed_at IS NOT NULL) AS installed,
             COUNT(*) FILTER (WHERE (u.created_at AT TIME ZONE 'UTC')::date + 1 < (NOW() AT TIME ZONE 'UTC')::date) AS d1_eligible,
             COUNT(*) FILTER (WHERE (u.created_at AT TIME ZONE 'UTC')::date + 1 < (NOW() AT TIME ZONE 'UTC')::date
               AND EXISTS (SELECT 1 FROM user_activity_days a WHERE a.user_id = u.id AND a.day = (u.created_at AT TIME ZONE 'UTC')::date + 1)) AS d1,
@@ -222,7 +223,7 @@ async function entryCohorts(connStr) {
   );
   return rows.map((r) => ({
     source: r.source,
-    accounts: Number(r.accounts), with_book: Number(r.with_book), with_session: Number(r.with_session),
+    accounts: Number(r.accounts), with_book: Number(r.with_book), with_session: Number(r.with_session), installed: Number(r.installed),
     d1: Number(r.d1), d1_eligible: Number(r.d1_eligible), d7: Number(r.d7), d7_eligible: Number(r.d7_eligible)
   }));
 }
@@ -520,7 +521,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
       getBetaSettings(connStr),
       neonQuery(
         connStr,
-        `SELECT u.id, u.email, u.display_name, u.is_admin, u.plan, u.created_at, u.signup_source, u.email_opt_in,
+        `SELECT u.id, u.email, u.display_name, u.is_admin, u.plan, u.created_at, u.signup_source, u.email_opt_in, u.installed_at,
                 (SELECT COUNT(*) FROM books b WHERE b.user_id = u.id) AS books_count,
                 (SELECT COUNT(*) FROM reading_sessions s WHERE s.user_id = u.id) AS sessions_count,
                 (SELECT MAX(a.day)::text FROM user_activity_days a WHERE a.user_id = u.id) AS last_seen,
@@ -559,6 +560,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
           created_at: u.created_at,
           books_count: Number(u.books_count || 0),
           sessions_count: Number(u.sessions_count || 0),
+          installed: Boolean(u.installed_at),
           last_seen: u.last_seen ? String(u.last_seen).slice(0, 10) : null,
           active_days_14: Number(u.active_days_14 || 0)
         }))
