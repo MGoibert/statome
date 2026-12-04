@@ -207,6 +207,12 @@ await settle();
 const radar = `data:image/png;base64,${await page.screenshot({ encoding: "base64" })}`;
 console.log(radarKept ? `Sortie montrée : ${radarKept}` : "ATTENTION : aucune sortie française trouvée par le radar, vérifie post4-4.");
 
+// ------------------------------------------------------------------ ambiance Cosy (en dernier : elle change le mode de série)
+const cosy = await shot(async () => {
+  window.openGoalsModal("goals");
+  await window.setGoalsStreakMode("weekly");
+});
+
 // ------------------------------------------------------------------ mise en page
 const logo = `data:image/png;base64,${fs.readFileSync("public/logo-512.png").toString("base64")}`;
 const canvasPage = await browser.newPage();
@@ -261,9 +267,10 @@ await render("post1-7.png", textSlide(`<div class="kicker">Bêta gratuite</div><
 
 // Post 2 — pourquoi (la 1re image se pose sur TA photo dans Canva)
 await render("post2-1-titre-transparent.png", `<div style="width:1080px;height:1350px;position:relative;background:linear-gradient(to bottom,transparent 45%,rgba(8,10,16,.88) 100%)"><div style="position:absolute;left:80px;right:80px;bottom:110px;text-align:left"><div class="kicker">Coulisses</div><h1 style="padding:0;font-size:78px;text-shadow:0 4px 24px rgba(0,0,0,.6)">Derrière StaTome, il y a une lectrice</h1></div></div>`, { transparent: true });
-await render("post2-2.png", textSlide(`<div class="kicker">Le problème</div><h1>Ce qui me manquait</h1><div class="list">${item("🌙", "Savoir comment je lis, pas seulement quoi : le soir, le week-end, à quel rythme")}${item("🐉", "Suivre mes sagas et mes mangas sans oublier un tome")}${item("🎲", "Choisir ma prochaine lecture sans fixer ma PAL pendant une heure")}${item("📊", "Partager de jolis bilans sans tout faire à la main")}</div>`));
-await render("post2-3.png", textSlide(`<div class="kicker">La suite</div><h1>Alors je l'ai codée</h1><p class="sub">Seule, soir après soir.<br>Elle est en bêta : tout n'est pas parfait,<br>et c'est maintenant que tout se décide.</p>`));
-await render("post2-4.png", textSlide(`<div class="kicker">À toi</div><h1>Qu'est-ce qui manque à ton app de lecture ?</h1><p class="sub">Dis-le-moi en commentaire :<br>je code la suite avec vous.</p>`));
+await render("post2-2.png", textSlide(`<div class="kicker">Le problème</div><h1>Ce qui me manquait</h1><div class="list">${item("🌙", "Lire sans pression, sans culpabiliser pour un soir sauté")}${item("🔎", "Savoir comment je lis : le soir, le week-end, à quel rythme")}${item("🐉", "Suivre mes sagas et mes mangas sans oublier un tome")}${item("📊", "Partager de jolis bilans sans tout faire à la main")}</div>`));
+await render("post2-3.png", phoneSlide("À ton rythme", "Flamme ou Cosy : c'est toi qui choisis", cosy));
+await render("post2-4.png", textSlide(`<div class="kicker">La suite</div><h1>Alors je l'ai codée</h1><p class="sub">Pour les soirs où je dévore 200 pages,<br>et ceux où je n'en lis que trois.</p><p class="sub">Elle est en bêta : tout n'est pas parfait,<br>et c'est maintenant que tout se décide.</p>`));
+await render("post2-5.png", textSlide(`<div class="kicker">À toi</div><h1>Qu'est-ce qui manque à ton app de lecture ?</h1><p class="sub">Dis-le-moi en commentaire :<br>je code la suite avec vous.</p>`));
 
 // Post 3 — exemple de bilan (export de l'application, avec la mention « exemple »)
 for (let i = 0; i < bilan.length; i++) {
