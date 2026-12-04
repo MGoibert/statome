@@ -166,8 +166,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   if (action === "enrich_book") {
     const q = String(query.q || body.q || "").trim();
     const cacheKey = q.toLowerCase().replace(/\s+/g, " ").slice(0, 110);
-    if (cacheKey) {
-      const cached = await neonQuery(connStr, "SELECT payload FROM catalog_cache WHERE query_key = $1", [cacheKey]).catch(() => []);
+    const wantsNoAi = Boolean(body.skip_ai || query.skip_ai === "1" || query.skip_ai === "true");
+    // Les résultats sans IA (import CSV) ont leur propre clé : ils ne remplacent jamais un classement fait par l'IA
+    const noAiKey = cacheKey ? `noai:${cacheKey}` : "";
+    for (const key of cacheKey ? (wantsNoAi ? [cacheKey, noAiKey] : [cacheKey]) : []) {
+      const cached = await neonQuery(connStr, "SELECT payload FROM catalog_cache WHERE query_key = $1", [key]).catch(() => []);
       if (cached && cached.length > 0 && cached[0].payload) {
         try {
           const parsed = JSON.parse(cached[0].payload);
@@ -178,7 +181,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       }
     }
     const googleBooksApiKey = (env && env.GOOGLE_BOOKS_API_KEY) || "";
-    let skipAi = Boolean(body.skip_ai || query.skip_ai === "1" || query.skip_ai === "true");
+    let skipAi = wantsNoAi;
     // Quota de classifications IA par utilisateur et par jour (coût Workers AI) : au-delà, classement local
     if (!skipAi && await isRateLimited(connStr, `ai:u${userId}`, 150, 86400)) skipAi = true;
     const aiBinding = skipAi ? null : ((env && env.AI) || null);
@@ -188,12 +191,12 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     // Un résultat dégradé (Google en panne, quota…) ne doit pas être mis en cache : il resterait faux 30 jours.
     // Un résultat influencé par des données envoyées par l'appareil (apple_hint) non plus : la cache est partagée
     // entre tous les comptes, un client ne doit jamais pouvoir y écrire ce qu'il veut.
-    if (cacheKey && best && best.title && !skipAi && warnings.length === 0 && !appleHint) {
+    if (cacheKey && best && best.title && warnings.length === 0 && !appleHint) {
       const writePromise = neonQuery(
         connStr,
         `INSERT INTO catalog_cache (query_key, payload, updated_at) VALUES ($1, $2, NOW())
          ON CONFLICT (query_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
-        [cacheKey, JSON.stringify({ best, results })]
+        [skipAi ? noAiKey : cacheKey, JSON.stringify({ best, results })]
       ).catch(() => {});
       if (ctx && typeof ctx.waitUntil === "function") {
         ctx.waitUntil(writePromise);
@@ -237,8 +240,10 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       neonQuery(connStr, "SELECT * FROM reading_sessions WHERE user_id = $1 ORDER BY start_time DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM book_notes WHERE user_id = $1 ORDER BY page_number ASC NULLS LAST, created_at DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM active_timer WHERE id = $1 OR user_id = $1 ORDER BY updated_at DESC LIMIT 1", [userId]).catch(() => []),
-      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => []),
-      loadVolumesByBook(connStr, userId)
+      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs, email_opt_in FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => []),
+      loadVolumesByBook(connStr, userId),
+      // Mesure du retour : un point par jour d'ouverture (jamais bloquant)
+      neonQuery(connStr, "INSERT INTO user_activity_days (user_id, day) VALUES ($1, (NOW() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING", [userId]).catch(() => [])
     ]);
 
     const uRow = (rawUser && rawUser[0]) || {};
@@ -299,6 +304,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         token: maybeRefreshToken(auth, connStr, env),
         goals,
         radar_prefs: radarPrefs,
+        email_opt_in: pgBool(uRow.email_opt_in),
         books,
         sessions,
         notes,
@@ -673,6 +679,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         ok: true,
         imported_count: importedIds.length,
         skipped_count: skippedCount,
+        // Livres « Terminé » sans date de fin : comptés dans la bibliothèque mais absents des bilans datés
+        finished_without_date: validRows.filter((r) => r[17] === "Terminé" && !r[20]).length,
         imported_ids: importedIds
       }
     };

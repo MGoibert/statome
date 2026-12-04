@@ -140,9 +140,9 @@ test("livre ajouté hors-ligne puis refusé : ses sessions et notes en attente s
     const bookPayload = { title: "Livre Refusé Test", author: "A", page_count: "pas-un-nombre", format: "Broché", status: "En cours", client_uuid: "refused-book-1", _temp_id: temp };
     window.addPendingLocalBook(bookPayload, temp);
     localStorage.setItem("statome_outbox_v1", JSON.stringify([
-      { action: "add_book", payload: bookPayload, queued_at: Date.now(), owner: owner.id || null },
-      { action: "add_session", payload: { book_id: temp, start_page: 0, end_page: 9, duration_minutes: 8, client_uuid: "dep-s1" }, queued_at: Date.now(), owner: owner.id || null },
-      { action: "add_note", payload: { book_id: temp, content: "note liée", client_uuid: "dep-n1" }, queued_at: Date.now(), owner: owner.id || null }
+      { action: "add_book", payload: bookPayload, queued_at: Date.now(), owner: owner.uid || null },
+      { action: "add_session", payload: { book_id: temp, start_page: 0, end_page: 9, duration_minutes: 8, client_uuid: "dep-s1" }, queued_at: Date.now(), owner: owner.uid || null },
+      { action: "add_note", payload: { book_id: temp, content: "note liée", client_uuid: "dep-n1" }, queued_at: Date.now(), owner: owner.uid || null }
     ]));
     document.getElementById("toast-host")?.replaceChildren();
     await window.syncFromServer(false);

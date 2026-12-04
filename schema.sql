@@ -1,4 +1,4 @@
--- StaTome — schéma PostgreSQL complet (version 9)
+-- StaTome — schéma PostgreSQL complet (version 10)
 -- Fichier GÉNÉRÉ par `npm run schema` à partir de api/migrations.js : ne pas modifier à la main.
 -- Les migrations s'appliquent automatiquement au démarrage du Worker (api/db.js → ensureSchema).
 
@@ -176,6 +176,12 @@ CREATE TABLE schema_migrations (
   CONSTRAINT schema_migrations_pkey PRIMARY KEY (version)
 );
 
+CREATE TABLE user_activity_days (
+  user_id integer NOT NULL,
+  day date NOT NULL,
+  CONSTRAINT user_activity_days_pkey PRIMARY KEY (user_id, day)
+);
+
 CREATE TABLE users (
   id integer NOT NULL DEFAULT nextval('users_id_seq'::regclass),
   email text NOT NULL,
@@ -192,6 +198,9 @@ CREATE TABLE users (
   reset_attempts integer DEFAULT 0,
   radar_prefs text,
   token_version integer NOT NULL DEFAULT 0,
+  signup_source text,
+  email_opt_in boolean NOT NULL DEFAULT false,
+  email_opt_in_at timestamp with time zone,
   CONSTRAINT users_pkey PRIMARY KEY (id),
   CONSTRAINT users_email_key UNIQUE (email)
 );

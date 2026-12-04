@@ -45,7 +45,7 @@ test("opération hors-ligne refusée définitivement : l'utilisatrice est préve
   const r = await page.evaluate(async () => {
     const owner = JSON.parse(localStorage.getItem("statome_auth_user_v1") || "{}");
     localStorage.setItem("statome_outbox_v1", JSON.stringify([
-      { action: "add_session", payload: { book_id: 999999999, start_page: 0, end_page: 5, duration_minutes: 5, client_uuid: "refused-1" }, queued_at: Date.now(), owner: owner.id || null }
+      { action: "add_session", payload: { book_id: 999999999, start_page: 0, end_page: 5, duration_minutes: 5, client_uuid: "refused-1" }, queued_at: Date.now(), owner: owner.uid || null }
     ]));
     await window.syncFromServer(false);
     return { pending: window.pendingCount(), toast: document.getElementById("toast-host").innerText };

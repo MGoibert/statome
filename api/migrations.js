@@ -294,6 +294,18 @@ export const MIGRATIONS = [
       "ALTER TABLE books ADD COLUMN IF NOT EXISTS client_uuid TEXT",
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_books_user_client_uuid ON books(user_id, client_uuid) WHERE client_uuid IS NOT NULL"
     ]
+  },
+  {
+    version: 10,
+    name: "entry_measurement",
+    statements: [
+      // Provenance de l'inscription (lien « ?src=insta ») et accord facultatif pour recevoir des e-mails
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS signup_source TEXT",
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_opt_in BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_opt_in_at TIMESTAMPTZ",
+      // Un point par jour et par compte où l'application a été ouverte : sert à mesurer le retour (J+1, J+7)
+      "CREATE TABLE IF NOT EXISTS user_activity_days (user_id INTEGER NOT NULL, day DATE NOT NULL, PRIMARY KEY (user_id, day))"
+    ]
   }
 ];
 

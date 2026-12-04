@@ -2298,6 +2298,8 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .landing-lead { color: #cbd5e1; font-size: 1.04rem; line-height: 1.65; margin: 26px auto 0; max-width: 540px; }
 .landing-cta { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-top: 34px; }
 .landing-cta .btn { padding: 14px 24px; font-size: 1rem; }
+.landing-bio { margin: 18px 0 0; font-size: 0.86rem; color: var(--muted); }
+.landing-bio a { color: var(--primary-light); }
 
 .landing-shots {
   display: flex; gap: 22px; align-items: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
@@ -2342,3 +2344,15 @@ html:not(.no-landing) #account-btn { display: none !important; }
   .landing-shots img { height: 360px; }
 }
 
+
+/* Navigateur intégré (Instagram, Threads, TikTok) : invitation à ouvrir dans le vrai navigateur */
+.inapp-banner {
+  display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px; background: #3b2f0b; border-bottom: 1px solid rgba(251, 191, 36, 0.5);
+  font-size: 0.82rem; line-height: 1.45; color: #fef3c7;
+}
+.inapp-banner > div:first-child { flex: 1 1 220px; min-width: 0; }
+.inapp-banner b { display: block; margin-bottom: 2px; }
+.inapp-link { display: block; margin-top: 6px; overflow-wrap: anywhere; user-select: all; }
+.inapp-actions { display: flex; gap: 8px; align-items: center; }
+.inapp-actions .btn { padding: 8px 12px; font-size: 0.8rem; }

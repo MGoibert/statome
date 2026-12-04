@@ -476,7 +476,7 @@ async function apiCall(action, payload = null) {
   }
   // Hors-ligne (ou file non vide, pour garder l'ordre) : mise en file
   const owner = getAuthUser();
-  outbox.push({ action, payload: payload || {}, queued_at: Date.now(), owner: owner && owner.id ? Number(owner.id) : null });
+  outbox.push({ action, payload: payload || {}, queued_at: Date.now(), owner: owner && owner.uid ? Number(owner.uid) : null });
   saveOutbox(outbox);
   invalidateRadarIfNeeded(action, payload);
   setSyncStatus(false, `Hors ligne · ${outbox.length} en attente`);
@@ -503,7 +503,7 @@ async function flushOutbox() {
   flushing = (async () => {
     // Une opération créée par un autre compte (appareil partagé, session expirée) n'est jamais rejouée sur celui-ci
     const me = getAuthUser();
-    const myId = me && me.id ? Number(me.id) : null;
+    const myId = me && me.uid ? Number(me.uid) : null;
     let box = loadOutbox();
     const mine = box.filter((op) => !op.owner || !myId || Number(op.owner) === myId);
     if (mine.length !== box.length) {
@@ -836,6 +836,7 @@ window.syncFromServer = async function (manual = false) {
     state.books = data.books || [];
     state.sessions = data.sessions || [];
     state.notes = data.notes || [];
+    if (typeof data.email_opt_in === "boolean") state.emailOptIn = data.email_opt_in;
     if (data.goals) {
       state.goals = {
         annual_books: Number(data.goals.annual_books || 24),

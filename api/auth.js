@@ -190,6 +190,43 @@ export async function getBetaSettings(connStr) {
   };
 }
 
+/** Provenance déclarée par le lien d'arrivée (« ?src=insta ») : mot court, sinon rien. */
+export function cleanSignupSource(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  return /^[a-z0-9_-]{1,24}$/.test(s) ? s : null;
+}
+
+/**
+ * Parcours des comptes inscrits depuis le début de la mesure : premier livre, première session, retour le lendemain
+ * (J+1) et retour après une semaine (au moins une ouverture à partir du 7e jour). Les comptes administrateur sont exclus.
+ * « eligible » : comptes assez anciens pour que la question ait un sens.
+ */
+async function entryCohorts(connStr) {
+  const rows = await neonQuery(
+    connStr,
+    `WITH start AS (SELECT MIN(day) AS first_day FROM user_activity_days)
+     SELECT COALESCE(u.signup_source, 'direct') AS source,
+            COUNT(*) AS accounts,
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM books b WHERE b.user_id = u.id)) AS with_book,
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM reading_sessions s WHERE s.user_id = u.id)) AS with_session,
+            COUNT(*) FILTER (WHERE (u.created_at AT TIME ZONE 'UTC')::date + 1 < (NOW() AT TIME ZONE 'UTC')::date) AS d1_eligible,
+            COUNT(*) FILTER (WHERE (u.created_at AT TIME ZONE 'UTC')::date + 1 < (NOW() AT TIME ZONE 'UTC')::date
+              AND EXISTS (SELECT 1 FROM user_activity_days a WHERE a.user_id = u.id AND a.day = (u.created_at AT TIME ZONE 'UTC')::date + 1)) AS d1,
+            COUNT(*) FILTER (WHERE (u.created_at AT TIME ZONE 'UTC')::date + 7 <= (NOW() AT TIME ZONE 'UTC')::date) AS d7_eligible,
+            COUNT(*) FILTER (WHERE (u.created_at AT TIME ZONE 'UTC')::date + 7 <= (NOW() AT TIME ZONE 'UTC')::date
+              AND EXISTS (SELECT 1 FROM user_activity_days a WHERE a.user_id = u.id AND a.day >= (u.created_at AT TIME ZONE 'UTC')::date + 7)) AS d7
+     FROM users u, start
+     WHERE u.is_admin IS NOT TRUE AND start.first_day IS NOT NULL AND (u.created_at AT TIME ZONE 'UTC')::date >= start.first_day
+     GROUP BY 1
+     ORDER BY 2 DESC`
+  );
+  return rows.map((r) => ({
+    source: r.source,
+    accounts: Number(r.accounts), with_book: Number(r.with_book), with_session: Number(r.with_session),
+    d1: Number(r.d1), d1_eligible: Number(r.d1_eligible), d7: Number(r.d7), d7_eligible: Number(r.d7_eligible)
+  }));
+}
+
 /**
  * Actions publiques (hors session). Retourne `null` si l'action ne relève pas du pré-auth.
  */
@@ -375,13 +412,14 @@ export async function handlePublicAuthAction({ action, connStr, headers, body, e
     if (!email.includes("@")) return httpError(400, "Saisis un email valide.");
     const pwIssue = passwordProblem(body.password);
     if (pwIssue) return httpError(400, pwIssue);
+    const optIn = body.email_opt_in === true;
     const rows = await neonQuery(
       connStr,
-      `INSERT INTO users (email, password_hash, display_name, is_admin, plan)
-       VALUES ($1, $2, $3, FALSE, 'beta')
+      `INSERT INTO users (email, password_hash, display_name, is_admin, plan, signup_source, email_opt_in, email_opt_in_at)
+       VALUES ($1, $2, $3, FALSE, 'beta', $4, $5, CASE WHEN $5 THEN NOW() ELSE NULL END)
        ON CONFLICT (email) DO NOTHING
        RETURNING id, email, display_name, is_admin, plan, token_version`,
-      [email, hashPassword(body.password), String(body.display_name || email.split("@")[0]).trim()]
+      [email, hashPassword(body.password), String(body.display_name || email.split("@")[0]).trim(), cleanSignupSource(body.source), optIn]
     );
     if (!rows.length) return httpError(400, "Impossible de créer un compte avec cet email. Essaie de te connecter.");
     return sessionResponse(rows[0], connStr, env);
@@ -396,6 +434,7 @@ async function deleteUserEverywhere(connStr, targetId) {
     { query: "DELETE FROM reading_sessions WHERE user_id = $1", params: [targetId] },
     { query: "DELETE FROM book_notes WHERE user_id = $1", params: [targetId] },
     { query: "DELETE FROM active_timer WHERE id = $1 OR user_id = $1", params: [targetId] },
+    { query: "DELETE FROM user_activity_days WHERE user_id = $1", params: [targetId] },
     { query: "DELETE FROM beta_feedback WHERE user_id = $1", params: [targetId] },
     { query: "DELETE FROM catalog_cache WHERE query_key LIKE $1", params: [`%:u${targetId}:%`] },
     { query: "DELETE FROM books WHERE user_id = $1", params: [targetId] },
@@ -410,6 +449,16 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
   const userId = user.uid;
   const isAdmin = user.admin;
   const forbidden = httpError(403, "Accès réservé à l'administrateur.");
+
+  if (action === "set_email_opt_in") {
+    const optIn = body.email_opt_in === true;
+    await neonQuery(
+      connStr,
+      "UPDATE users SET email_opt_in = $1, email_opt_in_at = CASE WHEN $1 THEN NOW() ELSE NULL END WHERE id = $2",
+      [optIn, userId]
+    );
+    return { status: 200, data: { ok: true, email_opt_in: optIn } };
+  }
 
   if (action === "submit_feedback") {
     const rawCat = String(body.category || "Idée").trim();
@@ -471,7 +520,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
       getBetaSettings(connStr),
       neonQuery(
         connStr,
-        `SELECT u.id, u.email, u.display_name, u.is_admin, u.plan, u.created_at,
+        `SELECT u.id, u.email, u.display_name, u.is_admin, u.plan, u.created_at, u.signup_source, u.email_opt_in,
                 (SELECT COUNT(*) FROM books b WHERE b.user_id = u.id) AS books_count,
                 (SELECT COUNT(*) FROM reading_sessions s WHERE s.user_id = u.id) AS sessions_count
          FROM users u
@@ -487,6 +536,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
       data: {
         ok: true,
         settings,
+        cohorts: await entryCohorts(connStr),
         feedbacks: feedbackRows.map((f) => ({
           id: Number(f.id),
           user_id: Number(f.user_id || 0),
@@ -502,6 +552,8 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
           display_name: u.display_name || u.email,
           is_admin: pgBool(u.is_admin),
           plan: u.plan || "beta",
+          source: u.signup_source || "",
+          email_opt_in: pgBool(u.email_opt_in),
           created_at: u.created_at,
           books_count: Number(u.books_count || 0),
           sessions_count: Number(u.sessions_count || 0)

@@ -7,6 +7,8 @@
 
 (function () {
   let pendingImportBooks = [];
+  let pendingSkippedDupes = 0; // doublons écartés avant l'envoi (déjà dans la bibliothèque)
+  const BATCH_SIZE = 500; // maximum accepté par le serveur en une requête
   let cancelEnrichFlag = false;
 
   const esc = (str) => (window.STATOME_UTILS && window.STATOME_UTILS.escapeHtml)
@@ -244,6 +246,8 @@
         current_page: currentPage && currentPage > 0 ? Math.round(currentPage) : 0,
         format,
         status,
+        // « to-read » de Goodreads sans exemplaire déclaré : classé en Wishlist, sauf si l'import précise que c'est la PAL
+        _to_read: status === "Wishlist" && String(rawStatus || "").toLowerCase().trim() === "to-read",
         finished_at: status === "Terminé" ? finishedAt : null,
         rating_global: ratingGlobal,
         popularity_score: avgPop && avgPop > 0 && avgPop <= 5 ? avgPop : null,
@@ -264,6 +268,7 @@
 
   window.openCsvImportModal = function () {
     pendingImportBooks = [];
+    pendingSkippedDupes = 0;
     cancelEnrichFlag = false;
 
     window.openModal(`
@@ -320,6 +325,7 @@
 
       const { source, books, skippedDupes } = mapRecordsToStaTome(headers, records);
       pendingImportBooks = books;
+      pendingSkippedDupes = skippedDupes;
 
       const byStatus = {};
       books.forEach((b) => { byStatus[b.status] = (byStatus[b.status] || 0) + 1; });
@@ -354,6 +360,12 @@
             ${books.length > 5 ? `<div style="color:var(--muted);">… et ${books.length - 5} autre(s)</div>` : ""}
           </div>
 
+          ${books.some((b) => b._to_read) ? `
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:0.78rem;margin:0 0 10px;cursor:pointer;">
+            <input type="checkbox" id="csv-toread-pal" style="width:auto;margin:2px 0 0;" />
+            <span>Mes ${books.filter((b) => b._to_read).length} livre(s) « to-read » sont déjà chez moi : les ranger dans ma PAL (sinon : Wishlist)</span>
+          </label>` : ""}
+
           <label style="display:flex;align-items:center;gap:8px;font-size:0.78rem;margin:0 0 10px;cursor:pointer;">
             <input type="checkbox" id="csv-enrich-toggle" checked style="width:auto;margin:0;" />
             <span>✨ Compléter couvertures, genres & pages automatiquement après import</span>
@@ -375,31 +387,59 @@
     cancelEnrichFlag = true;
   };
 
+  /** Compte rendu d'import : ce qui est entré, ce qui a été écarté, et ce qui n'apparaîtra pas dans les bilans. */
+  function importReportHtml(r) {
+    const lines = [`<div style="font-weight:800;color:#34D399;font-size:0.95rem;">🎉 ${r.imported} livre(s) importé(s)</div>`];
+    if (r.skipped > 0) lines.push(`<div style="font-size:0.78rem;color:#CBD5E1;margin-top:4px;">🔁 ${r.skipped} ligne(s) ignorée(s) : déjà dans ta bibliothèque, en double ou illisibles.</div>`);
+    if (r.undated > 0) lines.push(`<div style="font-size:0.78rem;color:#FCD34D;margin-top:4px;">📅 ${r.undated} livre(s) « Terminé » sans date de lecture : ils comptent dans ta bibliothèque, mais pas dans les bilans par mois ou par année. Tu peux ajouter la date dans leur fiche.</div>`);
+    if (r.error) lines.push(`<div style="font-size:0.78rem;color:#FCA5A5;margin-top:6px;">⚠️ Import interrompu : ${esc(r.error)} Relance l'import du même fichier : les livres déjà entrés seront reconnus et ignorés.</div>`);
+    return lines.join("");
+  }
+
   window.runCsvBatchImport = async function () {
     if (!pendingImportBooks || pendingImportBooks.length === 0) return;
     const shouldEnrich = Boolean(document.getElementById("csv-enrich-toggle")?.checked);
+    const toReadIsPal = Boolean(document.getElementById("csv-toread-pal")?.checked);
     const previewEl = document.getElementById("csv-import-preview");
-    const total = pendingImportBooks.length;
+    const queue = pendingImportBooks.map(({ _to_read, ...b }) => (_to_read && toReadIsPal ? { ...b, status: "Bibliothèque" } : b));
+    const total = queue.length;
+    const report = { imported: 0, skipped: pendingSkippedDupes, undated: 0, error: "" };
+    const importedIds = [];
 
-    if (previewEl) {
+    const showSending = (sent) => {
+      if (!previewEl) return;
       previewEl.innerHTML = `
         <div style="text-align:center;padding:12px;">
-          <div style="font-weight:700;font-size:0.9rem;">⏳ Import de ${total} livre(s) en cours...</div>
+          <div style="font-weight:700;font-size:0.9rem;">⏳ Import en cours : ${sent} / ${total} livre(s)…</div>
         </div>
       `;
-    }
+    };
 
     try {
-      const res = await window.apiCall("import_books_batch", { books: pendingImportBooks });
-      const importedIds = (res && res.imported_ids) || [];
-      const importedCount = Number((res && res.imported_count) || 0);
+      // Le serveur accepte 500 livres par requête : les gros fichiers partent en plusieurs lots
+      for (let i = 0; i < total; i += BATCH_SIZE) {
+        showSending(i);
+        try {
+          const res = await window.apiCall("import_books_batch", { books: queue.slice(i, i + BATCH_SIZE) });
+          importedIds.push(...((res && res.imported_ids) || []));
+          report.imported += Number((res && res.imported_count) || 0);
+          report.skipped += Number((res && res.skipped_count) || 0);
+          report.undated += Number((res && res.finished_without_date) || 0);
+        } catch (e) {
+          if (report.imported === 0) throw e;
+          report.error = `${e && e.message ? e.message : e}`;
+          break;
+        }
+      }
+      pendingImportBooks = [];
       await window.syncFromServer();
+      const importedCount = report.imported;
 
-      if (!shouldEnrich || importedIds.length === 0) {
+      if (!shouldEnrich || importedIds.length === 0 || report.error) {
         if (previewEl) {
           previewEl.innerHTML = `
             <div style="padding:12px;border-radius:10px;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);text-align:center;">
-              <div style="font-weight:800;color:#34D399;font-size:0.95rem;">🎉 ${importedCount} livre(s) importé(s) avec succès !</div>
+              ${importReportHtml(report)}
               <button class="btn btn-primary" style="margin-top:10px;width:100%;" onclick="window.closeModal();window.switchTab('library');">📚 Voir ma bibliothèque</button>
             </div>
           `;
@@ -465,7 +505,8 @@
       if (previewEl) {
         previewEl.innerHTML = `
           <div style="padding:12px;border-radius:10px;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);text-align:center;">
-            <div style="font-weight:800;color:#34D399;font-size:0.95rem;">🎉 Import terminé (${importedCount} livres, ${done} enrichis) !</div>
+            ${importReportHtml(report)}
+            <div style="font-size:0.78rem;color:#CBD5E1;margin-top:4px;">✨ Couvertures et genres recherchés pour ${done} livre(s) sur ${toEnrich.length}.</div>
             <button class="btn btn-primary" style="margin-top:10px;width:100%;" onclick="window.closeModal();window.switchTab('library');">📚 Voir ma bibliothèque</button>
           </div>
         `;

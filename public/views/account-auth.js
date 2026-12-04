@@ -20,9 +20,91 @@ function showAppShell(authenticated) {
 
 let authScreenMode = "login"; // "login" | "register"
 let lastAuthStatus = { needs_setup: false, allow_signups: false, spots_left: 0, min_password_length: 8 };
+let authStatusKnown = false;
+let authStatusPromise = null;
+let signupClosedNotice = false;
+
+/** État des inscriptions, demandé une seule fois (et redemandé seulement si l'appel a échoué). */
+function loadAuthStatus() {
+  if (!authStatusPromise) {
+    authStatusPromise = apiCall("auth_status")
+      .then((st) => { lastAuthStatus = st; authStatusKnown = true; return st; })
+      .catch(() => { authStatusPromise = null; return null; });
+  }
+  return authStatusPromise;
+}
+
+// ------------------------------------------ arrivée par un lien : « ?invite=CODE » et « ?src=insta »
+// Gardés le temps de la visite (même après un passage par la présentation ou un rechargement)
+(function readArrivalParams() {
+  try {
+    const p = new URLSearchParams(location.search);
+    const invite = String(p.get("invite") || "").trim().slice(0, 40);
+    const src = String(p.get("src") || "").trim().toLowerCase();
+    if (invite) sessionStorage.setItem("statome_invite", invite);
+    if (/^[a-z0-9_-]{1,24}$/.test(src)) sessionStorage.setItem("statome_src", src);
+  } catch {}
+})();
+
+function arrivalValue(key) {
+  try { return sessionStorage.getItem(key) || ""; } catch { return ""; }
+}
+
+/** Avec un lien d'invitation, la page de présentation propose directement de créer son compte. */
+function applyInviteToLanding() {
+  if (!arrivalValue("statome_invite")) return;
+  const btn = document.getElementById("landing-invite-btn");
+  if (btn) btn.textContent = "Créer mon compte (invitation appliquée)";
+}
+
+// ------------------------------------------ navigateur intégré (Instagram, Threads, TikTok, Facebook)
+const IN_APP_BROWSER_RE = /Instagram|FBAN|FBAV|FB_IAB|Barcelona|musical_ly|BytedanceWebview|TikTok/i;
+
+function arrivalLink() {
+  const params = new URLSearchParams();
+  if (arrivalValue("statome_invite")) params.set("invite", arrivalValue("statome_invite"));
+  if (arrivalValue("statome_src")) params.set("src", arrivalValue("statome_src"));
+  const q = params.toString();
+  return `${location.origin}/${q ? `?${q}` : ""}`;
+}
+
+function showInAppBrowserBanner() {
+  if (!IN_APP_BROWSER_RE.test(navigator.userAgent || "")) return;
+  if (arrivalValue("statome_inapp_hidden") || document.getElementById("inapp-banner")) return;
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const el = document.createElement("div");
+  el.id = "inapp-banner";
+  el.className = "inapp-banner";
+  el.setAttribute("role", "status");
+  el.innerHTML = `
+    <div><b>Ouvre StaTome dans ${ios ? "Safari" : "Chrome"}</b>
+      <span>Ici, tu ne peux pas installer l'app, et le scanner peut ne pas marcher. Touche le menu « ⋯ » puis « Ouvrir dans le navigateur ».</span>
+      <span id="inapp-link" class="inapp-link" hidden></span>
+    </div>
+    <div class="inapp-actions">
+      <button type="button" class="btn" id="inapp-copy">Copier le lien</button>
+      <button type="button" class="btn btn-icon" id="inapp-close" aria-label="Fermer ce message">✕</button>
+    </div>`;
+  document.body.prepend(el);
+  el.querySelector("#inapp-close").addEventListener("click", () => {
+    try { sessionStorage.setItem("statome_inapp_hidden", "1"); } catch {}
+    el.remove();
+  });
+  el.querySelector("#inapp-copy").addEventListener("click", async () => {
+    const link = arrivalLink();
+    try {
+      await navigator.clipboard.writeText(link);
+      el.querySelector("#inapp-copy").textContent = "Lien copié ✓";
+    } catch {
+      const box = el.querySelector("#inapp-link");
+      box.textContent = link;
+      box.hidden = false;
+    }
+  });
+}
 
 function renderAuthView(statusObj = null) {
-  if (statusObj) lastAuthStatus = statusObj;
+  if (statusObj) { lastAuthStatus = statusObj; authStatusKnown = true; }
   const st = lastAuthStatus;
   showAppShell(false);
   setSyncStatus(false, "Verrouillé");
@@ -58,9 +140,12 @@ function renderAuthView(statusObj = null) {
   const canSignup = Boolean(st.allow_signups);
   const minPass = Number(st.min_password_length || 8);
 
-  if (!canSignup && authScreenMode === "register") {
+  // On ne referme le formulaire d'inscription que quand on sait vraiment que les inscriptions sont fermées
+  if (authStatusKnown && !canSignup && authScreenMode === "register") {
     authScreenMode = "login";
+    signupClosedNotice = true;
   }
+  const invite = arrivalValue("statome_invite");
 
   el.innerHTML = `
     <div class="card" style="max-width:440px;margin:24px auto;padding:22px;">
@@ -82,6 +167,12 @@ function renderAuthView(statusObj = null) {
           <button class="mode-btn ${authScreenMode === "register" ? "active-focus" : ""}" onclick="window.setAuthScreenMode('register')">
             ✨ Rejoindre la Bêta
           </button>
+        </div>
+      ` : ""}
+
+      ${signupClosedNotice && authScreenMode === "login" ? `
+        <div role="status" style="font-size:0.82rem;color:#FCD34D;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);padding:8px 10px;border-radius:8px;margin-bottom:12px;">
+          Les inscriptions sont fermées pour le moment. Si tu as déjà un compte, connecte-toi.
         </div>
       ` : ""}
 
@@ -126,13 +217,20 @@ function renderAuthView(statusObj = null) {
         </div>
       ` : `
         <label>Code d'invitation Bêta *</label>
-        <input id="reg-code" placeholder="Entre ton code d'invitation" style="border-color:var(--primary-light);font-weight:700;" />
+        <input id="reg-code" value="${escapeHtml(invite)}" ${invite ? "readonly" : ""} placeholder="Entre ton code d'invitation" style="border-color:var(--primary-light);font-weight:700;" />
+        ${invite ? `<div id="reg-invite-ok" style="font-size:0.78rem;color:#34D399;margin-top:4px;">✓ Invitation appliquée · <a href="#" onclick="event.preventDefault();window.unlockInviteCode();" style="color:var(--primary-light);">modifier</a></div>` : ""}
         <label>Ton prénom *</label>
         <input id="reg-name" placeholder="Ex: Camille" />
         <label>Ton email *</label>
-        <input type="email" id="reg-email" placeholder="ton@email.com" />
+        <input type="email" id="reg-email" placeholder="ton@email.com" autocomplete="email" />
+        <label>Confirme ton email *</label>
+        <input type="email" id="reg-email2" placeholder="ton@email.com" autocomplete="off" />
         <label>Choisis un mot de passe *</label>
         <input type="password" id="reg-pass" placeholder="${minPass} caractères minimum" onkeydown="if(event.key==='Enter')window.submitBetaRegister()" />
+        <label style="display:flex;align-items:flex-start;gap:9px;margin-top:14px;font-size:0.8rem;line-height:1.45;cursor:pointer;">
+          <input type="checkbox" id="reg-optin" style="width:auto;margin:3px 0 0;" />
+          <span>J'accepte de recevoir par e-mail mes bilans de lecture et les nouveautés de StaTome (facultatif, modifiable dans « Mon compte »).</span>
+        </label>
         <button class="btn btn-success" style="width:100%;margin-top:18px;padding:14px;" onclick="window.submitBetaRegister()">
           ✨ Créer mon espace Bêta-Testeur
         </button>
@@ -150,10 +248,31 @@ window.showLogin = function (mode = "login") {
   document.documentElement.classList.add("no-landing");
   try { history.replaceState(null, "", "#connexion"); } catch {}
   authScreenMode = mode === "register" ? "register" : "login";
+  signupClosedNotice = false;
   renderAuthView();
   window.scrollTo({ top: 0 });
-  const field = document.getElementById(authScreenMode === "register" ? "reg-code" : "login-email");
-  if (field) field.focus({ preventScroll: true });
+  const focusField = () => {
+    const id = authScreenMode === "register" ? (arrivalValue("statome_invite") ? "reg-name" : "reg-code") : "login-email";
+    const field = document.getElementById(id);
+    if (field) field.focus({ preventScroll: true });
+  };
+  focusField();
+  // Le formulaire d'inscription s'affiche tout de suite ; il n'est refermé que si le serveur répond « fermé »
+  if (authScreenMode === "register") {
+    loadAuthStatus().then((st) => {
+      if (st && authScreenMode === "register" && (st.needs_setup || !st.allow_signups)) {
+        renderAuthView();
+        focusField();
+      }
+    });
+  }
+};
+
+window.unlockInviteCode = function () {
+  const input = document.getElementById("reg-code");
+  if (input) { input.removeAttribute("readonly"); input.focus(); input.select(); }
+  const ok = document.getElementById("reg-invite-ok");
+  if (ok) ok.remove();
 };
 
 window.backToLanding = function () {
@@ -164,6 +283,7 @@ window.backToLanding = function () {
 };
 
 window.setAuthScreenMode = function (m) {
+  signupClosedNotice = false;
   authScreenMode = m;
   renderAuthView();
 };
@@ -273,12 +393,17 @@ window.submitBetaRegister = async function () {
   const invite_code = document.getElementById("reg-code").value.trim();
   const display_name = document.getElementById("reg-name").value.trim();
   const email = document.getElementById("reg-email").value.trim();
+  const email2 = (document.getElementById("reg-email2")?.value || "").trim();
   const password = document.getElementById("reg-pass").value;
   if (!invite_code) return toast("Le code d'invitation Bêta est requis.", "error");
   if (!email || password.length < 8) return toast("Saisis un email valide et un mot de passe (8 caractères min).", "error");
+  if (email.toLowerCase() !== email2.toLowerCase()) return toast("Les deux adresses email sont différentes : vérifie-les, c'est par là que passe « mot de passe oublié ».", "error");
+  const email_opt_in = Boolean(document.getElementById("reg-optin")?.checked);
   setSyncStatus(true, "Inscription...");
   try {
-    const res = await apiCall("auth_register", { invite_code, display_name, email, password });
+    const res = await apiCall("auth_register", { invite_code, display_name, email, password, email_opt_in, source: arrivalValue("statome_src") });
+    state.emailOptIn = email_opt_in;
+    try { sessionStorage.removeItem("statome_invite"); } catch {}
     localStorage.setItem(AUTH_TOKEN_KEY, res.token);
     localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
     localStorage.removeItem(TIMER_KEY);
@@ -291,6 +416,8 @@ window.submitBetaRegister = async function () {
     await window.syncFromServer();
   } catch (e) {
     setSyncStatus(false, "Verrouillé");
+    // Code refusé (périmé, mal recopié) : le champ redevient modifiable
+    if (/invitation/i.test(String(e.message || ""))) window.unlockInviteCode();
     toast(e.message, "error");
   }
 };
@@ -403,6 +530,8 @@ window.openLegalModal = function () {
         <li><b>Ton compte</b> : prénom, email, mot de passe (jamais en clair : seule une empreinte chiffrée est gardée).</li>
         <li><b>Ta lecture</b> : livres, sessions, notes et citations, objectifs et préférences.</li>
         <li><b>Sur ton appareil</b> : une copie de ces données (stockage local du navigateur) pour que l'app fonctionne hors connexion.</li>
+        <li><b>Ton utilisation, au minimum</b> : les jours où tu ouvres l'app, et la provenance du lien d'inscription (par exemple Instagram). Cela sert seulement à savoir si l'app donne envie de revenir.</li>
+        <li><b>Ton accord pour les e-mails</b>, s'il est donné : facultatif, et retirable à tout moment dans <b>Mon compte</b>.</li>
       </ul>
       <p>Elles servent uniquement à faire fonctionner l'app. Elles ne sont ni vendues, ni utilisées pour de la publicité.</p>
 
@@ -411,7 +540,7 @@ window.openLegalModal = function () {
         <li><b>Recherche de livres</b> : titre ou ISBN envoyés à la BnF, Google Books, Open Library et Apple Books (aucune donnée personnelle).</li>
         <li><b>Classement des genres</b> : titre et résumé d'un livre analysés par Cloudflare Workers AI.</li>
         <li><b>Mesure d'audience</b> : Cloudflare Web Analytics, sans cookie ni suivi individuel.</li>
-        <li><b>Emails</b> (mot de passe oublié) : envoyés via Resend.</li>
+        <li><b>Emails</b> (mot de passe oublié, et bilans ou nouveautés seulement si tu as donné ton accord) : envoyés via Resend.</li>
       </ul>
 
       ${h("Cookies")}
@@ -425,6 +554,18 @@ window.openLegalModal = function () {
       Pour toute question : ${v(LEGAL_INFO.contact)}. Tu peux aussi saisir la CNIL (cnil.fr).</p>
     </div>
   `);
+};
+
+window.setEmailOptIn = async function (box) {
+  const wanted = Boolean(box.checked);
+  try {
+    await apiCall("set_email_opt_in", { email_opt_in: wanted });
+    state.emailOptIn = wanted;
+    toast(wanted ? "C'est noté : tu recevras les e-mails." : "C'est noté : plus d'e-mails de nouveautés.", "success");
+  } catch (e) {
+    box.checked = !wanted;
+    toast(e.message, "error");
+  }
 };
 
 window.openAccountModal = function () {
@@ -449,6 +590,10 @@ window.openAccountModal = function () {
       <div style="margin-top:8px;font-size:0.85rem;color:var(--muted);">
         ${state.books.length} livres · ${state.sessions.length} sessions · ${state.notes.length} notes
       </div>
+      <label style="display:flex;align-items:flex-start;gap:9px;margin:12px 0 0;font-size:0.82rem;line-height:1.45;cursor:pointer;">
+        <input type="checkbox" id="acc-optin" style="width:auto;margin:3px 0 0;" ${state.emailOptIn ? "checked" : ""} onchange="window.setEmailOptIn(this)" />
+        <span>Recevoir par e-mail mes bilans de lecture et les nouveautés de StaTome</span>
+      </label>
     </div>
 
     <div class="settings-list">
@@ -576,7 +721,7 @@ window.openAdminModal = async function () {
       <div class="admin-row">
         <div style="min-width:0;flex:1;">
           <div><b>${escapeHtml(usr.display_name)}</b>${usr.is_admin ? ' <span style="color:#818CF8;">(admin)</span>' : ""}</div>
-          <div style="color:var(--muted);font-size:0.78rem;overflow-wrap:anywhere;">${escapeHtml(usr.email)} · ${usr.books_count} livres · ${usr.sessions_count} sessions</div>
+          <div style="color:var(--muted);font-size:0.78rem;overflow-wrap:anywhere;">${escapeHtml(usr.email)} · ${usr.books_count} livres · ${usr.sessions_count} sessions${usr.source ? ` · via ${escapeHtml(usr.source)}` : ""}${usr.email_opt_in ? " · e-mails acceptés" : ""}</div>
           <select style="margin-top:6px;max-width:160px;padding:6px 8px;font-size:0.8rem;" aria-label="Offre de ${escapeHtml(usr.display_name)}" onchange="window.adminSetPlan(${usr.id}, this.value)">
             ${["free", "beta", "premium"].map((pl) => `<option value="${pl}" ${usr.plan === pl ? "selected" : ""}>${pl === "free" ? "Gratuit" : (pl === "beta" ? "Bêta" : "Premium")}</option>`).join("")}
           </select>
@@ -609,6 +754,18 @@ window.openAdminModal = async function () {
           </div>
         </div>
         <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="window.saveAdminBetaSettings()">Enregistrer</button>
+        ${s.beta_open && s.invite_code ? `
+          <div style="margin-top:10px;font-size:0.78rem;color:var(--muted);">Liens à mettre en bio (l'inscription y est préremplie) :</div>
+          ${["insta", "threads"].map((src) => `<div style="font-size:0.78rem;overflow-wrap:anywhere;user-select:all;margin-top:4px;">${escapeHtml(`${location.origin}/?invite=${encodeURIComponent(s.invite_code)}&src=${src}`)}</div>`).join("")}
+        ` : `<div style="margin-top:8px;font-size:0.78rem;color:var(--muted);">Ouvre les inscriptions avec un code pour obtenir le lien à mettre en bio.</div>`}
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:4px;">Parcours d'entrée</div>
+        ${(adm.cohorts || []).length > 0 ? adm.cohorts.map((c) => `
+          <div class="admin-row"><div style="min-width:0;flex:1;font-size:0.82rem;">
+            <b>${escapeHtml(c.source)}</b> · ${c.accounts} compte(s)<br/>
+            <span style="color:var(--muted);">1er livre : ${c.with_book} · 1re session : ${c.with_session} · revenus le lendemain : ${c.d1}/${c.d1_eligible} · revenus après 7 jours : ${c.d7}/${c.d7_eligible}</span>
+          </div></div>`).join("") : `<div style="font-size:0.82rem;color:var(--muted);">Les chiffres apparaîtront pour les comptes créés à partir de maintenant.</div>`}
       </div>
       <div class="card">
         <div style="font-weight:700;margin-bottom:4px;">Retours (${feedbacks.length})</div>
@@ -694,6 +851,8 @@ window.logoutUser = async function (force = false) {
 };
 
 window.checkAuthAndBoot = async function () {
+  showInAppBrowserBanner();
+  applyInviteToLanding();
   const token = getAuthToken();
   if (token) {
     loadLocalCache();
@@ -706,12 +865,10 @@ window.checkAuthAndBoot = async function () {
   state.sessions = [];
   state.notes = [];
   showAppShell(false);
-  try {
-    const status = await apiCall("auth_status");
-    renderAuthView(status);
-  } catch {
-    renderAuthView();
-  }
+  // Arrivée avec un lien d'invitation sur un appareil déjà connu : directement le formulaire d'inscription
+  if (arrivalValue("statome_invite") && document.documentElement.classList.contains("no-landing")) authScreenMode = "register";
+  await loadAuthStatus();
+  renderAuthView();
 };
 
 // Boot PWA
