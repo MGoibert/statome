@@ -306,6 +306,16 @@ export const MIGRATIONS = [
       // Un point par jour et par compte où l'application a été ouverte : sert à mesurer le retour (J+1, J+7)
       "CREATE TABLE IF NOT EXISTS user_activity_days (user_id INTEGER NOT NULL, day DATE NOT NULL, PRIMARY KEY (user_id, day))"
     ]
+  },
+  {
+    version: 11,
+    name: "series_published_volumes",
+    statements: [
+      // Série manga / BD : nombre de tomes parus (relevé au catalogue), correction manuelle prioritaire, date du dernier relevé
+      "ALTER TABLE books ADD COLUMN IF NOT EXISTS volumes_published INTEGER",
+      "ALTER TABLE books ADD COLUMN IF NOT EXISTS volumes_published_manual INTEGER",
+      "ALTER TABLE books ADD COLUMN IF NOT EXISTS volumes_checked_at DATE"
+    ]
   }
 ];
 

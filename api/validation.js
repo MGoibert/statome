@@ -61,7 +61,10 @@ export const BOOK_FIELD_RULES = {
   loaned_to: TEXT(200),
   magazine_frequency: TEXT(30),
   magazine_last_release_date: DATE_OR_MONTH,
-  magazine_ref_number: INT(0, 1e7)
+  magazine_ref_number: INT(0, 1e7),
+  volumes_published: INT(1, 2000),
+  volumes_published_manual: INT(1, 2000),
+  volumes_checked_at: DATE
 };
 
 /** Jour réel du calendrier ? (« 2026-02-31 » est refusé) */

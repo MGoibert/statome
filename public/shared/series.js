@@ -102,5 +102,29 @@
     return { next, addNumber: String(gaps.length ? gaps[0] : max + 1), gaps };
   }
 
-  root.STATOME_SERIES = { collapse, label, isGraphic, tomeCount, tomePlan };
+  const volumeNumber = (i) => parseFloat(String((i && i.number) || "").replace(",", "."));
+
+  /** Même numéro (« 06 » et « 6 » se valent) et même nature (régulier ou hors-série). */
+  function findIssue(issues, number, isSpecial = false) {
+    const raw = String(number ?? "").trim().toLowerCase();
+    const n = volumeNumber({ number: raw });
+    const numeric = /^\d+(?:[.,]\d+)?$/.test(raw);
+    return (issues || []).find((i) => i && Boolean(i.is_hs) === Boolean(isSpecial) &&
+      (numeric && /^\s*\d+(?:[.,]\d+)?\s*$/.test(String(i.number)) ? volumeNumber(i) === n : String(i.number).trim().toLowerCase() === raw)) || null;
+  }
+
+  /**
+   * Tomes parus d'une série : la correction manuelle prime sur le relevé du catalogue.
+   * `known` : le nombre de référence (null si inconnu) ; `shown` : ce qu'on affiche (jamais moins que les tomes possédés,
+   * le catalogue pouvant être en retard).
+   */
+  function publishedInfo(book) {
+    const manual = Number(book && book.volumes_published_manual) || 0;
+    const auto = Number(book && book.volumes_published) || 0;
+    const known = manual || auto || null;
+    const ownedMax = ((book && book.magazine_issues) || []).filter((i) => i && !i.is_hs).reduce((m, i) => Math.max(m, Math.floor(volumeNumber(i)) || 0), 0);
+    return { known, shown: manual || (auto ? Math.max(auto, ownedMax) : null), source: manual ? "manual" : (auto ? "catalog" : null) };
+  }
+
+  root.STATOME_SERIES = { collapse, label, isGraphic, tomeCount, tomePlan, findIssue, publishedInfo };
 })(typeof globalThis !== "undefined" ? globalThis : window);

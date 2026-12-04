@@ -263,7 +263,10 @@ export function normalizeBook(row) {
     magazine_issues: [],
     magazine_frequency: row.magazine_frequency || "",
     magazine_last_release_date: row.magazine_last_release_date ? String(row.magazine_last_release_date).slice(0, 10) : "",
-    magazine_ref_number: row.magazine_ref_number ? Number(row.magazine_ref_number) : null
+    magazine_ref_number: row.magazine_ref_number ? Number(row.magazine_ref_number) : null,
+    volumes_published: row.volumes_published ? Number(row.volumes_published) : null,
+    volumes_published_manual: row.volumes_published_manual ? Number(row.volumes_published_manual) : null,
+    volumes_checked_at: row.volumes_checked_at ? String(row.volumes_checked_at).slice(0, 10) : null
   };
 }
 

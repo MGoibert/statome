@@ -165,9 +165,13 @@ function renderReadingView() {
   if (seriesAllRead) {
     const seriesPlan = window.STATOME_SERIES.tomePlan(book.magazine_issues);
     const nextNum = escapeHtml(seriesPlan.next.number);
+    const published = window.STATOME_SERIES.publishedInfo(book).known;
+    const question = seriesPlan.gaps.map(String).includes(seriesPlan.next.number)
+      ? `Il te manque le tome ${nextNum}.`
+      : (published && Number(seriesPlan.next.number) > published ? `Tu es à jour : pas de tome ${nextNum} référencé pour l'instant.` : `Le tome ${nextNum} est sorti ?`);
     graphicTomeBannerHtml = `
       <div class="series-uptodate">
-        <div><b>Tous tes tomes sont lus.</b> ${seriesPlan.gaps.map(String).includes(seriesPlan.next.number) ? `Il te manque le tome ${nextNum}.` : `Le tome ${nextNum} est sorti ?`}</div>
+        <div><b>Tous tes tomes sont lus.</b> ${question}</div>
         <div class="series-uptodate-actions">
           <button type="button" class="btn btn-primary" onclick="window.addNextGraphicTome(${book.id})">${icon("plus", { size: 16 })} Commencer le tome ${nextNum}</button>
           <button type="button" class="btn" onclick="window.quickUpdateBookStatus(${book.id}, 'Terminé')">${icon("check", { size: 16 })} Série finie</button>

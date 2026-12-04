@@ -704,6 +704,7 @@ async function submitNewBookNow() {
       };
       if (isGraphicDraft) {
         baseItem.page_count = defaultTomePages;
+        baseItem.pages_estimated = true;
         baseItem.current_page = issStatus === "Terminé" ? defaultTomePages : 0;
         baseItem.cover_url = "";
       }
@@ -734,9 +735,10 @@ async function submitNewBookNow() {
       const volLookup = await Promise.race([
         apiCall("saga_volumes", {
           series_name: d.series_name.trim() || d.title.trim(),
-          author: d.author.trim()
+          author: d.author.trim(),
+          graphic: true
         }).catch(() => null),
-        new Promise((resolve) => setTimeout(() => resolve(null), 2800))
+        new Promise((resolve) => setTimeout(() => resolve(null), 4000))
       ]);
       const extVols = (volLookup && Array.isArray(volLookup.volumes)) ? volLookup.volumes : [];
       if (extVols.length > 0) {
@@ -753,6 +755,7 @@ async function submitNewBookNow() {
           if (!ev) continue;
           if (ev.page_count && Number(ev.page_count) > 10) {
             iss.page_count = Number(ev.page_count);
+            iss.pages_estimated = false;
             if (iss.status === "Terminé") iss.current_page = iss.page_count;
           }
           if (ev.cover_url && !iss.cover_url) iss.cover_url = ev.cover_url;

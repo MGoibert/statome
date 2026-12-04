@@ -1237,7 +1237,118 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
   return { best: result, results: listResults, warnings };
 }
 
-export async function fetchSagaVolumes(seriesName, author = "", googleBooksApiKey = "") {
+/** Nom de série comparable : sans accents, ponctuation ni article de tête. */
+function seriesKey(name) {
+  return normStr(String(name || "").replace(/[\u0088\u0089\u0098\u009c]/g, "")).replace(/^(?:le|la|les|l|the) /, "");
+}
+
+/** Numéro de tome d'une zone BnF (« 12 », « Tome 3 », « [4] ») ; les plages et les années sont refusées. */
+function bnfVolumeNumber(raw) {
+  const m = String(raw || "").match(/^\D{0,12}?(\d{1,3})\s*\]?\s*$/);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= 400 ? n : null;
+}
+
+/** Notices d'une réponse BnF dont la série porte exactement ce nom. */
+function parseBnfSeriesRecords(xml, key) {
+  const out = [];
+  for (const rec of xml.matchAll(/<mxc:record[^>]*id="([^"]*)"[^>]*>([\s\S]*?)<\/mxc:record>/gi)) {
+    const arkId = rec[1] || "";
+    const body = rec[2] || "";
+    const fields = new Map(); // « 200a » → première valeur
+    for (const df of body.matchAll(/<mxc:datafield[^>]*tag="(010|073|200|210|214|215|225|461|700|701|702)"[^>]*>([\s\S]*?)<\/mxc:datafield>/g)) {
+      for (const sf of df[2].matchAll(/<mxc:subfield[^>]*code="(\w)"[^>]*>([\s\S]*?)<\/mxc:subfield>/g)) {
+        const k = df[1] + sf[1];
+        const v = unescapeHtml(sf[2]).trim();
+        if (k === "700a" || k === "701a" || k === "702a") fields.set("authors", `${fields.get("authors") || ""} ${v}`);
+        if (!fields.has(k)) fields.set(k, v);
+      }
+    }
+    const get = (k) => fields.get(k) || "";
+    const title = get("200a");
+    // Titre exact, ou « titre + sous-titre » quand la personne a saisi le nom complet d'une série dérivée
+    const fullTitle = seriesKey(`${title} ${get("200e")}`) === key;
+    const isTitle = fullTitle || seriesKey(title) === key;
+    if (!isTitle && seriesKey(get("461t")) !== key && seriesKey(get("225a")) !== key) continue;
+    if (/\b(dvd|blu-?ray|vid[ée]o|disque)\b/i.test(get("215a"))) continue;
+    // Sous-titre qui désigne une série dérivée (« enquêtes à la cour »), hors mentions d'édition
+    const spinoff = fullTitle || /^(?:[ée]dition\b|manga\b|roman graphique|bande dessin)/i.test(get("200e")) ? "" : normStr(get("200e"));
+    const volume = bnfVolumeNumber(isTitle ? (get("200h") || get("461v") || get("225v")) : (get("461v") || get("225v")));
+    if (volume === null || /\b(int[ée]grale|coffret|box|pack)\b/i.test(`${title} ${get("200e")} ${get("200i")}`)) continue;
+    const isbn = (get("073a") || get("010a")).replace(/\D/g, "");
+    const pages = get("215a").match(/(\d{2,4})\s*(?:p\b|pages)/i) || get("215a").match(/\((?:[^)]*?)(\d{2,4})/);
+    const year = (get("214d") || get("210d")).match(/\b(19\d\d|20\d\d)\b/);
+    out.push({
+      series_volume: volume,
+      spinoff,
+      title: isTitle ? get("200i") : title,
+      author: get("200f"),
+      authors: normStr(`${fields.get("authors") || ""} ${get("200f")}`),
+      isbn: isbn.length === 13 || isbn.length === 10 ? isbn : "",
+      page_count: pages ? Number(pages[1]) : null,
+      publication_year: year ? Number(year[1]) : null,
+      popularity_score: null,
+      cover_url: arkId && body.toLowerCase().includes("couverture") ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${arkId}&couverture=1` : "",
+      source: "bnf"
+    });
+  }
+  return out;
+}
+
+/**
+ * Tomes d'une série manga / BD au catalogue de la BnF : recherche sur le titre, jusqu'à 800 notices,
+ * un tome par numéro (la notice la plus complète). Seules les séries au nom exact sont retenues.
+ */
+async function fetchBnfGraphicVolumes(seriesName, author = "") {
+  const words = String(seriesName || "").replace(/["+()]/g, " ").replace(/\s+/g, " ").trim();
+  const key = seriesKey(words);
+  if (!key) return [];
+  const PAGE = 200;
+  const getPage = async (start) => {
+    try {
+      const url = `https://catalogue.bnf.fr/api/SRU?operation=searchRetrieve&version=1.2&query=bib.title+all+"${encodeURIComponent(words)}"+and+bib.recordtype+all+"mon"&recordSchema=unimarcXchange&maximumRecords=${PAGE}&startRecord=${start}`;
+      const resp = await Promise.race([fetch(url, { headers: DEFAULT_HEADERS }), new Promise((resolve) => setTimeout(() => resolve(null), 9000))]);
+      return resp && resp.ok ? await resp.text() : "";
+    } catch {
+      return "";
+    }
+  };
+  const first = await getPage(1);
+  const total = Number((first.match(/numberOfRecords>(\d+)</) || [])[1] || 0);
+  const starts = [];
+  for (let s = PAGE + 1; s <= Math.min(total, PAGE * 4); s += PAGE) starts.push(s);
+  const pages = [first, ...(await Promise.all(starts.map(getPage)))];
+  let records = pages.flatMap((xml) => parseBnfSeriesRecords(xml, key));
+  const volumesOf = (list) => new Set(list.map((r) => r.series_volume)).size;
+  // Séries dérivées : écartées quand la série principale (sans sous-titre) existe bien
+  const main = records.filter((r) => !r.spinoff);
+  if (volumesOf(main) >= 3) records = main;
+  // Romans portant le même titre : écartés quand la série compte des tomes au format manga / BD
+  const slim = records.filter((r) => r.page_count && r.page_count <= 260);
+  if (volumesOf(slim) >= 3) records = records.filter((r) => !r.page_count || r.page_count <= 300);
+  // L'auteur départage les homonymes ; une saisie approximative (romanisation différente) ne doit pas amputer la série
+  const authLast = authorLastNameToken(author);
+  const byAuthor = authLast ? records.filter((r) => r.authors.includes(authLast)) : [];
+  const trustAuthor = byAuthor.length > 0 && volumesOf(byAuthor) >= volumesOf(records) * 0.6;
+  // Plusieurs notices pour un même numéro (éditions) : la plus complète, à pagination la plus habituelle de la série
+  const sizes = records.map((r) => r.page_count).filter(Boolean).sort((a, b) => a - b);
+  const median = sizes.length > 0 ? sizes[Math.floor(sizes.length / 2)] : 0;
+  const score = (r) => (r.page_count ? 1000 - Math.min(900, Math.abs(r.page_count - median)) : 0) + (r.cover_url ? 20 : 0) + (r.isbn ? 10 : 0);
+  const byVol = new Map();
+  for (const r of trustAuthor ? byAuthor : records) {
+    const cur = byVol.get(r.series_volume);
+    if (!cur || score(r) > score(cur)) byVol.set(r.series_volume, r);
+  }
+  return [...byVol.values()].map(({ authors: _a, spinoff: _s, ...r }) => ({ ...r, title: r.title || words, author: r.author || author }));
+}
+
+/** Nombre de tomes parus en français : le plus grand numéro référencé par la BnF (null si inconnu). */
+export function publishedVolumeCount(volumes) {
+  const nums = (volumes || []).filter((v) => v && v.source === "bnf").map((v) => Math.floor(Number(v.series_volume))).filter((n) => n >= 1);
+  return nums.length > 0 ? Math.max(...nums) : null;
+}
+
+export async function fetchSagaVolumes(seriesName, author = "", googleBooksApiKey = "", { graphic = false } = {}) {
   const cleanSeries = String(seriesName || "").trim();
   if (!cleanSeries) return [];
   const authLast = authorLastNameToken(author);
@@ -1310,8 +1421,9 @@ export async function fetchSagaVolumes(seriesName, author = "", googleBooksApiKe
   const [gb1, gb2, bnfItems] = await Promise.all([
     fetchGbList(authLast ? `intitle:${cleanSeries} inauthor:${authLast}` : `intitle:${cleanSeries}`),
     fetchGbList(authLast ? `${cleanSeries} ${authLast}` : cleanSeries),
-    fetchBnfList(authLast ? `${cleanSeries} ${authLast}` : cleanSeries)
+    graphic ? fetchBnfGraphicVolumes(cleanSeries, author) : fetchBnfList(authLast ? `${cleanSeries} ${authLast}` : cleanSeries)
   ]);
+  const published = graphic ? publishedVolumeCount(bnfItems) : null;
 
   // La BnF (notices officielles FR) fait foi ; Google Books complète les tomes et couvertures manquants
   const byVol = new Map();
@@ -1327,6 +1439,8 @@ export async function fetchSagaVolumes(seriesName, author = "", googleBooksApiKe
     if (authLast && it.author && !normStr(it.author).includes(authLast)) continue;
     const vol = it.series_volume !== null && it.series_volume !== undefined ? Number(it.series_volume) : extractVolFromTitle(rawT);
     if (vol === null || isNaN(vol) || vol <= 0 || vol > 150) continue;
+    // Manga / BD : Google Books ne crée pas de tome au-delà de ce que la BnF référence (numéros souvent fantaisistes)
+    if (published !== null && !byVol.has(String(vol)) && vol > published) continue;
     const normRaw = normStr(`${rawT} ${it.series_name || ""}`);
     if (seriesTokens.length > 0 && !seriesTokens.some((tok) => normRaw.includes(tok)) && !byVol.has(String(vol))) continue;
 

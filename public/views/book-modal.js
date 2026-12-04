@@ -176,7 +176,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       const em = statusEmoji[iss.status] || (isGraphicBook ? "🗯️" : "📰");
       const lbl = iss.is_hs ? `HS ${iss.number}` : (isGraphicBook ? `T.${iss.number}` : `#${iss.number}`);
       const pTag = isGraphicBook && Number(iss.page_count || 0) > 0
-        ? `<span style="font-weight:500;color:var(--muted);font-size:0.7rem;">${Number(iss.page_count)}p</span>`
+        ? `<span style="font-weight:500;color:var(--muted);font-size:0.7rem;">${iss.pages_estimated ? "≈" : ""}${Number(iss.page_count)}p</span>`
         : "";
       return `
         <button type="button" onclick="window.openMagIssueEditor(${book.id}, '${escapeJsAttr(String(iss.id))}')" style="cursor:pointer;padding:6px 10px;border-radius:10px;border:1px solid ${col}66;background:${col}1A;color:var(--text);font-size:0.78rem;font-weight:700;display:inline-flex;align-items:center;gap:5px;max-width:100%;">
@@ -198,13 +198,14 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
             <div>
               <div style="font-weight:700;font-size:0.84rem;color:#E879F9;">🗯️ Suivi de la série</div>
               <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">
-                <b>${doneIssues.length}/${magIssues.length}</b> tome(s) lu(s)${totalReadPages > 0 ? ` • <b>${totalReadPages.toLocaleString("fr-FR")} p.</b> lues` : ""}
+                <b>${magIssues.length}</b> tome${magIssues.length > 1 ? "s" : ""} dans ta liste${totalReadPages > 0 ? ` • <b>${totalReadPages.toLocaleString("fr-FR")} p.</b> lues` : ""}
               </div>
             </div>
             <button type="button" id="graphic-enrich-btn" class="btn" style="padding:6px 10px;font-size:0.74rem;color:#E879F9;border-color:rgba(232,121,249,0.45);" onclick="window.enrichGraphicSeriesVolumes(${book.id})">
               🔎 Pages & tomes parus
             </button>
           </div>
+          ${window.seriesPublishedHtml(book)}
           <div id="graphic-discovered-vols-slot" style="margin-top:6px;"></div>
         </div>
       `;
@@ -349,7 +350,7 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           ${isGraphicBook ? `
             <div>
               <label style="margin-top:0;font-size:0.72rem;">Pages</label>
-              <input type="number" id="mag-add-pages" min="1" value="${book.page_count || 192}" />
+              <input type="number" id="mag-add-pages" min="1" placeholder="Auto" />
             </div>
           ` : ""}
           <div>

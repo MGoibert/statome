@@ -35,6 +35,7 @@ import {
   fetchQuickAutocomplete,
   enrichBookMetadata,
   fetchSagaVolumes,
+  publishedVolumeCount,
   fetchFrenchSummaryForBook
 } from "./enrichment.js";
 
@@ -210,18 +211,25 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
   if (action === "saga_volumes") {
     const sName = String(query.series_name || body.series_name || "").trim();
     const sAuth = String(query.author || body.author || "").trim();
-    if (!sName) return { status: 200, data: { ok: true, volumes: [] } };
-    const cacheKey = `saga3:${normStr(sName)}:${authorLastNameToken(sAuth)}`.slice(0, 110);
-    const cached = await neonQuery(connStr, "SELECT payload FROM catalog_cache WHERE query_key = $1", [cacheKey]).catch(() => []);
-    if (cached && cached.length > 0 && cached[0].payload) {
+    // Manga / BD : recherche dédiée, qui donne aussi le nombre de tomes parus en français
+    const graphic = Boolean(query.graphic || body.graphic);
+    if (!sName) return { status: 200, data: { ok: true, volumes: [], published: null } };
+    const reply = (volumes, extra = {}) => ({ status: 200, data: { ok: true, volumes, published: graphic ? publishedVolumeCount(volumes) : null, ...extra } });
+    const cacheKey = `${graphic ? "manga1" : "saga3"}:${normStr(sName)}:${authorLastNameToken(sAuth)}`.slice(0, 110);
+    const rows = await neonQuery(connStr, "SELECT payload, updated_at FROM catalog_cache WHERE query_key = $1", [cacheKey]).catch(() => []);
+    let cached = null;
+    if (rows && rows.length > 0 && rows[0].payload) {
       try {
-        const parsed = JSON.parse(cached[0].payload);
-        if (Array.isArray(parsed.volumes) && parsed.volumes.length > 0) {
-          return { status: 200, data: { ok: true, volumes: parsed.volumes, cached: true } };
-        }
+        const parsed = JSON.parse(rows[0].payload);
+        if (Array.isArray(parsed.volumes) && parsed.volumes.length > 0) cached = parsed.volumes;
       } catch {}
     }
-    const volumes = await fetchSagaVolumes(sName, sAuth, (env && env.GOOGLE_BOOKS_API_KEY) || "");
+    // Une série manga continue de paraître : son relevé est refait après 14 jours
+    const stale = graphic && rows && rows[0] && Date.now() - new Date(rows[0].updated_at).getTime() > 14 * 86400000;
+    if (cached && !stale) return reply(cached, { cached: true });
+    const volumes = await fetchSagaVolumes(sName, sAuth, (env && env.GOOGLE_BOOKS_API_KEY) || "", { graphic });
+    // Catalogue muet cette fois : l'ancien relevé vaut mieux que rien
+    if (cached && (volumes.length === 0 || (publishedVolumeCount(volumes) || 0) < (publishedVolumeCount(cached) || 0))) return reply(cached, { cached: true });
     if (volumes.length > 0) {
       await neonQuery(
         connStr,
@@ -230,7 +238,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
         [cacheKey, JSON.stringify({ volumes })]
       ).catch(() => {});
     }
-    return { status: 200, data: { ok: true, volumes } };
+    return reply(volumes);
   }
 
   // 5. Synchronisation initiale & Objectifs
@@ -777,6 +785,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       "rating_world", "rating_writing", "rating_plot", "final_review",
       "read_history", "loaned_to", "loaned_at",
       "magazine_frequency", "magazine_last_release_date", "magazine_ref_number",
+      "volumes_published", "volumes_published_manual", "volumes_checked_at",
       "genres", "tags", "fantasy_subgenre"
     ];
 
@@ -860,7 +869,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       "summary", "status", "pal_month", "pal_year", "current_page", "started_at", "finished_at", "target_finish_date",
       "rating_global", "rating_pacing", "rating_chars", "rating_world", "rating_writing", "rating_plot", "final_review",
       "read_history", "loaned_to", "loaned_at", "audio_duration_minutes", "audio_current_minutes",
-      "magazine_frequency", "magazine_last_release_date", "magazine_ref_number", "popularity_count", "popularity_source"
+      "magazine_frequency", "magazine_last_release_date", "magazine_ref_number", "popularity_count", "popularity_source",
+      "volumes_published", "volumes_published_manual", "volumes_checked_at"
     ];
     const toRow = (b) => [
       userId, text(b.isbn, 20), text(b.title, 500) || "Sans titre", text(b.series_name, 300), num(b.series_volume),
@@ -875,7 +885,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       Array.isArray(b.read_history) && b.read_history.length ? JSON.stringify(b.read_history) : null,
       text(b.loaned_to, 200), date(b.loaned_at), num(b.audio_duration_minutes), num(b.audio_current_minutes) || 0,
       text(b.magazine_frequency, 30), text(b.magazine_last_release_date, 10), num(b.magazine_ref_number),
-      num(b.popularity_count), text(b.popularity_source, 60)
+      num(b.popularity_count), text(b.popularity_source, 60),
+      num(b.volumes_published), num(b.volumes_published_manual), date(b.volumes_checked_at)
     ];
 
     // 1. Livres (par lots), en mémorisant la correspondance ancien id → nouvel id
