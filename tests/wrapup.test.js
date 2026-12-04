@@ -31,8 +31,9 @@ test("bilan du mois : chiffres, comparaison avec le mois précédent, records", 
   assert.equal(w.count, 3);
   assert.equal(w.prevCount, 1);
   assert.equal(w.deltaBooks, 2);
-  assert.equal(w.pages, 215);
-  assert.equal(w.prevPages, 80);
+  assert.equal(w.pages, 1400); // pages des trois livres terminés, supérieures aux 215 pages chronométrées
+  assert.equal(w.prevPages, 400);
+  assert.equal(w.chrono, false, "un seul des trois livres terminés a une session");
   assert.equal(w.minutes, 240);
   assert.equal(w.hours, 4);
   assert.equal(w.avgRating, 4.5);
@@ -103,4 +104,18 @@ test("bilan d'une période passée : tous ses jours comptent (pas « 26 jours lu
   assert.equal(compute({ books, sessions, mode: "year", now: referenceDate("year", 1, today) }).elapsedDays, 365);
   assert.equal(compute({ books, sessions, mode: "month", now: referenceDate("month", 0, today) }).elapsedDays, 4, "mois en cours : jours écoulés");
   assert.equal(referenceDate("month", 1, new Date("2027-01-10T10:00:00")).getMonth(), 11, "janvier → décembre de l'année d'avant");
+});
+
+test("bilan d'une bibliothèque importée : pages justes avec une seule session, et mode « sans chrono »", () => {
+  const imported = Array.from({ length: 40 }, (_, i) => book({ id: 100 + i, title: `Importé ${i}`, finished_at: "2026-05-10", page_count: 300 }));
+  const one = [sess("2026-11-02", 21, 30, 30, { book_id: 100 })];
+  const w = compute({ books: imported, sessions: one, mode: "year", now: NOW });
+  assert.equal(w.count, 40);
+  assert.equal(w.pages, 12000, "pas « 40 livres, 30 pages »");
+  assert.equal(w.chrono, false);
+  // La moitié des livres chronométrés suffit ; sans aucun livre terminé, les sessions racontent la période
+  const half = compute({ books: imported.slice(0, 2), sessions: [sess("2026-05-09", 21, 30, 30, { book_id: 100 })], mode: "year", now: NOW });
+  assert.equal(half.chrono, true);
+  assert.equal(compute({ books: [], sessions: one, mode: "year", now: NOW }).chrono, true);
+  assert.equal(compute({ books: imported, sessions: [], mode: "year", now: NOW }).chrono, false);
 });

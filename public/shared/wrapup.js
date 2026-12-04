@@ -94,9 +94,15 @@
     const pSessions = sessionsIn(per.prefix);
     const prevSessions = sessionsIn(per.prevPrefix);
 
-    const pagesRead = sum(pSessions, (s) => s.pages_read);
-    const pages = pagesRead || sum(periodBooks, (b) => b.page_count);
-    const prevPagesRead = sum(prevSessions, (s) => s.pages_read);
+    // Pages : le plus grand entre les pages des sessions et celles des livres terminés (une bibliothèque importée n'a pas
+    // de sessions : sans cela, une seule session donnait « 40 livres lus, 30 pages »). Même règle pour la période précédente.
+    const pages = Math.max(sum(pSessions, (s) => s.pages_read), sum(periodBooks, (b) => b.page_count));
+    const prevPages = Math.max(sum(prevSessions, (s) => s.pages_read), sum(prevBooks, (b) => b.page_count));
+    // Le chrono raconte-t-il la période ? Au moins la moitié des livres terminés ont une session. Sinon le bilan
+    // n'affiche ni temps de lecture, ni séries, ni jours (ils seraient vides ou trompeurs). Seuil de départ, ajustable.
+    const timedIds = new Set(pSessions.map((s) => Number(s.book_id)));
+    const timedBooks = periodBooks.filter((b) => timedIds.has(Number(b.parent_book_id || b.id))).length;
+    const chrono = pSessions.length > 0 && (periodBooks.length === 0 || timedBooks * 2 >= periodBooks.length);
     const minutes = Math.round(sum(pSessions, (s) => s.duration_minutes));
     const prevMinutes = Math.round(sum(prevSessions, (s) => s.duration_minutes));
 
@@ -219,7 +225,7 @@
       hasData: periodBooks.length > 0 || pSessions.length > 0,
       books: works, count: periodBooks.length, tomeCount, workCount: works.length,
       prevCount: prevBooks.length, deltaBooks: periodBooks.length - prevBooks.length,
-      pages, prevPages: prevPagesRead, minutes, hours: round1(minutes / 60), prevMinutes,
+      chrono, pages, prevPages, minutes, hours: round1(minutes / 60), prevMinutes,
       avgRating, ratedCount: rated.length,
       favorite, podium: works.slice(0, 3),
       activeDays: activeDays.size, elapsedDays, daysTotal: per.daysTotal, bestStreak,

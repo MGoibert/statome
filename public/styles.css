@@ -2356,3 +2356,13 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .inapp-link { display: block; margin-top: 6px; overflow-wrap: anywhere; user-select: all; }
 .inapp-actions { display: flex; gap: 8px; align-items: center; }
 .inapp-actions .btn { padding: 8px 12px; font-size: 0.8rem; }
+
+/* Carte « Ton bilan <année> » (page de statistiques) */
+.bilan-card {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0; padding: 16px;
+  border-radius: var(--radius); border: 1px solid rgba(129, 140, 248, 0.55);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(244, 114, 182, 0.16));
+}
+.bilan-title { font-size: 1.15rem; font-weight: 800; }
+.bilan-sub { font-size: 0.84rem; color: #cbd5e1; margin-top: 3px; }
+.bilan-card .btn { flex: 1 1 160px; }

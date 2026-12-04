@@ -33,6 +33,19 @@ export async function login(page, email = "demo@statome.test", password = "demo-
   await page.waitForFunction(() => window.state && window.state.books.length > 0, { timeout: 10000 });
 }
 
+/**
+ * Donne une session à chaque livre terminé (en mémoire) : le bilan est alors « chronométré » et affiche toutes ses slides,
+ * quelles que soient les données laissées par les autres tests.
+ */
+export async function timeFinishedBooks(page) {
+  await page.evaluate(() => {
+    window.state.books.filter((b) => b.status === "Terminé" && b.finished_at).forEach((b, i) => {
+      const day = String(b.finished_at).slice(0, 10);
+      window.state.sessions.push({ id: `timed-${b.id}-${i}`, book_id: b.id, book_title: b.title, start_time: new Date(`${day}T21:00:00`).toISOString(), duration_minutes: 35, pages_read: 30, is_focused: true });
+    });
+  });
+}
+
 export async function setOffline(on) {
   await fetch(`${BASE_URL}/__offline?on=${on ? 1 : 0}`);
 }

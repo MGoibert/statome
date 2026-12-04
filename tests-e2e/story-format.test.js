@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { launch, login, wait } from "./helpers.js";
+import { launch, login, wait, timeFinishedBooks } from "./helpers.js";
 
 let ctx;
 before(async () => { ctx = await launch(); await login(ctx.page); await wait(6000); });
@@ -11,6 +11,7 @@ test("story : le choix « Publication 4:5 » donne des images 1080×1350 (Instag
   await page.evaluate(() => { try { localStorage.removeItem("statome_story_format"); } catch {} });
   // Mois précédent : il contient des livres dans les données de démonstration, contrairement au mois en cours
   await page.evaluate(() => window.closeModal());
+  await timeFinishedBooks(page);
   await page.evaluate(() => window.exportWrapUpStory("month", 1));
   await page.waitForSelector("#story-carousel-track img", { timeout: 60000 });
   const sizeOfFirst = () => page.evaluate(() => new Promise((res) => {

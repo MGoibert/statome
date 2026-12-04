@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { launch, login, wait } from "./helpers.js";
+import { launch, login, wait, timeFinishedBooks } from "./helpers.js";
 
 let ctx;
 before(async () => { ctx = await launch(); await login(ctx.page); });
@@ -64,8 +64,10 @@ test("stories : boutons mois précédent / mois / année affichés une seule foi
   const { page, errors } = ctx;
   const now = new Date();
   const mName = (o) => new Date(now.getFullYear(), now.getMonth() - o, 1).toLocaleDateString("fr-FR", { month: "long" });
-  const expected = [`Story de ${mName(1)}`, `Story de ${mName(0)}`, `Story ${now.getFullYear()}`];
-  if (now.getMonth() <= 1) expected.push(`Story ${now.getFullYear() - 1}`);
+  // L'année mise en avant a sa carte « Ton bilan » : elle n'a pas de second bouton dans la barre
+  const featured = now.getMonth() <= 1 ? now.getFullYear() - 1 : now.getFullYear();
+  const expected = [`Story de ${mName(1)}`, `Story de ${mName(0)}`];
+  if (featured !== now.getFullYear()) expected.push(`Story ${now.getFullYear()}`);
   await page.evaluate(() => { window.closeModal(); window.switchTab("stats"); window.setStatsSubTab("summary"); });
   await wait(400);
   const labels = await page.$$eval("#stats-subview-container .story-bar .btn", (els) => els.map((e) => e.textContent.trim()));
@@ -74,6 +76,7 @@ test("stories : boutons mois précédent / mois / année affichés une seule foi
   await page.evaluate(() => window.setStatsSubTab("calendar"));
   await wait(400);
   assert.equal(await page.$$eval("#stats-subview-container .story-bar", (els) => els.length), 0, "pas de barre Story dans le calendrier");
+  await timeFinishedBooks(page);
   await page.evaluate(() => window.exportWrapUpStory("month"));
   await page.waitForSelector("#story-carousel-track img", { timeout: 60000 });
   const slides = await page.$$eval("#story-carousel-track img", (els) => els.map((e) => e.src.slice(0, 22)));

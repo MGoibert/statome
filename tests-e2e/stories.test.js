@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { launch, login, wait } from "./helpers.js";
+import { launch, login, wait, timeFinishedBooks } from "./helpers.js";
 
 let ctx;
 before(async () => { ctx = await launch(); await login(ctx.page); });
@@ -8,6 +8,7 @@ after(async () => { await ctx.browser.close(); });
 
 async function slidesFor(page, mode) {
   await page.evaluate(() => window.closeModal());
+  await timeFinishedBooks(page);
   await page.evaluate((m) => window.exportWrapUpStory(m), mode);
   await page.waitForSelector("#story-carousel-track img", { timeout: 90000 });
   return page.$$eval("#story-carousel-track img", (els) => els.map((e) => ({ ok: e.src.startsWith("data:image/png"), len: e.src.length })));
@@ -65,7 +66,10 @@ test("stats : boutons de story pour le mois précédent et l'année", async () =
   const labels = await page.$$eval("#view-stats .story-bar .btn", (els) => els.map((e) => e.innerText.trim()));
   const prev = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toLocaleDateString("fr-FR", { month: "long" });
   assert.ok(labels.some((l) => l.toLowerCase().includes(`story de ${prev}`)), labels.join(" | "));
-  assert.ok(labels.some((l) => l.includes(`Story ${new Date().getFullYear()}`)), labels.join(" | "));
+  // L'année en cours a sa carte « Ton bilan » (des livres y sont terminés) : pas de second bouton pour elle
+  const year = new Date().getMonth() <= 1 ? new Date().getFullYear() - 1 : new Date().getFullYear();
+  assert.match(await page.$eval("#view-stats .bilan-card", (e) => e.innerText), new RegExp(`Ton bilan ${year}`));
+  assert.ok(!labels.some((l) => l === `Story ${year}`), labels.join(" | "));
   await page.evaluate(() => window.exportWrapUpStory("month", 1));
   await wait(2500);
   const open = await page.evaluate(() => Boolean(document.querySelector("#modal-content canvas, #modal-content img")) || /Rien à raconter/.test(document.getElementById("toast-host")?.innerText || ""));

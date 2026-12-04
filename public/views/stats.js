@@ -42,18 +42,46 @@ function getFilteredBooksForStats() {
  * Boutons des stories : mois en cours, mois précédent (utile en début de mois), année en cours,
  * et l'année précédente en début d'année.
  */
+/** Année mise en avant : l'année en cours, ou la précédente en janvier et février. */
+function bilanYear(now = new Date()) {
+  return now.getMonth() <= 1 ? now.getFullYear() - 1 : now.getFullYear();
+}
+
+/** Nombre de livres terminés (tomes compris) dans l'année, avec la même règle de date que le bilan. */
+function bilanCount(year) {
+  const books = window.expandBooksForStats ? window.expandBooksForStats(state.books || []) : (state.books || []);
+  const now = window.STATOME_WRAPUP.referenceDate("year", new Date().getFullYear() - year);
+  return window.STATOME_WRAPUP.compute({ books, sessions: state.sessions || [], mode: "year", now }).count;
+}
+
+/** Carte mise en avant sur la page de statistiques, dès qu'un livre est terminé dans l'année. */
+function bilanCardHtml() {
+  const year = bilanYear();
+  const count = bilanCount(year);
+  if (count < 1) return "";
+  return `
+    <div class="bilan-card">
+      <div>
+        <div class="bilan-title">Ton bilan ${year}</div>
+        <div class="bilan-sub">${count} livre${count > 1 ? "s" : ""} terminé${count > 1 ? "s" : ""} : des images prêtes à partager.</div>
+      </div>
+      <button class="btn btn-primary" onclick="window.exportWrapUpStory('year', ${new Date().getFullYear() - year})">${icon("share")} Voir mon bilan</button>
+    </div>`;
+}
+
 function storyBarHtml() {
   const now = new Date();
   const monthName = (offset) => new Date(now.getFullYear(), now.getMonth() - offset, 1).toLocaleDateString("fr-FR", { month: "long" });
   const earlyInMonth = now.getDate() <= 10;
   const btn = (label, mode, back, primary) =>
     `<button class="btn ${primary ? "btn-primary" : ""}" onclick="window.exportWrapUpStory('${mode}', ${back})">${icon("share")} ${escapeHtml(label)}</button>`;
+  const featured = bilanCount(bilanYear(now)) > 0 ? bilanYear(now) : null; // cette année-là a déjà sa carte
   const items = [
     btn(`Story de ${monthName(1)}`, "month", 1, earlyInMonth),
-    btn(`Story de ${monthName(0)}`, "month", 0, !earlyInMonth),
-    btn(`Story ${now.getFullYear()}`, "year", 0, false)
+    btn(`Story de ${monthName(0)}`, "month", 0, !earlyInMonth)
   ];
-  if (now.getMonth() <= 1) items.push(btn(`Story ${now.getFullYear() - 1}`, "year", 1, now.getMonth() === 0));
+  if (featured !== now.getFullYear()) items.push(btn(`Story ${now.getFullYear()}`, "year", 0, false));
+  if (now.getMonth() <= 1 && featured !== now.getFullYear() - 1) items.push(btn(`Story ${now.getFullYear() - 1}`, "year", 1, false));
   return `<div class="story-bar">${items.join("")}</div>`;
 }
 
@@ -289,6 +317,7 @@ function renderStatsSummaryTab() {
       </div>
     </div>
 
+    ${bilanCardHtml()}
     ${storyBarHtml()}
 
     <div class="rings">

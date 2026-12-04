@@ -264,7 +264,7 @@
     // Trois chiffres clés
     const tiles = [
       { v: w.pages.toLocaleString("fr-FR"), l: "pages" },
-      { v: hm(w.minutes), l: "de lecture" },
+      w.chrono ? { v: hm(w.minutes), l: "de lecture" } : { v: String(w.genreCount), l: plural(w.genreCount, "genre", "genres") },
       { v: w.avgRating ? `${fr(w.avgRating)}★` : "–", l: "note moyenne" }
     ];
     const tw = 300, tg = 30, tx = (W - (tw * 3 + tg * 2)) / 2;
@@ -366,6 +366,7 @@
       text(ctx, "Livres terminés par mois", W / 2, 400, { size: 28, weight: 700, color: "#94A3B8", align: "center" });
     }
 
+    if (!w.chrono) { footer(ctx, t, logo, w.label); return canvas; } // sans chrono : ni série, ni jours, ni sessions
     const topY = w.mode === "month" ? 1030 : 1075;
     // Série et jours actifs
     const half = (W - 140 - 28) / 2;
@@ -428,8 +429,8 @@
     });
   }
 
-  function slideUniverse(w, imgs, logo) {
-    const { ctx, canvas, t } = newSlide("pink", 2);
+  function slideUniverse(w, imgs, logo, at = 2) {
+    const { ctx, canvas, t } = newSlide("pink", at);
     heading(ctx, t, "TES UNIVERS", "Ce que tu as lu");
 
     if (w.genres.length > 0) {
@@ -531,26 +532,26 @@
 
     // Formats, pays, taille
     const ty = w.subgenres.length > 0 ? sy + subCardH + 30 : (sizeTotal > 0 ? sy + 260 : sy);
-    const tw = (W - 140 - 40) / 3;
     const fmtTotal = Math.max(1, w.formats.paper + w.formats.ebook + w.formats.audio + w.formats.graphic);
     const fmtMain = Object.entries({ Papier: w.formats.paper, Liseuse: w.formats.ebook, Audio: w.formats.audio, "Manga / BD": w.formats.graphic }).sort((a, b) => b[1] - a[1])[0];
     const tilesInfo = [
       { v: fmtMain && fmtMain[1] > 0 ? `${Math.round((fmtMain[1] / fmtTotal) * 100)} %` : "–", l: fmtMain && fmtMain[1] > 0 ? fmtMain[0].toLowerCase() : "format", c: "#38BDF8" },
-      { v: String(w.countries.length), l: plural(w.countries.length, "pays d'auteur", "pays d'auteurs"), c: "#34D399" },
+      w.countries.length > 0 ? { v: String(w.countries.length), l: plural(w.countries.length, "pays d'auteur", "pays d'auteurs"), c: "#34D399" } : null,
       { v: w.avgPages > 0 ? String(w.avgPages) : "–", l: "pages par livre", c: "#FBBF24" }
-    ];
+    ].filter(Boolean);
+    const infoW = (W - 140 - (tilesInfo.length - 1) * 20) / tilesInfo.length;
     tilesInfo.forEach((k, i) => {
-      const x = 70 + i * (tw + 20);
-      card(ctx, x, ty, tw, 200, { r: 32 });
-      text(ctx, k.v, x + tw / 2, ty + 106, { size: fit(ctx, k.v, tw - 30, 900, 78), weight: 900, color: k.c, align: "center" });
-      text(ctx, k.l, x + tw / 2, ty + 157, { size: 26, weight: 700, color: "#CBD5E1", align: "center" });
+      const x = 70 + i * (infoW + 20);
+      card(ctx, x, ty, infoW, 200, { r: 32 });
+      text(ctx, k.v, x + infoW / 2, ty + 106, { size: fit(ctx, k.v, infoW - 30, 900, 78), weight: 900, color: k.c, align: "center" });
+      text(ctx, k.l, x + infoW / 2, ty + 157, { size: 26, weight: 700, color: "#CBD5E1", align: "center" });
     });
     footer(ctx, t, logo, w.label);
     return canvas;
   }
 
-  function slideHighlights(w, imgs, logo, archetype) {
-    const { ctx, canvas, t } = newSlide("amber", 3);
+  function slideHighlights(w, imgs, logo, archetype, at = 3) {
+    const { ctx, canvas, t } = newSlide("amber", at);
     heading(ctx, t, "TEMPS FORTS", w.mode === "month" ? `${w.label}` : "Le palmarès");
 
     // Podium (le n°1 au centre, plus grand)
@@ -657,7 +658,7 @@
     }
     const tiles = [
       { v: w.pages.toLocaleString("fr-FR"), l: "pages" },
-      { v: hm(w.minutes), l: "de lecture" },
+      w.chrono ? { v: hm(w.minutes), l: "de lecture" } : { v: String(w.genreCount), l: plural(w.genreCount, "genre", "genres") },
       { v: w.avgRating ? `${fr(w.avgRating)}★` : "–", l: "note moyenne" }
     ];
     const tw = 300, tg = 30, tx = (W - (tw * 3 + tg * 2)) / 2, ty = 686;
@@ -753,6 +754,7 @@
       });
       endY = 860;
     }
+    if (!w.chrono) { footer(ctx, t, logo, w.label); return canvas; }
     // Série et jours actifs
     const topY = endY + 34;
     const half = (W - 140 - 28) / 2;
@@ -851,20 +853,20 @@
       text(ctx, "Aucun auteur à mettre en avant", 104, y + 120, { size: 28, weight: 600, color: "#64748B" });
     }
     y += ah + 22;
-    const tw = (W - 140 - 40) / 3;
     const fmtTotal = Math.max(1, w.formats.paper + w.formats.ebook + w.formats.audio + w.formats.graphic);
     const fmtMain = Object.entries({ Papier: w.formats.paper, Liseuse: w.formats.ebook, Audio: w.formats.audio, "Manga / BD": w.formats.graphic }).sort((a, b) => b[1] - a[1])[0];
     const tilesInfo = [
       { v: fmtMain && fmtMain[1] > 0 ? `${Math.round((fmtMain[1] / fmtTotal) * 100)} %` : "–", l: fmtMain && fmtMain[1] > 0 ? fmtMain[0].toLowerCase() : "format", c: "#38BDF8" },
-      { v: String(w.countries.length), l: plural(w.countries.length, "pays d'auteur", "pays d'auteurs"), c: "#34D399" },
+      w.countries.length > 0 ? { v: String(w.countries.length), l: plural(w.countries.length, "pays d'auteur", "pays d'auteurs"), c: "#34D399" } : null,
       { v: w.avgPages > 0 ? String(w.avgPages) : "–", l: "pages par livre", c: "#FBBF24" }
-    ];
+    ].filter(Boolean);
+    const infoW = (W - 140 - (tilesInfo.length - 1) * 20) / tilesInfo.length;
     const th = Math.min(128, BODY_END() - y);
     tilesInfo.forEach((k, i) => {
-      const x = 70 + i * (tw + 20);
-      card(ctx, x, y, tw, th, { r: 28 });
-      text(ctx, k.v, x + tw / 2, y + th * 0.58, { size: fit(ctx, k.v, tw - 30, 900, 56), weight: 900, color: k.c, align: "center" });
-      text(ctx, k.l, x + tw / 2, y + th * 0.86, { size: 22, weight: 700, color: "#CBD5E1", align: "center" });
+      const x = 70 + i * (infoW + 20);
+      card(ctx, x, y, infoW, th, { r: 28 });
+      text(ctx, k.v, x + infoW / 2, y + th * 0.58, { size: fit(ctx, k.v, infoW - 30, 900, 56), weight: 900, color: k.c, align: "center" });
+      text(ctx, k.l, x + infoW / 2, y + th * 0.86, { size: 22, weight: 700, color: "#CBD5E1", align: "center" });
     });
     footer(ctx, t, logo, w.label);
     return canvas;
@@ -1030,14 +1032,19 @@
   function buildPostSlides(w, imgs, logo, dayCovers, archetype) {
     const list = [
       { label: "1. Bilan", file: "1-bilan", make: (i, n) => postOverview(w, imgs, logo, i, n) },
-      { label: "2. Rythme", file: "2-rythme", make: (i, n) => postRhythm(w, imgs, logo, dayCovers, i, n) },
-      { label: "3. Habitudes", file: "3-habitudes", make: (i, n) => postHabits(w, imgs, logo, i, n) },
+      hasRhythm(w) ? { label: "2. Rythme", file: "2-rythme", make: (i, n) => postRhythm(w, imgs, logo, dayCovers, i, n) } : null,
+      w.chrono ? { label: "3. Habitudes", file: "3-habitudes", make: (i, n) => postHabits(w, imgs, logo, i, n) } : null,
       { label: "4. Univers", file: "4-univers", make: (i, n) => postUniverse(w, imgs, logo, i, n) },
       hasNuances(w) ? { label: "5. Nuances", file: "5-nuances", make: (i, n) => postNuances(w, imgs, logo, i, n) } : null,
       { label: "Temps forts", file: "temps-forts", make: (i, n) => postPodium(w, imgs, logo, archetype, i, n) },
       hasRecords(w) ? { label: "Records", file: "records", make: (i, n) => postRecords(w, imgs, logo, i, n) } : null
     ].filter(Boolean);
     return list.map((s, i) => ({ label: s.label.replace(/^\d+\.\s*/, `${i + 1}. `), filename: `statome-${w.prefix}-${i + 1}-${s.file.replace(/^\d+-/, "")}-4x5.png`, canvas: s.make(i, list.length) }));
+  }
+
+  /** La slide « Rythme » a quelque chose à montrer : un calendrier chronométré, ou les livres par mois de l'année. */
+  function hasRhythm(w) {
+    return w.chrono || w.mode === "year";
   }
 
   // ------------------------------------------------------------------ point d'entrée
@@ -1092,13 +1099,16 @@
       H = post ? POST_H : STORY_H;
       try {
         if (post) return buildPostSlides(w, imgs, logo, dayCovers, archetype);
-        TOTAL = 4;
-        return [
-          { label: "1. Bilan", canvas: slideOverview(w, imgs, logo), filename: `statome-${w.prefix}-1-bilan.png` },
-          { label: "2. Rythme", canvas: slideRhythm(w, imgs, logo, dayCovers), filename: `statome-${w.prefix}-2-rythme.png` },
-          { label: "3. Univers", canvas: slideUniverse(w, imgs, logo), filename: `statome-${w.prefix}-3-univers.png` },
-          { label: "4. Temps forts", canvas: slideHighlights(w, imgs, logo, archetype), filename: `statome-${w.prefix}-4-temps-forts.png` }
-        ];
+        // Un mois sans chrono n'a pas de calendrier à montrer : la slide « Rythme » est retirée (l'année garde son histogramme)
+        const rhythm = hasRhythm(w);
+        TOTAL = rhythm ? 4 : 3;
+        const slides = [
+          { label: "Bilan", file: "bilan", canvas: slideOverview(w, imgs, logo) },
+          rhythm ? { label: "Rythme", file: "rythme", canvas: slideRhythm(w, imgs, logo, dayCovers) } : null,
+          { label: "Univers", file: "univers", canvas: slideUniverse(w, imgs, logo, rhythm ? 2 : 1) },
+          { label: "Temps forts", file: "temps-forts", canvas: slideHighlights(w, imgs, logo, archetype, rhythm ? 3 : 2) }
+        ].filter(Boolean);
+        return slides.map((x, i) => ({ label: `${i + 1}. ${x.label}`, canvas: x.canvas, filename: `statome-${w.prefix}-${i + 1}-${x.file}.png` }));
       } finally {
         H = STORY_H;
         TOTAL = 4;
