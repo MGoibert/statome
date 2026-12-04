@@ -112,7 +112,6 @@ const shot = async (fn, clip) => {
 const lecture = await shot(() => { window.switchTab("reading"); });
 const sagas = await shot(() => { window.switchTab("library"); window.setLibViewMode("sagas"); });
 const stats = await shot(() => { window.switchTab("stats"); window.setStatsSubTab("summary"); });
-const books = await shot(() => { window.switchTab("library"); window.setLibViewMode("books"); window.setLibFilter("Tous"); });
 
 // Import : écran vide puis fichier Goodreads d'exemple reconnu
 const importEmpty = await shot(() => window.openCsvImportModal());
@@ -128,6 +127,22 @@ await (await page.waitForSelector("#csv-import-file")).uploadFile(csv);
 await wait(1200);
 const importPreview = `data:image/png;base64,${await page.screenshot({ encoding: "base64" })}`;
 
+// Détail de l'ADN : les cartes « Focus / Détente » et « Dynamique de vitesse » de l'onglet « Mon ADN »
+await shot(() => { window.switchTab("stats"); window.setStatsSubTab("dna"); });
+// Les barres fixes recouvriraient les cartes photographiées une à une
+const bars = await page.addStyleTag({ content: ".topbar, .bottom-nav { visibility: hidden !important; }" });
+const dnaCards = [];
+for (const wanted of ["Dynamique de vitesse", "Habitudes horaires"]) {
+  for (const handle of await page.$$("#stats-subview-container .card")) {
+    if (!(await handle.evaluate((e, w) => e.innerText.includes(w), wanted))) continue;
+    await handle.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await wait(400);
+    dnaCards.push(`data:image/png;base64,${await handle.screenshot({ encoding: "base64" })}`);
+    break;
+  }
+}
+await bars.evaluate((el) => el.remove());
+
 // Exports de l'application en publication 4:5 : bilan de novembre et ADN
 const exportSlides = async (fn) => {
   await page.evaluate(() => window.closeModal());
@@ -140,6 +155,57 @@ const exportSlides = async (fn) => {
 const bilan = await exportSlides(() => window.exportWrapUpStory("month", 1));
 const adn = await exportSlides(() => window.exportReaderDnaStory());
 const archetype = await page.evaluate(() => window.computeReaderDna().archetype.title);
+
+// ------------------------------------------------------------------ sagas : un manga tome par tome, et les sorties à venir
+// (ajouté APRÈS les bilans et l'ADN, pour qu'ils restent ceux d'une lectrice de romantasy)
+const TOMES = [
+  "Publication126/v4/d0/3b/94/d03b9494-9a48-2026-c526-a8d655d3ec50/9791032715444.jpg",
+  "Publication126/v4/43/8c/86/438c86f1-44d4-1f5a-b362-98c878008d91/9791032715451.jpg",
+  "Publication126/v4/e7/4f/09/e74f0983-dac3-5eb2-467d-9179941d28df/9791032715468.jpg",
+  "Publication126/v4/57/1e/4f/571e4ff7-58ee-d0b1-1d8a-6142296ec0da/9791032715475.jpg",
+  "Publication126/v4/6f/fb/ad/6ffbad44-6963-e468-b900-f606be46f475/9791032715482.jpg",
+  "Publication116/v4/f6/d7/2d/f6d72d7e-89b5-4a5d-3a35-d5a175522c55/9791032715499.jpg",
+  "Publication116/v4/16/1d/48/161d4855-aaa2-24a4-8ca5-06da01bd1f52/9791032715505.jpg",
+  "Publication126/v4/83/7e/58/837e5890-40ef-a30e-c0b2-56aad7aae926/9791032715512.jpg"
+].map((id) => `${A}${id}/400x400bb.jpg`);
+const mangaId = await page.evaluate(async (covers) => {
+  // Tomes 1 à 5 lus, 6 en cours, 8 acheté et à lire : le tome 7 manque
+  const status = { 1: "Terminé", 2: "Terminé", 3: "Terminé", 4: "Terminé", 5: "Terminé", 6: "En cours", 8: "À lire" };
+  const issues = Object.entries(status).map(([num, st]) => ({ id: `t${num}`, number: num, status: st, page_count: 180, current_page: st === "Terminé" ? 180 : (st === "En cours" ? 72 : 0), cover_url: covers[num - 1], rating: st === "Terminé" ? 4.5 : null, finished_at: st === "Terminé" ? "2026-08-20" : null }));
+  const r = await window.apiCall("add_book", { title: "Les Carnets de l'apothicaire", author: "Natsu Hyuga", series_name: "Les Carnets de l'apothicaire", format: "Série Manga / BD / Comics", page_count: 180, status: "En cours", genres: ["Manga / BD & Graphique"], fantasy_subgenres: ["Manga (Seinen)"], author_country: "Japon", cover_url: covers[0], magazine_issues: issues });
+  await window.syncFromServer(false);
+  return r.id;
+}, TOMES);
+await page.evaluate((id) => { window.__manga = id; }, mangaId);
+const manga = await shot(() => window.openBookDetailModal(window.__manga, "issues"));
+const sagas2 = await shot(() => { window.switchTab("library"); window.setLibViewMode("sagas"); });
+
+// Radar des sorties : données réelles des catalogues. Seule l'édition française est gardée sur l'image.
+await page.evaluate(async () => {
+  window.state.radarPrefs = { followed_authors: ["Sarah J. Maas"], muted_authors: [], hidden_keys: [] };
+  window.state.radarData = null;
+  await window.apiCall("save_radar_prefs", window.state.radarPrefs);
+  window.closeModal();
+  window.switchTab("library");
+  window.setLibViewMode("releases");
+});
+await page.waitForFunction(() => /Sortie le/.test(document.getElementById("view-library").innerText), { timeout: 90000 });
+await wait(2000);
+const radarKept = await page.evaluate(() => {
+  let kept = "";
+  for (const key of Object.keys(window.state.radarData || {})) {
+    const list = window.state.radarData[key];
+    if (!Array.isArray(list) || !list.some((x) => x && x.title)) continue;
+    window.state.radarData[key] = list.filter((x) => /^Un Palais/i.test(x.title || ""));
+    if (window.state.radarData[key][0]) kept = String(window.state.radarData[key][0].title);
+  }
+  window.renderCurrentTab();
+  window.scrollTo(0, 0);
+  return kept;
+});
+await settle();
+const radar = `data:image/png;base64,${await page.screenshot({ encoding: "base64" })}`;
+console.log(radarKept ? `Sortie montrée : ${radarKept}` : "ATTENTION : aucune sortie française trouvée par le radar, vérifie post4-4.");
 
 // ------------------------------------------------------------------ mise en page
 const logo = `data:image/png;base64,${fs.readFileSync("public/logo-512.png").toString("base64")}`;
@@ -195,7 +261,7 @@ await render("post1-7.png", textSlide(`<div class="kicker">Bêta gratuite</div><
 
 // Post 2 — pourquoi (la 1re image se pose sur TA photo dans Canva)
 await render("post2-1-titre-transparent.png", `<div style="width:1080px;height:1350px;position:relative;background:linear-gradient(to bottom,transparent 45%,rgba(8,10,16,.88) 100%)"><div style="position:absolute;left:80px;right:80px;bottom:110px;text-align:left"><div class="kicker">Coulisses</div><h1 style="padding:0;font-size:78px;text-shadow:0 4px 24px rgba(0,0,0,.6)">Derrière StaTome, il y a une lectrice</h1></div></div>`, { transparent: true });
-await render("post2-2.png", textSlide(`<div class="kicker">Le problème</div><h1>Ce qui me manquait</h1><div class="list">${item("⏱️", "Savoir combien de temps je lis vraiment")}${item("🐉", "Suivre mes sagas sans me perdre dans les tomes")}${item("📊", "De jolis bilans à partager, sans tout faire à la main")}</div>`));
+await render("post2-2.png", textSlide(`<div class="kicker">Le problème</div><h1>Ce qui me manquait</h1><div class="list">${item("🌙", "Savoir comment je lis, pas seulement quoi : le soir, le week-end, à quel rythme")}${item("🐉", "Suivre mes sagas et mes mangas sans oublier un tome")}${item("🎲", "Choisir ma prochaine lecture sans fixer ma PAL pendant une heure")}${item("📊", "Partager de jolis bilans sans tout faire à la main")}</div>`));
 await render("post2-3.png", textSlide(`<div class="kicker">La suite</div><h1>Alors je l'ai codée</h1><p class="sub">Seule, soir après soir.<br>Elle est en bêta : tout n'est pas parfait,<br>et c'est maintenant que tout se décide.</p>`));
 await render("post2-4.png", textSlide(`<div class="kicker">À toi</div><h1>Qu'est-ce qui manque à ton app de lecture ?</h1><p class="sub">Dis-le-moi en commentaire :<br>je code la suite avec vous.</p>`));
 
@@ -205,16 +271,18 @@ for (let i = 0; i < bilan.length; i++) {
 }
 
 // Post 4 — sagas
-await render("post4-1.png", textSlide(`<div class="kicker">Sagas</div><h1 style="font-size:84px">« J'en étais à quel tome, déjà ? »</h1><p class="sub">Plus jamais cette question.</p>`));
-await render("post4-2.png", phoneSlide("Chaque saga", "Où tu en es, d'un coup d'œil", sagas));
-await render("post4-3.png", phoneSlide("Ta bibliothèque", "Tout au même endroit", books));
-await render("post4-4.png", textSlide(`<div class="kicker">En librairie</div><h1>Scanne le code-barres, le livre s'ajoute</h1><p class="sub">Couverture et informations comprises.</p><div class="pill">Bêta gratuite · lien en bio</div>`));
+await render("post4-1.png", textSlide(`<div class="kicker">Sagas &amp; mangas</div><h1 style="font-size:84px">« J'en étais à quel tome, déjà ? »</h1><p class="sub">Plus jamais cette question.</p>`));
+await render("post4-2.png", phoneSlide("Tome par tome", "Lus, en cours, à lire", manga));
+await render("post4-3.png", phoneSlide("Toutes tes sagas", "Et le tome qui te manque, signalé", sagas2));
+await render("post4-4.png", phoneSlide("Prochaines sorties", "Les nouveautés des autrices que tu suis", radar));
+await render("post4-5.png", textSlide(`<div class="kicker">En librairie</div><h1>Scanne le code-barres, le livre s'ajoute</h1><p class="sub">Couverture et informations comprises.</p><div class="pill">Bêta gratuite · lien en bio</div>`));
 
 // Post 5 — ADN de lecteur
 await render("post5-1.png", textSlide(`<div class="kicker">ADN de lecteur</div><h1 style="font-size:78px">L'app a analysé les lectures de Camille…</h1><p class="sub">Verdict à la page suivante 👀</p>`, true));
 await render("post5-2.png", `<div style="width:1080px;height:1350px;position:relative"><img src="${adn[0]}" style="width:1080px;height:1350px;display:block"><div class="badge">Profil d'exemple</div></div>`);
 const others = [["🌙", "Noctambule immersif"], ["🌅", "Lecteur de l'aube"], ["🐉", "Dévoreur de sagas"], ["🧭", "Explorateur littéraire"], ["🛋️", "Marathonien du week-end"], ["🎯", "Lecteur chirurgical"], ["🚆", "Lecteur nomade"], ["⚡", "Lecteur éclair"], ["🍷", "Savoureur"], ["🧱", "Amateur de pavés"], ["🧐", "Critique exigeant"], ["🎧", "Oreille attentive"]];
-await render("post5-3.png", textSlide(`<div class="kicker">Il y en a d'autres</div><h1>Et toi, tu serais lequel ?</h1><div class="grid">${others.map(([e, t]) => item(e, t)).join("")}</div>`));
+await render("post5-3.png", slide(`<div style="height:100px"></div><div class="kicker">Pas seulement quoi</div><h1>Comment tu lis</h1>${dnaCards.map((c, i) => `<img src="${c}" style="max-width:880px;max-height:${i === 0 ? 390 : 500}px;margin-top:${i === 0 ? 40 : 28}px;border-radius:24px">`).join("")}`, true));
+await render("post5-4.png", textSlide(`<div class="kicker">Il y en a d'autres</div><h1>Et toi, tu serais lequel ?</h1><div class="grid">${others.map(([e, t]) => item(e, t)).join("")}</div>`));
 
 // Post 6 — importer sa bibliothèque
 await render("post6-1.png", textSlide(`<div class="kicker">Changer d'app sans tout ressaisir</div><h1 style="font-size:76px">Importe ta bibliothèque Goodreads, StoryGraph ou Babelio</h1>`));
