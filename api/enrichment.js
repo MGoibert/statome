@@ -975,7 +975,7 @@ export async function enrichBookMetadata(isbnOrQuery, googleBooksApiKey = "", ai
       needAppleFallback && qTitleAuth ? fetchFromAppleBooksFr(qTitleAuth, knownAuthor, cleanT) : Promise.resolve(null)
     ]);
 
-    if (appleByTitle && (appleByTitle.summary || (appleByTitle.genres && appleByTitle.genres.length))) {
+    if (appleByTitle && (appleByTitle.summary || appleByTitle.cover_url || (appleByTitle.genres && appleByTitle.genres.length))) {
       appleData = appleByTitle;
     }
 

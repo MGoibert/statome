@@ -628,6 +628,30 @@ window.handleDetectedIsbn = async function (clean) {
       populateDraftFromMeta(mergeEnrichedWithDraft(data.best, null, false));
       state.addDraft.isbn = clean;
     }
+    // Rattrapage client Apple Books FR si couverture ou résumé manquent après un scan ISBN
+    // (ex. romans FR récents absents de Google Books/Open Library ou IP serveur limitée par Apple)
+    if (
+      !isMagazineFormat(state.addDraft.format) &&
+      (state.addDraft.title || "").trim() &&
+      (!state.addDraft.cover_url || !(state.addDraft.summary || "").trim()) &&
+      typeof fetchAppleBooksFrClient === "function" &&
+      window.STATOME_TEXT && typeof window.STATOME_TEXT.pickStrictBookMatch === "function"
+    ) {
+      try {
+        const cleanTitle = (window.STATOME_TEXT.cleanTitleFromSeries && window.STATOME_TEXT.cleanTitleFromSeries(state.addDraft.title)) || state.addDraft.title;
+        const appleQ = `${cleanTitle} ${state.addDraft.author || ""}`.trim();
+        const appleItems = await Promise.race([
+          fetchAppleBooksFrClient(appleQ, 8),
+          new Promise((resolve) => setTimeout(() => resolve([]), 1800))
+        ]);
+        if ((state.addGen || 0) !== addGen) { setAddEnrichBanner(""); return; }
+        const match = window.STATOME_TEXT.pickStrictBookMatch(appleItems, state.addDraft);
+        if (match) {
+          if (!state.addDraft.cover_url && match.cover_url) state.addDraft.cover_url = match.cover_url;
+          if (!(state.addDraft.summary || "").trim() && match.summary) state.addDraft.summary = match.summary;
+        }
+      } catch {}
+    }
     ensureDraftVisible(clean, data && data.warnings);
     setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");

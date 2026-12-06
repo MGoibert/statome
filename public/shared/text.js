@@ -323,9 +323,79 @@
     return out + esc(src.slice(pos));
   }
 
+  /**
+   * Sélectionne parmi des candidats externes (ex. Apple Books FR après un scan ISBN)
+   * le meilleur match STRICT pour un livre déjà identifié `{ title, author, series_name, series_volume }`.
+   * Exige : même nom de famille d'auteur (si connu), même titre (ou même série + même tome),
+   * aucun conflit de numéro de tome, et écarte les éditions étrangères si le titre demandé est français.
+   */
+  function pickStrictBookMatch(candidates, wanted) {
+    if (!Array.isArray(candidates) || !wanted || !wanted.title) return null;
+    const wantedTitle = String(wanted.title || "").trim();
+    const wantedAuthor = String(wanted.author || "").trim();
+    const wantedLast = authorLastNameToken(normalizePrimaryAuthor(wantedAuthor) || wantedAuthor);
+    const wantedSeries = String(wanted.series_name || "").trim();
+    const extractVol = (raw) => {
+      const info = extractSeriesInfo(raw);
+      if (info.seriesVolume !== null) return info.seriesVolume;
+      const m = String(raw || "").match(/(?:\btome|\bvol(?:ume)?\.?|\bt\.?\s*|#)\s*0*(\d+(?:[.,]\d+)?)\b/i);
+      return m ? parseFloat(m[1].replace(",", ".")) : null;
+    };
+    const wantedVol = wanted.series_volume !== null && wanted.series_volume !== undefined && wanted.series_volume !== ""
+      ? Number(wanted.series_volume)
+      : extractVol(wantedTitle);
+    const wantedIsFr = !looksForeignTitle(wantedTitle);
+
+    let best = null;
+    let bestScore = -1;
+
+    for (const c of candidates) {
+      if (!c || !c.title) continue;
+      if (!c.cover_url && !c.summary) continue;
+
+      if (wantedLast && !/^(?:inconnu|collectif)$/.test(wantedLast)) {
+        const candAuthNorm = normStr(c.author || "");
+        if (!candAuthNorm || !candAuthNorm.split(" ").includes(wantedLast)) continue;
+      }
+
+      const candVol = c.series_volume !== null && c.series_volume !== undefined && c.series_volume !== ""
+        ? Number(c.series_volume)
+        : extractVol(c.title);
+      if (wantedVol !== null && !isNaN(wantedVol)) {
+        if (candVol !== null && !isNaN(candVol) && candVol !== wantedVol) continue;
+      } else if (candVol !== null && !isNaN(candVol) && candVol > 1) {
+        continue;
+      }
+
+      const directTitleOk = titlesMatch(c.title, wantedTitle) || titlesMatch(wantedTitle, c.title);
+      const seriesTitleOk = Boolean(
+        wantedSeries &&
+        wantedVol !== null && !isNaN(wantedVol) &&
+        candVol === wantedVol &&
+        (titlesMatch(c.title, wantedSeries) || normStr(c.title).includes(normStr(wantedSeries)))
+      );
+      if (!directTitleOk && !seriesTitleOk) continue;
+
+      if (wantedIsFr && looksForeignTitle(c.title)) continue;
+
+      let sc = 0;
+      if (c.cover_url) sc += 10;
+      if (c.summary) sc += 4;
+      if (c.is_fr) sc += 3;
+      if (directTitleOk) sc += 5;
+      if (wantedVol !== null && candVol === wantedVol) sc += 4;
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = c;
+      }
+    }
+    return best;
+  }
+
   root.STATOME_TEXT = {
     highlightHtml,
     titlesMatch,
+    pickStrictBookMatch,
     combineCommunityRatings,
     MIN_RATING_VOTES,
     NON_FRENCH_CHARS_RE,

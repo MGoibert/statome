@@ -99,3 +99,28 @@ test("surlignage : un seul passage, HTML jamais corrompu, accents et casse ignor
   assert.equal(highlightHtml("a < b", []), "a &lt; b");
   assert.equal(highlightHtml(null, ["x"]), "");
 });
+
+test("rattrapage strict Apple Books (scan ISBN) : accepte le bon livre, refuse homonymes, suites et mauvais tomes", () => {
+  const { pickStrictBookMatch } = globalThis.STATOME_TEXT;
+
+  // Bon match FR (couverture + résumé)
+  const hit = pickStrictBookMatch([
+    { title: "Une lumière dans la brume", author: "Autre Auteur", cover_url: "https://ex/bad.jpg", is_fr: true },
+    { title: "Une lumière dans la brume", author: "Juliette Sachs", cover_url: "https://ex/good.jpg", summary: "Un résumé FR.", is_fr: true }
+  ], { title: "Une lumière dans la brume", author: "Juliette Sachs" });
+  assert.equal(hit && hit.cover_url, "https://ex/good.jpg");
+
+  // Conflit de tome : refuse Tome 1 si on cherche Tome 2, accepte Tome 2
+  const volHit = pickStrictBookMatch([
+    { title: "Absolu - Tome 1 : Les Mobilisés", author: "Margot Dessenne", cover_url: "https://ex/t1.jpg", is_fr: true },
+    { title: "Absolu - Tome 2 : Les Effacés", author: "Margot Dessenne", cover_url: "https://ex/t2.jpg", is_fr: true }
+  ], { title: "Les Effacés", author: "Margot Dessenne", series_name: "Absolu", series_volume: 2 });
+  assert.equal(volHit && volHit.cover_url, "https://ex/t2.jpg");
+
+  // Refuse une suite (« Dune Messiah » quand on cherche « Dune ») et une édition étrangère
+  const noHit = pickStrictBookMatch([
+    { title: "Dune Messiah", author: "Frank Herbert", cover_url: "https://ex/seq.jpg", is_fr: false },
+    { title: "Il Signore degli Anelli", author: "Frank Herbert", cover_url: "https://ex/it.jpg", is_fr: false }
+  ], { title: "Dune", author: "Frank Herbert" });
+  assert.equal(noHit, null);
+});
