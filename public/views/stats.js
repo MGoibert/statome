@@ -975,21 +975,57 @@ function renderStatsDnaTab() {
   const maxSpeed = Math.max(1, ...dna.speedCurve.map((c) => c.pph));
   const maxSlotPct = Math.max(1, ...dna.slots.map((s) => s.pct));
 
+  const win = dna.window || {
+    label: "Depuis tes débuts", isGlobal: true,
+    finishedCount: dna.finishedCount, totalHours: dna.totalHours, avgRating: dna.avgRating
+  };
+  const winCaption = win.isGlobal ? "Depuis tes débuts" : `Basé sur tes ${win.label}`;
+
   box.innerHTML = `
     <div class="dna-hero">
       <div class="dna-eyebrow">Ton archétype lecteur</div>
+      ${dna.ready ? `<div class="dna-window-pill">${escapeHtml(winCaption)}</div>` : ""}
       <div class="dna-emoji" aria-hidden="true">${dna.archetype.emoji}</div>
       <div class="dna-title">${escapeHtml(dna.archetype.title)}</div>
       <p class="dna-long">${escapeHtml(dna.archetype.long || dna.archetype.desc)}</p>
       ${dna.ready ? `
         <div class="dna-stats">
-          <span><b>${dna.finishedCount}</b> terminés</span>
-          <span><b>${String(dna.totalHours).replace(".", ",")} h</b> lues</span>
-          ${dna.avgRating ? `<span><b>${String(dna.avgRating).replace(".", ",")}/5</b> en moyenne</span>` : ""}
+          <span><b>${win.finishedCount}</b> terminés</span>
+          <span><b>${String(win.totalHours).replace(".", ",")} h</b> lues</span>
+          ${win.avgRating ? `<span><b>${String(win.avgRating).replace(".", ",")}/5</b> en moyenne</span>` : ""}
         </div>
+        ${dna.overallArchetype ? `
+          <div class="dna-overall-note">
+            Profil habituel (depuis tes débuts) : <b>${dna.overallArchetype.emoji} ${escapeHtml(dna.overallArchetype.title)}</b>
+          </div>
+        ` : ""}
         <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.exportReaderDnaStory()">${icon("share")} Partager ma carte ADN</button>
       ` : ""}
     </div>
+
+    ${dna.timeline && dna.timeline.length >= 2 ? `
+      <div class="card">
+        <div class="card-title">Évolution de ton profil</div>
+        <div class="dna-timeline">
+          ${dna.timeline.map((pt, idx) => {
+            const prev = idx > 0 ? dna.timeline[idx - 1] : null;
+            const changed = prev && prev.archetype.id !== pt.archetype.id;
+            return `
+              <div class="dna-timeline-item${pt.isCurrent ? " is-current" : ""}${changed ? " is-changed" : ""}">
+                <div class="dna-timeline-dot" aria-hidden="true">${pt.archetype.emoji}</div>
+                <div class="dna-timeline-body">
+                  <div class="dna-timeline-head">
+                    <span class="dna-timeline-period">${escapeHtml(pt.label)}</span>
+                    <span class="dna-timeline-scope">${escapeHtml(pt.windowLabel)}</span>
+                  </div>
+                  <div class="dna-timeline-title">${escapeHtml(pt.archetype.title)}</div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    ` : ""}
 
     ${!dna.ready ? `
       <div class="card">

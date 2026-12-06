@@ -6,21 +6,6 @@
   const STORY_W = 1080;
   const STORY_H = 1920;
 
-  const FRENCH_STOP_WORDS = new Set([
-    "alors", "apres", "après", "assez", "aussi", "autre", "autres", "avant", "avec", "avoir",
-    "beaucoup", "bien", "cette", "ceux", "chaque", "comme", "comment", "contre", "dans", "depuis",
-    "deux", "dire", "doit", "donc", "dont", "elle", "elles", "encore", "entre", "etait", "était",
-    "etais", "étais", "etre", "être", "faire", "fait", "faut", "fois", "grand", "grande", "juste",
-    "leur", "leurs", "livre", "livres", "mais", "meme", "même", "moins", "monde", "notre", "nous",
-    "parce", "parfois", "partie", "passe", "pendant", "petit", "petite", "peut", "plus", "point",
-    "pour", "pourquoi", "premiere", "première", "premier", "quand", "quel", "quelle", "quelque",
-    "quelques", "quitte", "reste", "rien", "sans", "selon", "sera", "serait", "seul", "seule",
-    "si", "sinon", "soir", "sont", "sous", "souvent", "suis", "super", "temps", "tome", "toujours",
-    "tous", "tout", "toute", "toutes", "tres", "très", "trop", "trouve", "trouvé", "une", "vers",
-    "veut", "vraiment", "vous", "lecture", "pages", "page", "chapitre", "histoire", "auteur",
-    "personnage", "personnages", "debut", "début", "fin", "milieu", "aime", "aimé", "adoré", "adore"
-  ]);
-
   // ==========================================
   // 1. ANALYSEUR DE PROFIL LECTEUR (« ADN STATOME »)
   // ==========================================
@@ -213,41 +198,25 @@
     const mostReadGenre = [...genreStats].sort((a, b) => b.read - a.read)[0] || null;
     const bestRatedGenre = [...genreStats].filter((g) => g.ratingCnt >= 2).sort((a, b) => b.avgRating - a.avgRating)[0] || mostReadGenre;
 
-    // 5. Mots-clés récurrents dans les notes & critiques
-    const wordCounts = {};
+    // 5. Mots-clés récurrents dans les notes & critiques (nettoyage élisions, stopwords et pluriels dans shared/dna.js)
     const allTexts = [
       ...notes.map((n) => n.content || ""),
       ...books.map((b) => b.final_review || "")
     ];
-    for (const txt of allTexts) {
-      const words = String(txt)
-        .toLowerCase()
-        .replace(/[^a-zàâäéèêëîïôöùûüçœ'-]/g, " ")
-        .split(/\s+/);
-      for (const rawW of words) {
-        const w = rawW.replace(/^['-]+|['-]+$/g, "");
-        if (w.length < 4 || FRENCH_STOP_WORDS.has(w)) continue;
-        wordCounts[w] = (wordCounts[w] || 0) + 1;
-      }
-    }
-    const topKeywords = Object.entries(wordCounts)
-      .filter(([, cnt]) => cnt >= 2)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([word, count]) => ({ word, count }));
+    const topKeywords = window.STATOME_DNA && typeof window.STATOME_DNA.extractTopKeywords === "function"
+      ? window.STATOME_DNA.extractTopKeywords(allTexts, { minCount: 2, limit: 8 })
+      : [];
 
-    // 6. Profil complet : archétype, traits, portrait chiffré et prochain défi (voir shared/dna.js)
+    // 6. Profil adaptatif (fenêtre roulante 30 j → 2 m → 3 m → 6 m → 12 m → global) + frise d'évolution
     const speeds = typeof window.computeSpeedsForDna === "function" ? window.computeSpeedsForDna() : null;
-    const profile = window.STATOME_DNA.buildProfile({
+    const dnaInput = {
       books,
       sessions,
-      totalMinutes,
-      slots,
-      peakTimeSlot,
-      focusPct,
-      weekendPct,
+      isExcludedFromSpeed: isExcludedFromNovelSpeed,
       speedPph: speeds ? speeds.globalFocusSpeed : 0
-    });
+    };
+    const profile = window.STATOME_DNA.buildAdaptiveProfile(dnaInput);
+    const timeline = window.STATOME_DNA.buildTimeline(dnaInput, { maxMonths: 6 });
     const archetype = profile.archetype;
 
     const avgGlobal = finishedBooks.filter((b) => Number(b.rating_global || 0) > 0);
@@ -263,6 +232,9 @@
       nextStep: profile.nextStep,
       ready: profile.ready,
       progress: profile.progress,
+      window: profile.window,
+      overallArchetype: profile.overallArchetype,
+      timeline,
       finishedCount: finishedBooks.length,
       dnfCount: dnfBooks.length,
       totalHours: Math.round((totalMinutes / 60) * 10) / 10,
@@ -1200,7 +1172,11 @@
           : `${dna.finishedCount} livres terminés`
       }
     ];
-    const footerText = `${dna.finishedCount} livres • ${String(dna.totalHours).replace(".", ",")} h lues`;
+    const winInfo = dna.window;
+    const footerCount = winInfo ? winInfo.finishedCount : dna.finishedCount;
+    const footerHours = winInfo ? winInfo.totalHours : dna.totalHours;
+    const footerScope = winInfo && !winInfo.isGlobal ? ` • ${winInfo.label}` : "";
+    const footerText = `${footerCount} livres • ${String(footerHours).replace(".", ",")} h lues${footerScope}`;
 
     const build = (fmt) => {
       const post = fmt === "post";

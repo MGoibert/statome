@@ -10,6 +10,18 @@
   const MIN_BOOKS = 3;
   const MIN_HOURS = 3;
 
+  const ADAPTIVE_WINDOWS = [
+    { days: 30, label: "30 derniers jours", shortLabel: "30 j" },
+    { days: 60, label: "2 derniers mois", shortLabel: "2 mois" },
+    { days: 90, label: "3 derniers mois", shortLabel: "3 mois" },
+    { days: 180, label: "6 derniers mois", shortLabel: "6 mois" },
+    { days: 365, label: "12 derniers mois", shortLabel: "12 mois" },
+    { days: null, label: "Depuis tes débuts", shortLabel: "Global" }
+  ];
+
+  const MONTHS_SHORT_FR = ["Janv.", "Fév.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
+  const MONTHS_FULL_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+
   const GENRE_EMOJI = {
     "Fantasy": "🐉",
     "Science-Fiction": "🚀",
@@ -21,6 +33,119 @@
     "Manga / BD & Graphique": "🗯️",
     "Non-Fiction & Essais": "🧠"
   };
+
+  // Mots-outils, verbes très courants et termes génériques de critique (normalisés sans accents)
+  const KEYWORD_STOP_WORDS = new Set([
+    "alors", "apres", "assez", "aucun", "aucune", "aussi", "autant", "autour", "autre", "autres",
+    "avant", "avec", "avoir", "avais", "avait", "avions", "aviez", "avaient", "aura", "aurait",
+    "auront", "ayant", "beaucoup", "bien", "bientot", "cela", "celle", "celles", "celui",
+    "cependant", "certain", "certaine", "certaines", "certains", "cette", "ceux", "chacun",
+    "chacune", "chaque", "chez", "comme", "comment", "contre", "dans", "dedans", "dehors", "deja",
+    "depuis", "derriere", "devant", "donc", "dont", "durant", "elle", "elles", "encore", "enfin",
+    "ensuite", "entre", "envers", "environ", "est-ce", "etre", "etais", "etait", "etions", "etiez",
+    "etaient", "sera", "serait", "seront", "etant", "suis", "sommes", "etes", "sont", "faire",
+    "fais", "fait", "faisons", "faites", "font", "faisait", "fera", "ferait", "aller", "vais",
+    "allait", "allez", "vont", "dire", "disent", "disait", "voir", "vois", "voit", "voient",
+    "voyait", "pouvoir", "peux", "peut", "peut-etre", "pouvons", "peuvent", "pouvait", "pourrait",
+    "vouloir", "veux", "veut", "veulent", "voulait", "voudrais", "savoir", "sais", "sait", "savent",
+    "savait", "devoir", "dois", "doit", "doivent", "devait", "devrait", "falloir", "faut", "fallait",
+    "faudra", "venir", "viens", "vient", "viennent", "venait", "prendre", "prends", "prend",
+    "prennent", "pris", "prise", "mettre", "mets", "mettent", "trouver", "trouve", "trouves",
+    "trouvent", "trouvait", "passer", "passe", "passes", "passent", "passait", "rester", "reste",
+    "restent", "restait", "sembler", "semble", "semblent", "semblait", "paraitre", "parait",
+    "donner", "donne", "donnent", "donnait", "lire", "lisez", "lisent", "lisait", "lues", "aime",
+    "aimes", "aiment", "aimait", "adore", "adores", "adorent", "adorait", "deteste", "prefere",
+    "preferee", "commence", "commencer", "fini", "finit", "finir", "termine", "terminer", "pense",
+    "penser", "pensais", "crois", "croit", "croyais", "laisse", "laisser", "garde", "garder",
+    "arrive", "arriver", "devient", "devenir", "devenu", "devenue", "rend", "rendre", "rendu",
+    "rendue", "attend", "attendre", "attendu", "attendais", "comprends", "comprend", "compris",
+    "guere", "hors", "jamais", "jusqu", "laquelle", "lequel", "lesquelles", "lesquels", "leur",
+    "leurs", "lorsque", "maintenant", "mais", "malgre", "meme", "memes", "moins", "neanmoins",
+    "notre", "notres", "nous", "nulle", "parce", "parfois", "parmi", "partout", "pendant",
+    "personne", "plus", "plusieurs", "plutot", "pour", "pourquoi", "pourtant", "pres", "presque",
+    "puis", "puisque", "quand", "quant", "quel", "quelle", "quelles", "quels", "quelque",
+    "quelques", "quitte", "quoi", "quoique", "rien", "sans", "sauf", "selon", "seulement", "sinon",
+    "soit", "sous", "souvent", "surtout", "tant", "tandis", "telle", "telles", "tels", "toujours",
+    "tous", "tout", "toute", "toutes", "tres", "trop", "vers", "voici", "voila", "votre", "votres",
+    "vous", "vraiment", "tellement", "enormement", "totalement", "completement", "entierement",
+    "franchement", "honnetement", "clairement", "particulierement", "egalement", "notamment",
+    "finalement", "heureusement", "malheureusement",
+    "livre", "livres", "roman", "romans", "tome", "tomes", "serie", "series", "lecture", "lectures",
+    "page", "pages", "chapitre", "chapitres", "histoire", "histoires", "recit", "recits", "auteur",
+    "auteurs", "autrice", "autrices", "ecrivain", "personnage", "personnages", "debut", "milieu",
+    "suite", "partie", "parties", "moment", "moments", "temps", "fois", "chose", "choses", "facon",
+    "maniere", "cote", "cotes", "genre", "genres", "point", "points", "coup", "coups", "fond",
+    "forme", "sorte", "espece", "niveau", "sens", "place", "endroit", "monde", "grand", "grande",
+    "grands", "grandes", "petit", "petite", "petits", "petites", "gros", "grosse", "bonne", "bons",
+    "bonnes", "mauvais", "mauvaise", "beau", "belle", "beaux", "belles", "joli", "jolie", "vrai",
+    "vraie", "faux", "fausse", "nouveau", "nouvelle", "nouveaux", "nouvelles", "vieux", "vieille",
+    "premier", "premiere", "premiers", "premieres", "deuxieme", "dernier", "derniere", "derniers",
+    "dernieres", "seul", "seule", "seuls", "seules", "deux", "trois", "quatre", "cinq", "juste",
+    "super", "sympa", "genial", "geniale", "cool", "bref", "soir", "soirs", "jour", "jours",
+    "nuit", "nuits", "annee", "annees", "mois", "semaine", "semaines", "heure", "heures",
+    "minute", "minutes", "seconde", "secondes"
+  ]);
+
+  function foldAccents(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+  /**
+   * Extrait les mots-clés récurrents des notes et critiques :
+   * - supprime les élisions françaises (j', c', l', d', n', qu', etc., apostrophe droite ou courbe)
+   * - filtre les mots-outils et termes génériques de lecture (insensible aux accents)
+   * - regroupe les variantes d'accents et les pluriels simples (s / x) quand le singulier existe aussi
+   */
+  function extractTopKeywords(texts, opts = {}) {
+    const minCount = opts.minCount == null ? 2 : opts.minCount;
+    const limit = opts.limit == null ? 8 : opts.limit;
+    const buckets = new Map();
+
+    for (const txt of texts || []) {
+      const tokens = String(txt || "")
+        .toLowerCase()
+        .replace(/[’‘`]/g, "'")
+        .replace(/[^a-zàâäéèêëîïôöùûüçœ'-]/g, " ")
+        .split(/\s+/);
+
+      for (const raw of tokens) {
+        let w = raw
+          .replace(/^['-]+|['-]+$/g, "")
+          .replace(/^(?:aujourd'|jusqu'|lorsqu'|puisqu'|presqu'|quelqu'|qu'|[cdjlmnst]')+/i, "")
+          .replace(/^['-]+|['-]+$/g, "");
+        if (!w || w.includes("'") || w.length < 4) continue;
+        const norm = foldAccents(w);
+        if (norm.length < 4 || KEYWORD_STOP_WORDS.has(norm)) continue;
+
+        let entry = buckets.get(norm);
+        if (!entry) {
+          entry = { count: 0, forms: new Map() };
+          buckets.set(norm, entry);
+        }
+        entry.count += 1;
+        entry.forms.set(w, (entry.forms.get(w) || 0) + 1);
+      }
+    }
+
+    // Fusionne pluriel → singulier uniquement si la forme singulière existe aussi dans le corpus
+    for (const [norm, entry] of [...buckets.entries()]) {
+      if (norm.length < 5 || !(norm.endsWith("s") || norm.endsWith("x"))) continue;
+      const singular = norm.slice(0, -1);
+      const target = buckets.get(singular);
+      if (!target) continue;
+      target.count += entry.count;
+      buckets.delete(norm);
+    }
+
+    return [...buckets.entries()]
+      .filter(([, e]) => e.count >= minCount)
+      .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0], "fr"))
+      .slice(0, limit)
+      .map(([, e]) => {
+        const bestForm = [...e.forms.entries()].sort((a, b) => b[1] - a[1])[0][0];
+        return { word: bestForm, count: e.count };
+      });
+  }
 
   const pct = (n) => Math.round(n * 100);
   const clamp01 = (n) => Math.max(0, Math.min(1, n));
@@ -51,6 +176,134 @@
 
   function dayKey(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function parseDateMs(val) {
+    if (!val) return NaN;
+    const s = String(val).trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0).getTime();
+    return new Date(s).getTime();
+  }
+
+  function defaultIsExcludedFromSpeed(b) {
+    if (!b) return true;
+    const f = String(b.format || "");
+    if (/audio/i.test(f) || f === "Magazine / Revue" || f === "Série Manga / BD / Comics") return true;
+    const gs = Array.isArray(b.genres) ? b.genres : [];
+    return /manga|bd|comics/i.test(f) || gs.includes("Manga / BD & Graphique");
+  }
+
+  function computeSessionMetrics(sessions, allBooks, isExcludedFromSpeed) {
+    const excluded = typeof isExcludedFromSpeed === "function" ? isExcludedFromSpeed : defaultIsExcludedFromSpeed;
+    const booksById = {};
+    for (const b of allBooks || []) {
+      if (b && b.id != null) booksById[Number(b.id)] = b;
+      if (b && b.parent_book_id != null && !booksById[Number(b.parent_book_id)]) {
+        booksById[Number(b.parent_book_id)] = b;
+      }
+    }
+
+    const slots = [
+      { id: "morning", label: "Matin (5h–11h)", emoji: "🌅", mins: 0, pages: 0, visMins: 0 },
+      { id: "noon", label: "Midi (11h–14h)", emoji: "☀️", mins: 0, pages: 0, visMins: 0 },
+      { id: "afternoon", label: "Après-midi (14h–18h)", emoji: "🌤️", mins: 0, pages: 0, visMins: 0 },
+      { id: "evening", label: "Soirée (18h–22h)", emoji: "🌆", mins: 0, pages: 0, visMins: 0 },
+      { id: "night", label: "Nocturne (22h–5h)", emoji: "🌙", mins: 0, pages: 0, visMins: 0 }
+    ];
+
+    let totalMinutes = 0;
+    let weekendMins = 0;
+    let weekdayMins = 0;
+    let focusMins = 0;
+    let chillMins = 0;
+    let speedPages = 0;
+    let speedMins = 0;
+
+    for (const s of sessions || []) {
+      const dt = new Date(s.start_time);
+      const dur = Number(s.duration_minutes || 0);
+      if (isNaN(dt.getTime()) || dur <= 0) continue;
+      totalMinutes += dur;
+      const h = dt.getHours();
+      const slotIdx = h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)));
+      slots[slotIdx].mins += dur;
+      const b = booksById[Number(s.book_id)];
+      const pages = Number(s.pages_read || 0);
+      if (b && !excluded(b)) {
+        slots[slotIdx].pages += pages;
+        slots[slotIdx].visMins += dur;
+        if (s.is_focused !== false && pages > 0 && dur >= 2) {
+          speedPages += pages;
+          speedMins += dur;
+        }
+      }
+      const dow = dt.getDay();
+      if (dow === 0 || dow === 6) weekendMins += dur;
+      else weekdayMins += dur;
+      if (s.is_focused !== false) focusMins += dur;
+      else chillMins += dur;
+    }
+
+    for (const sl of slots) {
+      sl.pct = totalMinutes > 0 ? Math.round((sl.mins / totalMinutes) * 100) : 0;
+      sl.pph = sl.visMins >= 15 && sl.pages > 0 ? Math.round((sl.pages / sl.visMins) * 60) : 0;
+    }
+
+    const peakTimeSlot = [...slots].sort((a, b) => b.mins - a.mins)[0] || slots[3];
+    const focusPct = focusMins + chillMins > 0 ? Math.round((focusMins / (focusMins + chillMins)) * 100) : 100;
+    const weekendPct = weekendMins + weekdayMins > 0 ? Math.round((weekendMins / (weekendMins + weekdayMins)) * 100) : 0;
+    const speedPph = speedMins >= 15 && speedPages > 0 ? Math.round((speedPages / speedMins) * 60) : 0;
+
+    return { totalMinutes, slots, peakTimeSlot, focusPct, weekendPct, speedPph };
+  }
+
+  function sliceForWindow(books, sessions, endMs, days) {
+    const sinceMs = days == null ? -Infinity : endMs - days * DAY;
+    const winSessions = [];
+    const lastSessionByBook = new Map();
+
+    for (const s of sessions || []) {
+      const t = new Date(s.start_time).getTime();
+      if (isNaN(t) || t > endMs) continue;
+      const bid = Number(s.book_id);
+      if (!isNaN(bid)) {
+        const prev = lastSessionByBook.get(bid);
+        if (prev == null || t > prev) lastSessionByBook.set(bid, t);
+      }
+      if (t >= sinceMs) winSessions.push(s);
+    }
+
+    const winBooks = [];
+    for (const b of books || []) {
+      if (!b) continue;
+      if (b.status === "Terminé") {
+        const finMs = parseDateMs(b.finished_at);
+        if (!isNaN(finMs)) {
+          if (finMs >= sinceMs && finMs <= endMs) winBooks.push(b);
+        } else {
+          const fallbackMs = lastSessionByBook.get(Number(b.parent_book_id || b.id));
+          if (fallbackMs != null && fallbackMs >= sinceMs && fallbackMs <= endMs) {
+            winBooks.push(b);
+          } else if (days == null && fallbackMs == null) {
+            winBooks.push(b);
+          }
+        }
+      } else if (b.status === "DNF") {
+        const dnfMs = parseDateMs(b.finished_at || b.updated_at);
+        if (!isNaN(dnfMs)) {
+          if (dnfMs >= sinceMs && dnfMs <= endMs) winBooks.push(b);
+        } else {
+          const fallbackMs = lastSessionByBook.get(Number(b.parent_book_id || b.id));
+          if (fallbackMs != null && fallbackMs >= sinceMs && fallbackMs <= endMs) {
+            winBooks.push(b);
+          } else if (days == null && fallbackMs == null) {
+            winBooks.push(b);
+          }
+        }
+      }
+    }
+    return { winBooks, winSessions };
   }
 
   /**
@@ -94,8 +347,13 @@
     m.readingDays30 = days30.size;
 
     const since365 = now.getTime() - 365 * DAY;
-    const finishedYear = finished.filter((b) => b.finished_at && new Date(b.finished_at).getTime() >= since365);
-    m.booksPerMonth = finishedYear.length / 12;
+    const windowDays = ctx.windowDays != null ? Number(ctx.windowDays) : null;
+    if (windowDays && windowDays > 0) {
+      m.booksPerMonth = finished.length / (windowDays / 30);
+    } else {
+      const finishedYear = finished.filter((b) => b.finished_at && parseDateMs(b.finished_at) >= since365);
+      m.booksPerMonth = finishedYear.length / 12;
+    }
 
     // Genres
     const genreCount = {};
@@ -114,7 +372,7 @@
     // à défaut de sessions, part des œuvres terminées
     const kinds = { paper: 0, ebook: 0, audio: 0, graphic: 0 };
     const kindOfBook = {};
-    for (const b of books) kindOfBook[Number(b.parent_book_id || b.id)] = formatKind(b);
+    for (const b of (ctx.allBooks || books)) kindOfBook[Number(b.parent_book_id || b.id)] = formatKind(b);
     let kindMinutes = 0;
     for (const s of sessions) {
       const k = kindOfBook[Number(s.book_id)];
@@ -323,7 +581,12 @@
     // ---------- Portrait chiffré ----------
     const portrait = [];
     if (sessions.length > 0) {
-      const perMonth = m.booksPerMonth > 0 ? `, ${fr(m.booksPerMonth)} livre${m.booksPerMonth >= 1.5 ? "s" : ""} par mois sur l'année` : "";
+      const rateScope = windowDays === 30 ? "ce mois-ci" : (windowDays ? "sur la période" : "sur l'année");
+      const perMonth = m.booksPerMonth > 0
+        ? (windowDays === 30
+          ? `, ${plural(finished.length, "livre terminé", "livres terminés")} sur 30 jours`
+          : `, ${fr(m.booksPerMonth)} livre${m.booksPerMonth >= 1.5 ? "s" : ""} par mois ${rateScope}`)
+        : "";
       portrait.push({
         emoji: "⏱️", title: "Ton rythme",
         text: `${m.avgSessionMin} min par session en moyenne, ${plural(m.readingDays30, "jour lu", "jours lus")} sur les 30 derniers${perMonth}.`
@@ -390,5 +653,172 @@
     return { ready, progress, archetype, secondary, traits, portrait, nextStep, metrics: m };
   }
 
-  root.STATOME_DNA = { buildProfile, MIN_BOOKS, MIN_HOURS };
+  /**
+   * Profil ADN à fenêtre roulante adaptative (zéro réglage pour le lecteur) :
+   * essaie 30 j → 60 j → 90 j → 180 j → 365 j → Depuis tes débuts,
+   * et retient la plus courte fenêtre contenant au moins 3 œuvres terminées et 3 h de lecture.
+   * Les gros lecteurs (5+ livres sur 30 j) débloquent naturellement les archétypes plus fins en bonus.
+   */
+  function buildAdaptiveProfile(ctx) {
+    const now = ctx.now || new Date();
+    const endMs = now.getTime();
+    const books = ctx.books || [];
+    const sessions = ctx.sessions || [];
+    const isExcluded = ctx.isExcludedFromSpeed;
+
+    let selectedProfile = null;
+    let selectedWindow = ADAPTIVE_WINDOWS[ADAPTIVE_WINDOWS.length - 1];
+    let selectedSlice = null;
+    let selectedMetrics = null;
+
+    for (const win of ADAPTIVE_WINDOWS) {
+      const slice = sliceForWindow(books, sessions, endMs, win.days);
+      const metrics = computeSessionMetrics(slice.winSessions, books, isExcluded);
+      const prof = buildProfile({
+        books: slice.winBooks,
+        allBooks: books,
+        sessions: slice.winSessions,
+        totalMinutes: metrics.totalMinutes,
+        slots: metrics.slots,
+        peakTimeSlot: metrics.peakTimeSlot,
+        focusPct: metrics.focusPct,
+        weekendPct: metrics.weekendPct,
+        speedPph: metrics.speedPph || (win.days == null ? (ctx.speedPph || 0) : 0),
+        now,
+        windowDays: win.days
+      });
+      selectedProfile = prof;
+      selectedWindow = win;
+      selectedSlice = slice;
+      selectedMetrics = metrics;
+      if (prof.ready) break;
+    }
+
+    // Si une fenêtre récente a été retenue, on compare avec l'ADN global (« depuis tes débuts »)
+    let overallArchetype = null;
+    if (selectedProfile.ready && selectedWindow.days != null) {
+      const gSlice = sliceForWindow(books, sessions, endMs, null);
+      const gMetrics = computeSessionMetrics(gSlice.winSessions, books, isExcluded);
+      const gProf = buildProfile({
+        books: gSlice.winBooks,
+        allBooks: books,
+        sessions: gSlice.winSessions,
+        totalMinutes: gMetrics.totalMinutes,
+        slots: gMetrics.slots,
+        peakTimeSlot: gMetrics.peakTimeSlot,
+        focusPct: gMetrics.focusPct,
+        weekendPct: gMetrics.weekendPct,
+        speedPph: gMetrics.speedPph || ctx.speedPph || 0,
+        now,
+        windowDays: null
+      });
+      if (gProf.ready && gProf.archetype.id !== selectedProfile.archetype.id) {
+        overallArchetype = {
+          id: gProf.archetype.id,
+          emoji: gProf.archetype.emoji,
+          title: gProf.archetype.title
+        };
+      }
+    }
+
+    const winFinished = (selectedSlice ? selectedSlice.winBooks : []).filter((b) => b.status === "Terminé");
+    const rated = winFinished.filter((b) => Number(b.rating_global || 0) > 0);
+    const avgRating = rated.length > 0
+      ? Math.round((rated.reduce((a, b) => a + Number(b.rating_global), 0) / rated.length) * 100) / 100
+      : null;
+
+    return {
+      ...selectedProfile,
+      window: {
+        days: selectedWindow.days,
+        label: selectedWindow.label,
+        shortLabel: selectedWindow.shortLabel,
+        isGlobal: selectedWindow.days == null,
+        finishedCount: winFinished.length,
+        totalHours: Math.round(((selectedMetrics ? selectedMetrics.totalMinutes : 0) / 60) * 10) / 10,
+        avgRating
+      },
+      overallArchetype
+    };
+  }
+
+  /**
+   * Frise d'évolution du profil dans le temps :
+   * 1 point figé à la fin de chaque mois révolu actif (jusqu'aux 6 derniers mois) + « En ce moment ».
+   * Calculé à la volée, sans stockage supplémentaire.
+   */
+  function buildTimeline(ctx, opts = {}) {
+    const now = ctx.now || new Date();
+    const maxMonths = opts.maxMonths == null ? 6 : opts.maxMonths;
+    const books = ctx.books || [];
+    const sessions = ctx.sessions || [];
+    const isExcluded = ctx.isExcludedFromSpeed;
+    const points = [];
+
+    for (let offset = maxMonths; offset >= 1; offset--) {
+      const mStart = new Date(now.getFullYear(), now.getMonth() - offset, 1, 0, 0, 0, 0);
+      const mEnd = new Date(now.getFullYear(), now.getMonth() - offset + 1, 0, 23, 59, 59, 999);
+      const startMs = mStart.getTime();
+      const endMs = mEnd.getTime();
+
+      const hadSession = sessions.some((s) => {
+        const t = new Date(s.start_time).getTime();
+        return !isNaN(t) && t >= startMs && t <= endMs;
+      });
+      const hadFinish = !hadSession && books.some((b) => {
+        if (!b || b.status !== "Terminé" || !b.finished_at) return false;
+        const t = parseDateMs(b.finished_at);
+        return !isNaN(t) && t >= startMs && t <= endMs;
+      });
+      if (!hadSession && !hadFinish) continue;
+
+      const prof = buildAdaptiveProfile({ books, sessions, now: mEnd, isExcludedFromSpeed: isExcluded });
+      if (!prof.ready) continue;
+
+      const y = mStart.getFullYear();
+      const mIdx = mStart.getMonth();
+      points.push({
+        key: `${y}-${String(mIdx + 1).padStart(2, "0")}`,
+        label: MONTHS_SHORT_FR[mIdx],
+        fullLabel: `${MONTHS_FULL_FR[mIdx]} ${y}`,
+        archetype: {
+          id: prof.archetype.id,
+          emoji: prof.archetype.emoji,
+          title: prof.archetype.title
+        },
+        windowDays: prof.window.days,
+        windowLabel: prof.window.shortLabel,
+        isCurrent: false
+      });
+    }
+
+    const current = buildAdaptiveProfile({ books, sessions, now, isExcludedFromSpeed: isExcluded });
+    if (current.ready) {
+      points.push({
+        key: "now",
+        label: "En ce moment",
+        fullLabel: current.window.label,
+        archetype: {
+          id: current.archetype.id,
+          emoji: current.archetype.emoji,
+          title: current.archetype.title
+        },
+        windowDays: current.window.days,
+        windowLabel: current.window.shortLabel,
+        isCurrent: true
+      });
+    }
+
+    return points;
+  }
+
+  root.STATOME_DNA = {
+    buildProfile,
+    buildAdaptiveProfile,
+    buildTimeline,
+    extractTopKeywords,
+    ADAPTIVE_WINDOWS,
+    MIN_BOOKS,
+    MIN_HOURS
+  };
 })(typeof globalThis !== "undefined" ? globalThis : window);
