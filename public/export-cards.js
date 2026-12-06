@@ -9,7 +9,22 @@
   // ==========================================
   // 1. ANALYSEUR DE PROFIL LECTEUR (« ADN STATOME »)
   // ==========================================
-  window.computeReaderDna = function () {
+  function parseDnaPeriodKey(periodKey) {
+    if (!periodKey || periodKey === "now") return null;
+    const m = String(periodKey).match(/^(\d{4})-(\d{2})$/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]), 0, 23, 59, 59, 999);
+  }
+
+  function parseBookDateMs(val) {
+    if (!val) return NaN;
+    const s = String(val).trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0).getTime();
+    return new Date(s).getTime();
+  }
+
+  window.computeReaderDna = function (periodKey = "now") {
     const rawBooks = (window.state && window.state.books) || [];
     const utils = window.STATOME_UTILS || {};
     const isExcludedFromNovelSpeed = (b) => Boolean(
@@ -18,11 +33,56 @@
       (utils.isMagazineFormat ? utils.isMagazineFormat(b.format) : b.format === "Magazine / Revue") ||
       (utils.isGraphicOrMangaBook ? utils.isGraphicOrMangaBook(b) : b.format === "Série Manga / BD / Comics")
     );
-    const books = window.expandBooksForStats
+    const allExpandedBooks = window.expandBooksForStats
       ? window.expandBooksForStats(rawBooks)
       : rawBooks.filter((b) => b.format !== "Magazine / Revue");
-    const sessions = (window.state && window.state.sessions) || [];
-    const notes = (window.state && window.state.notes) || [];
+    const allSessions = (window.state && window.state.sessions) || [];
+    const allNotes = (window.state && window.state.notes) || [];
+
+    const asOfDate = periodKey instanceof Date ? periodKey : parseDnaPeriodKey(periodKey);
+    const asOfMs = asOfDate ? asOfDate.getTime() : null;
+
+    // Quand on consulte un mois passé, toutes les sections (héros, genres, habitudes, notes) reflètent cette époque
+    const sessions = asOfMs == null
+      ? allSessions
+      : allSessions.filter((s) => {
+        const t = new Date(s.start_time).getTime();
+        return !isNaN(t) && t <= asOfMs;
+      });
+    const lastSessionByBook = new Map();
+    if (asOfMs != null) {
+      for (const s of sessions) {
+        const bid = Number(s.book_id);
+        const t = new Date(s.start_time).getTime();
+        if (!isNaN(bid) && !isNaN(t)) {
+          const prev = lastSessionByBook.get(bid);
+          if (prev == null || t > prev) lastSessionByBook.set(bid, t);
+        }
+      }
+    }
+    const books = asOfMs == null
+      ? allExpandedBooks
+      : allExpandedBooks.filter((b) => {
+        if (!b) return false;
+        if (b.status === "Terminé") {
+          const finMs = parseBookDateMs(b.finished_at);
+          if (!isNaN(finMs)) return finMs <= asOfMs;
+          return lastSessionByBook.has(Number(b.parent_book_id || b.id));
+        }
+        if (b.status === "DNF") {
+          const dnfMs = parseBookDateMs(b.finished_at || b.updated_at);
+          if (!isNaN(dnfMs)) return dnfMs <= asOfMs;
+          return lastSessionByBook.has(Number(b.parent_book_id || b.id));
+        }
+        return true;
+      });
+    const notes = asOfMs == null
+      ? allNotes
+      : allNotes.filter((n) => {
+        if (!n || !n.created_at) return false;
+        const t = new Date(n.created_at).getTime();
+        return !isNaN(t) && t <= asOfMs;
+      });
 
     const booksById = {};
     for (const b of rawBooks) booksById[Number(b.id)] = b;
@@ -207,17 +267,22 @@
       ? window.STATOME_DNA.extractTopKeywords(allTexts, { minCount: 2, limit: 8 })
       : [];
 
-    // 6. Profil adaptatif (fenêtre roulante 30 j → 2 m → 3 m → 6 m → 12 m → global) + frise d'évolution
+    // 6. Profil adaptatif (à la date sélectionnée) + frise d'évolution ancrée sur aujourd'hui
     const speeds = typeof window.computeSpeedsForDna === "function" ? window.computeSpeedsForDna() : null;
-    const dnaInput = {
-      books,
-      sessions,
+    const profile = window.STATOME_DNA.buildAdaptiveProfile({
+      books: allExpandedBooks,
+      sessions: allSessions,
+      now: asOfDate || new Date(),
       isExcludedFromSpeed: isExcludedFromNovelSpeed,
-      speedPph: speeds ? speeds.globalFocusSpeed : 0
-    };
-    const profile = window.STATOME_DNA.buildAdaptiveProfile(dnaInput);
-    const timeline = window.STATOME_DNA.buildTimeline(dnaInput, { maxMonths: 6 });
+      speedPph: asOfDate ? 0 : (speeds ? speeds.globalFocusSpeed : 0)
+    });
+    const timeline = window.STATOME_DNA.buildTimeline({
+      books: allExpandedBooks,
+      sessions: allSessions,
+      isExcludedFromSpeed: isExcludedFromNovelSpeed
+    }, { maxMonths: 6 });
     const archetype = profile.archetype;
+    const selectedPoint = timeline.find((pt) => pt.key === (asOfDate ? periodKey : "now")) || null;
 
     const avgGlobal = finishedBooks.filter((b) => Number(b.rating_global || 0) > 0);
     const avgRating = avgGlobal.length > 0
@@ -235,6 +300,8 @@
       window: profile.window,
       overallArchetype: profile.overallArchetype,
       timeline,
+      periodKey: selectedPoint ? selectedPoint.key : "now",
+      periodFullLabel: selectedPoint && !selectedPoint.isCurrent ? selectedPoint.fullLabel : null,
       finishedCount: finishedBooks.length,
       dnfCount: dnfBooks.length,
       totalHours: Math.round((totalMinutes / 60) * 10) / 10,
@@ -1147,9 +1214,9 @@
   // ==========================================
   // 7. EXPORT 5 — CARTE ADN LECTEUR
   // ==========================================
-  window.exportReaderDnaStory = async function () {
+  window.exportReaderDnaStory = async function (periodKey = "now") {
     showExportLoading("Carte ADN Lecteur");
-    const dna = window.computeReaderDna();
+    const dna = window.computeReaderDna(periodKey);
     const blocks = [
       {
         title: "🎯 MOTEUR DE MES COUPS DE CŒUR",
@@ -1175,7 +1242,9 @@
     const winInfo = dna.window;
     const footerCount = winInfo ? winInfo.finishedCount : dna.finishedCount;
     const footerHours = winInfo ? winInfo.totalHours : dna.totalHours;
-    const footerScope = winInfo && !winInfo.isGlobal ? ` • ${winInfo.label}` : "";
+    const footerScope = dna.periodFullLabel
+      ? ` • ${dna.periodFullLabel}`
+      : (winInfo && !winInfo.isGlobal ? ` • ${winInfo.label}` : "");
     const footerText = `${footerCount} livres • ${String(footerHours).replace(".", ",")} h lues${footerScope}`;
 
     const build = (fmt) => {
@@ -1186,7 +1255,7 @@
       ctx.textAlign = "center";
       ctx.fillStyle = "#818CF8";
       ctx.font = "700 30px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText("MON ADN LECTEUR", STORY_W / 2, post ? 100 : 135);
+      ctx.fillText(dna.periodFullLabel ? `MON ADN · ${dna.periodFullLabel.toUpperCase()}` : "MON ADN LECTEUR", STORY_W / 2, post ? 100 : 135);
 
       ctx.font = `${post ? 96 : 120}px -apple-system, BlinkMacSystemFont, sans-serif`;
       ctx.fillText(dna.archetype.emoji, STORY_W / 2, post ? 215 : 295);

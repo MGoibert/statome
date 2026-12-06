@@ -781,6 +781,7 @@
         key: `${y}-${String(mIdx + 1).padStart(2, "0")}`,
         label: MONTHS_SHORT_FR[mIdx],
         fullLabel: `${MONTHS_FULL_FR[mIdx]} ${y}`,
+        asOf: mEnd.toISOString(),
         archetype: {
           id: prof.archetype.id,
           emoji: prof.archetype.emoji,
@@ -796,8 +797,9 @@
     if (current.ready) {
       points.push({
         key: "now",
-        label: "En ce moment",
+        label: "Actuel",
         fullLabel: current.window.label,
+        asOf: null,
         archetype: {
           id: current.archetype.id,
           emoji: current.archetype.emoji,

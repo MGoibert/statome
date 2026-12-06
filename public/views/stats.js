@@ -967,23 +967,55 @@ function renderStatsRatingsTab(allBooks) {
 // ------------------------------------------
 // 4.5 SOUS-ONGLET 🧬 MON ADN LECTEUR (ANALYSEUR HOLISTIQUE)
 // ------------------------------------------
+let dnaSelectedPeriodKey = "now";
+
+window.selectDnaPeriod = function (key) {
+  dnaSelectedPeriodKey = key || "now";
+  renderStatsDnaTab();
+};
+
 function renderStatsDnaTab() {
   const box = document.getElementById("stats-subview-container");
   if (!box || typeof window.computeReaderDna !== "function") return;
-  const dna = window.computeReaderDna();
+  let dna = window.computeReaderDna(dnaSelectedPeriodKey);
+  const timeline = dna.timeline || [];
+  if (dnaSelectedPeriodKey !== "now" && !timeline.some((pt) => pt.key === dnaSelectedPeriodKey)) {
+    dnaSelectedPeriodKey = "now";
+    dna = window.computeReaderDna("now");
+  }
 
   const maxSpeed = Math.max(1, ...dna.speedCurve.map((c) => c.pph));
   const maxSlotPct = Math.max(1, ...dna.slots.map((s) => s.pct));
-
   const win = dna.window || {
     label: "Depuis tes débuts", isGlobal: true,
     finishedCount: dna.finishedCount, totalHours: dna.totalHours, avgRating: dna.avgRating
   };
-  const winCaption = win.isGlobal ? "Depuis tes débuts" : `Basé sur tes ${win.label}`;
+  const isHistorical = Boolean(dna.periodFullLabel);
+  const winCaption = win.isGlobal ? "Depuis tes débuts" : `Fenêtre : ${win.label}`;
+  const eyebrowText = isHistorical ? `Ton archétype · ${dna.periodFullLabel}` : "Ton archétype lecteur";
+  const safePeriodKey = escapeHtml(dna.periodKey || "now");
 
   box.innerHTML = `
-    <div class="dna-hero">
-      <div class="dna-eyebrow">Ton archétype lecteur</div>
+    ${timeline.length >= 2 ? `
+      <div class="dna-period-bar" role="tablist" aria-label="Historique de ton profil ADN">
+        ${timeline.map((pt) => {
+          const selected = pt.key === (dna.periodKey || "now");
+          return `
+            <button type="button" role="tab" class="dna-period-chip"
+              aria-selected="${selected ? "true" : "false"}"
+              tabindex="${selected ? "0" : "-1"}"
+              data-dna-key="${escapeHtml(pt.key)}"
+              onclick="window.selectDnaPeriod('${escapeHtml(pt.key)}')">
+              <span class="dna-period-emoji" aria-hidden="true">${pt.archetype.emoji}</span>
+              <span class="dna-period-label">${escapeHtml(pt.label)}</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    ` : ""}
+
+    <div class="dna-hero${isHistorical ? " is-historical" : ""}">
+      <div class="dna-eyebrow">${escapeHtml(eyebrowText)}</div>
       ${dna.ready ? `<div class="dna-window-pill">${escapeHtml(winCaption)}</div>` : ""}
       <div class="dna-emoji" aria-hidden="true">${dna.archetype.emoji}</div>
       <div class="dna-title">${escapeHtml(dna.archetype.title)}</div>
@@ -994,38 +1026,17 @@ function renderStatsDnaTab() {
           <span><b>${String(win.totalHours).replace(".", ",")} h</b> lues</span>
           ${win.avgRating ? `<span><b>${String(win.avgRating).replace(".", ",")}/5</b> en moyenne</span>` : ""}
         </div>
-        ${dna.overallArchetype ? `
+        ${dna.overallArchetype && !isHistorical ? `
           <div class="dna-overall-note">
             Profil habituel (depuis tes débuts) : <b>${dna.overallArchetype.emoji} ${escapeHtml(dna.overallArchetype.title)}</b>
           </div>
         ` : ""}
-        <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.exportReaderDnaStory()">${icon("share")} Partager ma carte ADN</button>
+        ${isHistorical ? `
+          <button type="button" class="dna-back-now" onclick="window.selectDnaPeriod('now')">↩ Revenir au profil actuel</button>
+        ` : ""}
+        <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="window.exportReaderDnaStory('${safePeriodKey}')">${icon("share")} Partager cette carte ADN</button>
       ` : ""}
     </div>
-
-    ${dna.timeline && dna.timeline.length >= 2 ? `
-      <div class="card">
-        <div class="card-title">Évolution de ton profil</div>
-        <div class="dna-timeline">
-          ${dna.timeline.map((pt, idx) => {
-            const prev = idx > 0 ? dna.timeline[idx - 1] : null;
-            const changed = prev && prev.archetype.id !== pt.archetype.id;
-            return `
-              <div class="dna-timeline-item${pt.isCurrent ? " is-current" : ""}${changed ? " is-changed" : ""}">
-                <div class="dna-timeline-dot" aria-hidden="true">${pt.archetype.emoji}</div>
-                <div class="dna-timeline-body">
-                  <div class="dna-timeline-head">
-                    <span class="dna-timeline-period">${escapeHtml(pt.label)}</span>
-                    <span class="dna-timeline-scope">${escapeHtml(pt.windowLabel)}</span>
-                  </div>
-                  <div class="dna-timeline-title">${escapeHtml(pt.archetype.title)}</div>
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      </div>
-    ` : ""}
 
     ${!dna.ready ? `
       <div class="card">
@@ -1181,5 +1192,26 @@ function renderStatsDnaTab() {
       ` : `<div style="font-size:0.78rem;color:var(--muted);">Ajoute des notes et critiques finales pour extraire tes thèmes récurrents.</div>`}
     </div>
   `;
+
+  const bar = box.querySelector(".dna-period-bar");
+  if (bar) {
+    const activeChip = bar.querySelector('[aria-selected="true"]');
+    if (activeChip && typeof activeChip.scrollIntoView === "function") {
+      try { activeChip.scrollIntoView({ block: "nearest", inline: "center" }); } catch {}
+    }
+    bar.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      const tabs = [...bar.querySelectorAll('[role="tab"]')];
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      ev.preventDefault();
+      const next = tabs[(idx + (ev.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+      if (next && next.dataset.dnaKey) {
+        window.selectDnaPeriod(next.dataset.dnaKey);
+        const focused = box.querySelector(`.dna-period-chip[data-dna-key="${next.dataset.dnaKey}"]`);
+        if (focused) focused.focus();
+      }
+    });
+  }
 }
 

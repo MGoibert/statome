@@ -1532,6 +1532,113 @@ button.sync-badge {
   color: #c4b5fd;
 }
 
+@property --dna-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --dna-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.dna-period-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 10px;
+  margin-bottom: 4px;
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: 24px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  --dna-fade-size: 24px;
+}
+
+.dna-period-bar::-webkit-scrollbar {
+  display: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .dna-period-bar {
+    mask:
+      linear-gradient(#000, #000) no-clip subtract,
+      linear-gradient(to right, #000, transparent) 0 0 / var(--dna-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, #000) 100% 0 / var(--dna-fade-end) 100% no-repeat no-clip;
+    animation: dna-fade-in-start linear both, dna-fade-out-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--dna-fade-size), calc(100% - var(--dna-fade-size)) 100%;
+  }
+}
+
+@keyframes dna-fade-in-start {
+  to { --dna-fade-start: var(--dna-fade-size); }
+}
+
+@keyframes dna-fade-out-end {
+  from { --dna-fade-end: var(--dna-fade-size); }
+}
+
+.dna-period-chip {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.6);
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  scroll-snap-align: center;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dna-period-chip[aria-selected="true"] {
+  background: rgba(99, 102, 241, 0.24);
+  border-color: rgba(167, 139, 250, 0.75);
+  color: #f8fafc;
+}
+
+.dna-period-chip[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -1px;
+  border-bottom: 3px solid #a78bfa;
+  border-radius: 3px;
+}
+
+.dna-period-emoji {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.dna-hero.is-historical {
+  background: linear-gradient(160deg, rgba(71, 85, 105, 0.45), rgba(56, 189, 248, 0.14) 75%);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.dna-back-now {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  background: rgba(15, 23, 42, 0.45);
+  color: #c4b5fd;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .dna-window-pill {
   display: inline-block;
   margin-top: 8px;
@@ -1551,72 +1658,6 @@ button.sync-badge {
   padding: 6px 10px;
   border-radius: 10px;
   background: rgba(15, 23, 42, 0.38);
-}
-
-.dna-timeline {
-  display: grid;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.dna-timeline-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.48);
-  border: 1px solid var(--border);
-}
-
-.dna-timeline-item.is-current {
-  background: rgba(99, 102, 241, 0.16);
-  border-color: rgba(167, 139, 250, 0.5);
-}
-
-.dna-timeline-item.is-changed .dna-timeline-title {
-  color: #c4b5fd;
-}
-
-.dna-timeline-dot {
-  font-size: 1.35rem;
-  line-height: 1;
-  width: 28px;
-  text-align: center;
-  flex-shrink: 0;
-}
-
-.dna-timeline-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.dna-timeline-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.74rem;
-  color: var(--muted);
-}
-
-.dna-timeline-period {
-  font-weight: 700;
-  color: #cbd5e1;
-}
-
-.dna-timeline-scope {
-  font-size: 0.68rem;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
-}
-
-.dna-timeline-title {
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--text);
-  margin-top: 1px;
 }
 
 .dna-emoji {
