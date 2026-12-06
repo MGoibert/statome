@@ -480,6 +480,7 @@ window.handleBarcodePhoto = async function (event) {
     await window.stopBarcodeCamera();
   }
   setSyncStatus(true, "Lecture photo...");
+  setAddEnrichBanner("Lecture du code-barres sur la photo...");
   try {
     const [img, zbarScanner, nativeDetector] = await Promise.all([
       loadImageElement(file),
@@ -502,6 +503,7 @@ window.handleBarcodePhoto = async function (event) {
     if (foundIsbn) {
       await window.handleDetectedIsbn(foundIsbn);
     } else if (lastRawCode) {
+      setAddEnrichBanner("");
       setSyncStatus(false, "Prêt");
       state.cameraError = {
         title: "Code détecté mais ce n'est pas un ISBN de livre",
@@ -513,6 +515,7 @@ window.handleBarcodePhoto = async function (event) {
       throw new Error("Aucun code ISBN-13 lisible trouvé sur la photo.");
     }
   } catch (err) {
+    setAddEnrichBanner("");
     setSyncStatus(false, "Prêt");
     state.cameraError = {
       title: "Code-barres non détecté sur la photo",

@@ -337,9 +337,13 @@ function renderAddView() {
             </button>
           </div>
         ` : ""}
-        ${state.lastScannedCode ? `
+        <div id="add-enrich-banner" role="status" aria-live="polite" style="display:${state.enrichLoadingText ? "flex" : "none"};align-items:center;gap:8px;margin-top:10px;padding:9px 11px;border-radius:10px;background:rgba(99,102,241,0.14);border:1px solid rgba(99,102,241,0.4);font-size:0.8rem;color:var(--primary-light);font-weight:600;text-align:left;">
+          <span class="mini-spinner"></span>
+          <span id="add-enrich-banner-text">${escapeHtml(state.enrichLoadingText || "")}</span>
+        </div>
+        ${state.lastScannedCode && !state.enrichLoadingText ? `
           <div style="margin-top:10px;padding:8px 12px;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.4);border-radius:8px;font-size:0.84rem;color:#6ee7b7;">
-            ✅ Dernier ISBN scanné : <b>${escapeHtml(state.lastScannedCode)}</b> — <i>${escapeHtml(d.title)}</i>
+            ✅ Dernier ISBN scanné : <b>${escapeHtml(state.lastScannedCode)}</b>${d.title ? ` — <i>${escapeHtml(d.title)}</i>` : ""}
           </div>
         ` : ""}
       </div>
@@ -393,6 +397,7 @@ window.resetAddDraft = function ({ render = true } = {}) {
   state.addFormManualOpen = false;
   state.lastScannedCode = "";
   state.scanNotFound = "";
+  state.enrichLoadingText = "";
   state.searchResults = [];
   const keep = state.addDraft || {};
   state.addDraft = {
@@ -581,7 +586,8 @@ window.handleDetectedIsbn = async function (clean) {
   isProcessingScan = true;
   if (navigator.vibrate) navigator.vibrate(100);
   // Nouvelle fiche vierge pour ce code ; le formulaire reste affiché pendant et après la recherche
-  window.resetAddDraft();
+  window.resetAddDraft({ render: false });
+  const addGen = state.addGen || 0;
   state.addDraft.genres = "";
   // Un code-barres est celui d'une édition papier : on n'hérite pas d'un format choisi pour un livre précédent
   state.addDraft.format = "Broché";
@@ -589,11 +595,13 @@ window.handleDetectedIsbn = async function (clean) {
   state.addFormManualOpen = true;
   state.lastScannedCode = clean;
   state.addDraft.isbn = clean;
+  setAddEnrichBanner(`Auto-complétion des informations en cours (${clean})...`);
   await window.stopBarcodeCamera();
   renderAddView();
   setSyncStatus(true, `ISBN ${clean} : recherche en cours…`);
   try {
     const data = await apiCall("enrich_book", { q: clean });
+    if ((state.addGen || 0) !== addGen) { setAddEnrichBanner(""); return; }
     if (data && data.best) {
       // Si c'est une revue ou une série Manga/BD déjà présente dans la bibliothèque, ouvrir directement son gestionnaire !
       if (isIssueTrackedFormat(data.best.format) && data.best.title) {
@@ -606,7 +614,9 @@ window.handleDetectedIsbn = async function (clean) {
               (b.isbn && b.isbn === clean))
         );
         if (existingSeries) {
+          setAddEnrichBanner("");
           setSyncStatus(false, "Synchronisé");
+          renderAddView();
           window.openDuplicateExistingBook(
             existingSeries.id,
             data.best.detected_issue_number || "",
@@ -619,11 +629,14 @@ window.handleDetectedIsbn = async function (clean) {
       state.addDraft.isbn = clean;
     }
     ensureDraftVisible(clean, data && data.warnings);
+    setAddEnrichBanner("");
     setSyncStatus(false, "Synchronisé");
     renderAddView();
     forceSyncDraftToDom();
     fillDraftCommunityRating();
   } catch (e) {
+    if ((state.addGen || 0) !== addGen) { setAddEnrichBanner(""); return; }
+    setAddEnrichBanner("");
     setSyncStatus(false, "Erreur");
     state.addFormManualOpen = true;
     state.addDraft.isbn = clean;
