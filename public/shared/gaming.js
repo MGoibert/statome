@@ -41,15 +41,16 @@
     { at: 30, name: "Volcan", emoji: "🌋" },
     { at: 100, name: "Supernova", emoji: "☄️" }
   ];
-  // Cosy : des objets de confort, du thé qui infuse à la bonne étoile (la bougie est l'emblème du mode)
+  // Cosy : un ciel de nuit qui s'allume, du croissant de lune au voyage céleste (emblème : 🌙).
+  // Pas de phases de lune à disque sombre (🌒 🌓 🌔) ni d'emojis-vignettes (🌠 🌌) : ils assombrissent le bandeau.
   const COSY_TIERS = [
-    { at: 0, name: "Thé qui infuse", emoji: "🫖" },
-    { at: 1, name: "Première lueur", emoji: "🕯️" },
-    { at: 2, name: "Tasse fumante", emoji: "☕" },
-    { at: 4, name: "Sous le plaid", emoji: "🧶" },
-    { at: 8, name: "Coin lecture", emoji: "🛋️" },
-    { at: 16, name: "Cocon", emoji: "🏡" },
-    { at: 26, name: "Bonne étoile", emoji: "🌟" }
+    { at: 0, name: "Croissant de lune", emoji: "🌙" },
+    { at: 1, name: "Première étoile", emoji: "⭐" },
+    { at: 2, name: "Étoile brillante", emoji: "🌟" },
+    { at: 4, name: "Étoile filante", emoji: "💫" },
+    { at: 8, name: "Pleine lune", emoji: "🌕" },
+    { at: 16, name: "Lune complice", emoji: "🌝" },
+    { at: 26, name: "Voyage céleste", emoji: "🪐" }
   ];
 
   /**
@@ -72,7 +73,7 @@
 
   const MODE_LABELS = {
     daily: { name: "Flamme", emoji: "🔥", tagline: "Un peu chaque jour, sans lâcher la flamme." },
-    weekly: { name: "Cosy", emoji: "🕯️", tagline: "Au chaud sous le plaid : quelques jours par semaine, zéro pression." }
+    weekly: { name: "Cosy", emoji: "🌙", tagline: "Sous les étoiles : quelques jours par semaine, zéro pression." }
   };
 
   // ---------------------------------------------------------------- succès
@@ -115,7 +116,7 @@
       ["streak_3", "🔥", "Ça chauffe", "3 jours de lecture d'affilée", ctx.bestStreak || 0, 3],
       ["streak_7", "🔥", "Brasier", "7 jours de lecture d'affilée", ctx.bestStreak || 0, 7],
       ["streak_30", "🌋", "Volcan", "30 jours de lecture d'affilée", ctx.bestStreak || 0, 30],
-      ["cosy_4", "🧶", "Sous le plaid", "4 semaines cosy de suite", ctx.bestWeeklyStreak || 0, 4],
+      ["cosy_4", "💫", "Étoile filante", "4 semaines cosy de suite", ctx.bestWeeklyStreak || 0, 4],
       ["marathon", "⏱️", "Marathon", "Une session de 2 h ou plus", longest, 120],
       ["night_owl", "🦉", "Chouette de nuit", "Lire après 23 h", validTimed.filter((s) => hourOf(s) >= 23 || hourOf(s) < 4).length, 1],
       ["early_bird", "🌅", "Lève-tôt", "Lire avant 7 h", validTimed.filter((s) => hourOf(s) >= 5 && hourOf(s) < 7).length, 1],

@@ -84,7 +84,7 @@ test("écran Lecture : bandeau compact (série sur une ligne) ; le bandeau compl
   const banner = await page.$eval("#view-reading .rb-compact", (el) => ({ text: el.innerText, label: el.querySelector(".rb-row").getAttribute("aria-label") }));
   assert.match(banner.text, /Objectifs ›/);
   assert.doesNotMatch(banner.text, /niv|Quêtes|succès|record/i, "niveau, quêtes et succès quittent l'écran Lecture");
-  assert.match(banner.label, /Étincelle|Flamme|Brasier|Éteinte|Fournaise|Volcan|Supernova|Thé qui infuse|Première lueur|Tasse fumante|Sous le plaid|Coin lecture|Cocon|Bonne étoile/);
+  assert.match(banner.label, /Étincelle|Flamme|Brasier|Éteinte|Fournaise|Volcan|Supernova|Croissant de lune|Première étoile|Étoile brillante|Étoile filante|Pleine lune|Lune complice|Voyage céleste/);
   // Stats → Rythme : le bandeau complet (niveau, quêtes, succès)
   await page.evaluate(() => { window.switchTab("stats"); window.setStatsSubTab("rhythm"); });
   await wait(400);
