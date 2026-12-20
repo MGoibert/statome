@@ -1,5 +1,5 @@
 /**
- * StaTome — Vue 1 : Lecture active (Mode Zen, Chronomètre Focus/Détente, Suivi Pages / Audio / %)
+ * StaTome — Vue 1 : Lecture active (Marque-page sans chrono ou Chrono, lecture fragmentée, Suivi Pages / Audio / %)
  */
 
 // ==========================================
@@ -42,7 +42,7 @@ function renderReadingView() {
           </div>
         ` : `
           <h3>Aucune lecture en cours</h3>
-          <p>Choisis ta prochaine lecture pour lancer le chrono.</p>
+          <p>Choisis ta prochaine lecture pour suivre ton avancée.</p>
           ${toRead.length > 0 ? `
             <div class="empty-state-actions">
               ${toRead.map((b) => `<button class="btn" onclick="window.startPickedBook(${b.id})">${icon("play")} ${escapeHtml(b.title)}</button>`).join("")}
@@ -91,9 +91,11 @@ function renderReadingView() {
   const speedHint = refSource === "default"
     ? "Estimation moyenne : tes sessions chronométrées donneront la tienne"
     : (refSource === "chill"
-      ? "Calculé sur tes sessions Détente"
-      : (globalChillSpeed > 0 ? `En Détente : ${formatHoursMinutes(pagesLeft / globalChillSpeed)} (${Math.round(globalChillSpeed)} p/h)` : ""));
+      ? "Calculé sur tes lectures fragmentées"
+      : (globalChillSpeed > 0 ? `En lecture fragmentée : ${formatHoursMinutes(pagesLeft / globalChillSpeed)} (${Math.round(globalChillSpeed)} p/h)` : ""));
   const speedLabel = refSource === "default" ? "à un rythme moyen" : "à ton rythme";
+  // Sans aucune session chronométrée, pas de temps estimé : seulement les pages restantes
+  const timedHistory = hasTimedHistory();
 
   let targetDateHtml = `
     <div style="margin-top:7px;">
@@ -113,7 +115,7 @@ function renderReadingView() {
     const isOverdue = targetDt < todayMid;
     const paceStr = useAudioTracking
       ? `<b>${Math.ceil(audioMinsLeft / daysLeft)} min/jour</b> d'écoute`
-      : `<b>${Math.ceil(pagesLeft / daysLeft)} p./jour</b> (~${Math.max(1, Math.round((Math.ceil(pagesLeft / daysLeft) / refSpeed) * 60))} min/j)`;
+      : `<b>${Math.ceil(pagesLeft / daysLeft)} p./jour</b>${timedHistory ? ` (~${Math.max(1, Math.round((Math.ceil(pagesLeft / daysLeft) / refSpeed) * 60))} min/j)` : ""}`;
     targetDateHtml = `
       <div onclick="window.openTargetDateModal(${book.id})" style="cursor:pointer;margin-top:8px;padding:6px 9px;border-radius:8px;background:${isOverdue ? "rgba(239,68,68,0.14)" : "rgba(99,102,241,0.14)"};border:1px solid ${isOverdue ? "rgba(239,68,68,0.4)" : "rgba(99,102,241,0.38)"};font-size:0.75rem;color:${isOverdue ? "#fca5a5" : "#c7d2fe"};display:flex;justify-content:space-between;align-items:center;gap:6px;">
         <span>${isOverdue ? "Date cible dépassée" : `Finir avant le <b>${dateFr}</b> (${daysLeft} j.) : ${paceStr}`}</span>
@@ -214,7 +216,7 @@ function renderReadingView() {
   const isRunning = state.timer.isRunning;
   const timerColor = isRunning ? "#34D399" : (curSec > 0 ? "#F59E0B" : "#F8FAFC");
   const statusText = isRunning
-    ? (isAudio ? "Écoute en cours" : (isFoc ? "Lecture en cours · Focus" : "Lecture en cours · Détente"))
+    ? (isAudio ? "Écoute en cours" : (isFoc ? "Lecture en cours" : "Lecture en cours · fragmentée"))
     : (curSec > 0 ? "En pause : reprends ou enregistre" : "Prêt à démarrer");
 
   let validationHtml = "";
@@ -281,7 +283,7 @@ function renderReadingView() {
         </div>
         <div style="font-size:0.83rem; color:var(--muted); margin-bottom:10px;">
           Durée : <b style="color:var(--text);">${formatHMS(curSec)}</b> (${Math.max(0.1, Math.round((curSec / 60) * 10) / 10)} min) •
-          ${isAudio ? "<b>Audio</b>" : `Mode : <b>${isFoc ? "Focus" : "Détente"}</b>`} • ${startBadge}
+          ${isAudio ? "<b>Audio</b> • " : (isFoc ? "" : "<b>Lecture fragmentée</b> • ")}${startBadge}
         </div>
         ${inputBlockHtml}
         <div style="margin-top:8px;">
@@ -308,7 +310,47 @@ function renderReadingView() {
     ? `<b>${formatAudioHM(audioMinsLeft)}</b> d'écoute restantes`
     : (isAudio
       ? "Ajoute la durée totale dans la fiche pour suivre l'écoute en heures."
-      : `<b>${pagesLeft} p.</b> restantes · environ <b>${estStr}</b> ${speedLabel} <span class="muted-help" title="${escapeHtml(speedHint)}">(${Math.round(refSpeed)} p/h)</span>`);
+      : (timedHistory && pagesLeft > 0
+        ? `<b>${pagesLeft} p.</b> restantes · environ <b>${estStr}</b> ${speedLabel} <span class="muted-help" title="${escapeHtml(speedHint)}">(${Math.round(refSpeed)} p/h)</span>`
+        : `<b>${pagesLeft} p.</b> restantes`));
+
+  // Au repos : deux façons de noter sa lecture. Le chrono démarre en un seul appui.
+  const timerActive = isRunning || curSec > 0;
+  const canFragment = !isAudio && !isGraphicBook; // audio et manga ne comptent jamais dans la vitesse
+  const logChoicesHtml = `
+    <div class="log-choices">
+      <button type="button" class="log-choice" onclick="window.openBookmarkSheet(${book.id})">
+        <span class="log-choice-icon">${icon("bookmark", { size: 22 })}</span>
+        <span class="log-choice-title">Marque-page</span>
+        <span class="log-choice-sub">${isAudio ? "Je note mon écoute du jour" : "Je note ma lecture du jour"}</span>
+      </button>
+      <button type="button" class="log-choice" onclick="window.startTimer(${book.id})">
+        <span class="log-choice-icon">${icon("timer", { size: 22 })}</span>
+        <span class="log-choice-title">Chrono</span>
+        <span class="log-choice-sub">${isAudio ? "Je mesure mon écoute du début à la fin" : "Je mesure ma lecture du début à la fin"}</span>
+      </button>
+    </div>
+  `;
+  const timerCardHtml = `
+    <div class="card timer-card">
+      <div class="timer-digits" id="live-timer-digits" style="color:${timerColor}">${formatHMS(curSec)}</div>
+      <div class="timer-status">${statusText}</div>
+      ${canFragment ? `
+        <button type="button" class="fragment-pill ${isFoc ? "" : "on"}" aria-pressed="${!isFoc}" onclick="window.setTimerMode(${!isFoc})"
+          title="Transports, interruptions : tes pages comptent, ta vitesse n'est pas faussée.">
+          ${isFoc ? "" : icon("check", { size: 14 })} Lecture fragmentée
+        </button>
+        ${isFoc ? "" : `<div class="fragment-hint">Tes pages comptent, ta vitesse n'est pas faussée.</div>`}
+      ` : ""}
+      <div class="timer-controls">
+        ${!isRunning
+          ? `<button class="btn btn-primary" onclick="window.startTimer(${book.id})">${icon("play")} Reprendre</button>`
+          : `<button class="btn btn-warning" onclick="window.pauseTimer(${book.id})">${icon("pause")} Pause</button>`
+        }
+        <button class="btn" onclick="window.stopTimer(${book.id})">${icon("stop")} Terminer</button>
+      </div>
+    </div>
+  `;
 
   // Toucher la couverture ou le titre ouvre la fiche du livre (même cible que le bouton « Fiche » / « Tomes »)
   const openDetailJs = `window.openBookDetailModal(${book.id}, '${isGraphicSeries || isMagazineFormat(book.format) ? "issues" : "info"}')`;
@@ -344,46 +386,14 @@ function renderReadingView() {
       </div>
     </div>
 
-    ${!isAudio ? `
-      <div class="mode-toggle">
-        <button class="mode-btn ${isFoc ? "active-focus" : ""}" aria-pressed="${isFoc}" onclick="window.setTimerMode(true)">Focus</button>
-        <button class="mode-btn ${!isFoc ? "active-chill" : ""}" aria-pressed="${!isFoc}" onclick="window.setTimerMode(false)">Détente</button>
-      </div>
-      <div class="mode-hint">
-        ${isGraphicBook
-          ? "Manga / BD : compte dans tes objectifs, sans fausser ta vitesse de lecture."
-          : (isFoc
-            ? "Lecture concentrée : sert à calculer ta vitesse."
-            : "Lecture fragmentée (transports, interruptions) : tes pages comptent, ta vitesse n'est pas faussée.")}
-      </div>
-    ` : `
-      <div class="mode-hint" style="margin-bottom:10px;">
-        Écoute audio : compte dans tes objectifs, sans fausser ta vitesse de lecture.
-      </div>
-    `}
-
-    <div class="card timer-card">
-      <div class="timer-digits" id="live-timer-digits" style="color:${timerColor}">${formatHMS(curSec)}</div>
-      <div class="timer-status">${statusText}</div>
-      <div class="timer-controls">
-        ${!isRunning
-          ? `<button class="btn btn-primary" onclick="window.startTimer(${book.id})">${icon("play")} ${curSec > 0 ? "Reprendre" : "Démarrer"}</button>`
-          : `<button class="btn btn-warning" onclick="window.pauseTimer(${book.id})">${icon("pause")} Pause</button>`
-        }
-        <button class="btn" onclick="window.stopTimer(${book.id})" ${(!isRunning && curSec <= 0) ? "disabled" : ""}>${icon("stop")} Terminer</button>
-      </div>
-    </div>
+    ${timerActive ? timerCardHtml : logChoicesHtml}
 
     ${validationHtml}
 
-    <div class="zen-actions">
+    <div class="zen-actions zen-actions-3">
       <button class="zen-btn" onclick="window.openQuickNoteModal(${book.id})">
         ${icon("note", { size: 20 })}
         <span>Note</span>
-      </button>
-      <button class="zen-btn" onclick="window.openManualSessionModal(${book.id})">
-        ${icon("clock", { size: 20 })}
-        <span>Session</span>
       </button>
       <button class="zen-btn" onclick="window.openFinishBookModal(${book.id})">
         ${icon("flag", { size: 20 })}
@@ -423,7 +433,10 @@ window.startTimer = function (bookId) {
   state.timer.isRunning = true;
   state.timer.startTimeMs = Date.now();
   // Début RÉEL de la session : le tout premier démarrage (une reprise après pause ne le change pas)
-  if (!state.timer.sessionStartMs || Number(state.timer.accumulatedSec || 0) <= 0) state.timer.sessionStartMs = state.timer.startTimeMs;
+  if (!state.timer.sessionStartMs || Number(state.timer.accumulatedSec || 0) <= 0) {
+    state.timer.sessionStartMs = state.timer.startTimeMs;
+    state.timer.isFocused = true; // « Lecture fragmentée » se coche pendant la session si besoin
+  }
   state.timer.lastEndMs = null;
   saveLocalTimer();
   renderReadingView();
@@ -512,10 +525,10 @@ window.fillEndOfBookInput = function (context, bookId) {
       pageEl.value = totP;
     }
   } else {
-    const pctEl = document.getElementById("m-sess-end-pct");
-    const ahEl = document.getElementById("m-sess-audio-h");
-    const amEl = document.getElementById("m-sess-audio-m");
-    const pageEl = document.getElementById("m-sess-end");
+    const pctEl = document.getElementById("bm-pct");
+    const ahEl = document.getElementById("bm-audio-h");
+    const amEl = document.getElementById("bm-audio-m");
+    const pageEl = document.getElementById("bm-page");
     if (pctEl) {
       pctEl.value = 100;
     } else if (ahEl && amEl && audioTotal > 0) {

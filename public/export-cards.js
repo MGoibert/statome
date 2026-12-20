@@ -896,7 +896,8 @@
       const activeDays = Object.keys(dayCoverMap).length;
       ctx.fillStyle = "#94A3B8";
       ctx.font = "600 30px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(`${activeDays} jours lus • ${totPages} pages • ${String(Math.round((totMins / 60) * 10) / 10).replace(".", ",")} h`, STORY_W / 2, post ? 232 : 275);
+      // Sans chrono, pas de « 0 h » : jours lus et pages seulement
+      ctx.fillText(`${activeDays} jour${activeDays > 1 ? "s" : ""} lu${activeDays > 1 ? "s" : ""}${totPages > 0 ? ` • ${totPages} pages` : ""}${totMins > 0 ? ` • ${String(Math.round((totMins / 60) * 10) / 10).replace(".", ",")} h` : ""}`, STORY_W / 2, post ? 232 : 275);
 
       const padX = 56;
       const gap = post ? 10 : 12;
@@ -1222,15 +1223,15 @@
         title: "🎯 MOTEUR DE MES COUPS DE CŒUR",
         val: dna.topDriver ? `${dna.topDriver.emoji} ${dna.topDriver.label} (${String(dna.topDriver.avgTop).replace(".", ",")}/5 sur mes tops)` : "En cours de calcul"
       },
-      {
-        title: "🕒 CRÉNEAU DE PRÉDILECTION",
-        val: `${dna.peakTimeSlot.emoji} ${dna.peakTimeSlot.label} (${dna.peakTimeSlot.pct}% du temps)`
-      },
+      // Sans temps chronométré, pas de créneau horaire (il afficherait « 0 % du temps »)
+      dna.totalHours > 0
+        ? { title: "🕒 CRÉNEAU DE PRÉDILECTION", val: `${dna.peakTimeSlot.emoji} ${dna.peakTimeSlot.label} (${dna.peakTimeSlot.pct}% du temps)` }
+        : { title: "📖 PAGES LUES", val: `${Number(dna.totalPages || 0).toLocaleString("fr-FR")} pages` },
       {
         title: "⚡ DYNAMIQUE DE LECTURE",
         val: dna.speedCurve[0].pph > 0
           ? `Début ${dna.speedCurve[0].pph} → Milieu ${dna.speedCurve[1].pph || "—"} → Fin ${dna.speedCurve[2].pph || "—"} p/h`
-          : `${dna.focusPct}% Lecture Focus`
+          : (dna.totalHours > 0 ? `${dna.focusPct}% en lecture continue` : `${dna.finishedCount} livre${dna.finishedCount > 1 ? "s" : ""} terminé${dna.finishedCount > 1 ? "s" : ""}`)
       },
       {
         title: "📚 GENRE SIGNATURE",
@@ -1245,7 +1246,7 @@
     const footerScope = dna.periodFullLabel
       ? ` • ${dna.periodFullLabel}`
       : (winInfo && !winInfo.isGlobal ? ` • ${winInfo.label}` : "");
-    const footerText = `${footerCount} livres • ${String(footerHours).replace(".", ",")} h lues${footerScope}`;
+    const footerText = `${footerCount} livres${footerHours > 0 ? ` • ${String(footerHours).replace(".", ",")} h lues` : ""}${footerScope}`;
 
     const build = (fmt) => {
       const post = fmt === "post";

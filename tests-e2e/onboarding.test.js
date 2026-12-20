@@ -23,7 +23,7 @@ const card = (page, sel) => page.evaluate((s) => document.querySelector(s)?.inne
 test("« Pour bien démarrer » : étapes cochées d'après les données, disparaît une fois tout fait", async () => {
   const { page, errors } = ctx;
   await scene(page);
-  assert.match(await card(page, ".onboarding-card"), /Pour bien démarrer 0 \/ 3.*Ajoute un livre.*première session.*Choisis un objectif/);
+  assert.match(await card(page, ".onboarding-card"), /Pour bien démarrer 0 \/ 3.*Ajoute un livre.*Enregistre ta première lecture.*Choisis un objectif/);
   await scene(page, { books: 1 });
   assert.match(await card(page, ".onboarding-card"), /1 \/ 3/);
   await scene(page, { books: 1, sessions: 1, goal: true });
@@ -41,7 +41,7 @@ test("choisir un objectif depuis la carte l'enregistre ; la croix la masque dura
   await page.waitForSelector("#ui-dialog-input");
   await page.click('[data-ui="ok"]');
   await wait(500);
-  assert.equal(await page.evaluate(() => window.__saved[0].daily_minutes), 20);
+  assert.equal(await page.evaluate(() => window.__saved[0].annual_books), 12, "objectif en livres pour l'année");
   assert.equal(await card(page, ".onboarding-card"), null);
   await scene(page, { books: 1 });
   await page.click(".onboarding-card .btn-icon");

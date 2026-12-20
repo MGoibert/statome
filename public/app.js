@@ -163,14 +163,18 @@ window.state = state;
 // ==========================================
 // CACHE & SYNC ENGINE
 // ==========================================
-function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30) {
+/**
+ * Objectifs par défaut. `gentle` (comptes créés après la migration 13) : série Cosy à 3 jours par semaine,
+ * sans objectif de minutes épinglé sur l'écran Lecture. Les comptes plus anciens gardent les réglages d'origine.
+ */
+function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30, gentle = false) {
   return {
-    streak_mode: "daily", // "daily" | "weekly"
+    streak_mode: gentle ? "weekly" : "daily", // "daily" (Flamme) | "weekly" (Cosy)
     count_tomes: true, // les tomes de manga / BD comptent dans l'objectif de livres et les quêtes
-    weekly_days_target: 4,
+    weekly_days_target: gentle ? 3 : 4,
     items: [
       { id: "g_year_books", enabled: true, pinned: true, metric: "books", period: "year", target: Number(annualBooks || 24), label: "Livres cette année" },
-      { id: "g_daily_min", enabled: true, pinned: true, metric: "minutes", period: "day", target: Number(dailyMinutes || 30), label: "Lecture quotidienne" },
+      { id: "g_daily_min", enabled: true, pinned: !gentle, metric: "minutes", period: "day", target: Number(dailyMinutes || 30), label: "Lecture quotidienne" },
       { id: "g_year_pages", enabled: false, pinned: false, metric: "pages", period: "year", target: 10000, label: "Pages cette année" },
       { id: "g_week_hours", enabled: false, pinned: false, metric: "hours", period: "week", target: 4, label: "Heures cette semaine" }
     ],
@@ -186,7 +190,7 @@ function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30) {
 function normalizeGoalsConfig(rawGoals) {
   const annual = Number((rawGoals && rawGoals.annual_books) || 24);
   const daily = Number((rawGoals && rawGoals.daily_minutes) || 30);
-  const base = createDefaultGoalsConfig(annual, daily);
+  const base = createDefaultGoalsConfig(annual, daily, Boolean(rawGoals && rawGoals.gentle_defaults));
   const cfg = rawGoals && rawGoals.config && typeof rawGoals.config === "object" ? rawGoals.config : null;
   if (!cfg) return base;
   return {
@@ -210,6 +214,7 @@ function loadLocalCache() {
         state.goals = {
           annual_books: Number(parsed.goals.annual_books || 24),
           daily_minutes: Number(parsed.goals.daily_minutes || 30),
+          gentle_defaults: Boolean(parsed.goals.gentle_defaults),
           config: normalizeGoalsConfig(parsed.goals)
         };
       }
@@ -672,12 +677,34 @@ function localIsoDate(ms) {
  * Enregistre une session de lecture : mise à jour locale immédiate (progression, historique),
  * puis envoi au serveur (ou mise en file hors-ligne).
  */
+/**
+ * Durée d'une session en minutes : 0 exact = lecture déclarée sans chrono (« Marque-page ») ;
+ * sinon au moins 0,5 min. Même règle que le serveur (api/index.js, sessionDuration).
+ */
+function sessionMinutes(raw) {
+  if (raw === 0 || raw === "0") return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.max(0.5, Math.round(n * 100) / 100) : 0.5;
+}
+
+/** Au moins une session chronométrée (durée réelle) : débloque les statistiques de temps. */
+function hasAnyTimedSession(sessions = state.sessions) {
+  return (sessions || []).some((s) => Number(s.duration_minutes) > 0);
+}
+
+/** Au moins une session chronométrée avec des pages : permet d'estimer un temps restant à TA vitesse. */
+function hasTimedHistory(sessions = state.sessions) {
+  return (sessions || []).some((s) => Number(s.duration_minutes) > 0 && Number(s.pages_read) > 0);
+}
+window.hasAnyTimedSession = hasAnyTimedSession;
+window.hasTimedHistory = hasTimedHistory;
+
 window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, endedAtMs = null, fromTimer = false, volumeKey = null }) {
   const book = state.books.find((b) => b.id === Number(bookId));
-  const duration = Math.max(0.5, Math.round(Number(durationMin || 0) * 100) / 100);
+  const duration = sessionMinutes(durationMin);
   const startMs = startedAtMs || (Date.now() - duration * 60000);
-  // Fin réelle (dernière pause), jamais avant « début + durée de lecture »
-  const endMs = Math.max(startMs + duration * 60000, Math.min(Date.now(), Number(endedAtMs) || 0));
+  // Fin réelle (dernière pause), jamais avant « début + durée de lecture » ; lecture sans durée : fin = début
+  const endMs = duration === 0 ? startMs : Math.max(startMs + duration * 60000, Math.min(Date.now(), Number(endedAtMs) || 0));
   const pagesRead = Math.max(0, Number(endPage) - Number(startPage));
   const clientUuid = newClientUuid();
 
@@ -694,7 +721,7 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     start_page: Number(startPage),
     end_page: Number(endPage),
     pages_read: pagesRead,
-    pages_per_hour: Math.round((pagesRead / duration) * 600) / 10,
+    pages_per_hour: duration > 0 ? Math.round((pagesRead / duration) * 600) / 10 : 0,
     is_focused: isFocused !== false,
     volume_key: volumeKey
   });
@@ -739,13 +766,14 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
 window.editSession = async function (sessionId, f) {
   const s = state.sessions.find((x) => String(x.id) === String(sessionId));
   if (!s) return { ok: false };
-  const duration = Math.max(0.5, Math.round(Number(f.durationMin || s.duration_minutes) * 100) / 100);
+  const given = f.durationMin !== undefined && f.durationMin !== null && f.durationMin !== "";
+  const duration = sessionMinutes(given ? f.durationMin : s.duration_minutes);
   const startPage = Math.max(0, Math.round(Number(f.startPage)));
   const endPage = Math.max(startPage, Math.round(Number(f.endPage)));
   const startMs = f.startedAtMs || new Date(s.start_time).getTime();
   Object.assign(s, {
     start_page: startPage, end_page: endPage, pages_read: endPage - startPage, duration_minutes: duration,
-    pages_per_hour: Math.round(((endPage - startPage) / duration) * 600) / 10, is_focused: f.isFocused !== false,
+    pages_per_hour: duration > 0 ? Math.round(((endPage - startPage) / duration) * 600) / 10 : 0, is_focused: f.isFocused !== false,
     start_time: new Date(startMs).toISOString(),
     end_time: new Date(Math.max(startMs + duration * 60000, f.startedAtMs ? 0 : new Date(s.end_time || 0).getTime())).toISOString()
   });
@@ -842,6 +870,7 @@ window.syncFromServer = async function (manual = false) {
       state.goals = {
         annual_books: Number(data.goals.annual_books || 24),
         daily_minutes: Number(data.goals.daily_minutes || 30),
+        gentle_defaults: Boolean(data.goals.gentle_defaults),
         config: normalizeGoalsConfig(data.goals)
       };
     }
@@ -1140,7 +1169,9 @@ function computeSpeeds(bookId = null) {
       .filter((b) => isAudioFormat(b.format) || isMagazineFormat(b.format) || isGraphicOrMangaBook(b))
       .map((b) => Number(b.id))
   );
-  const novelSessions = state.sessions.filter((s) => !excludedFromGlobalSpeedIds.has(Number(s.book_id)));
+  // Seules les sessions chronométrées mesurent une vitesse (une lecture « Marque-page » n'a pas de durée)
+  const timed = state.sessions.filter((s) => Number(s.duration_minutes) > 0);
+  const novelSessions = timed.filter((s) => !excludedFromGlobalSpeedIds.has(Number(s.book_id)));
   const focusAll = novelSessions.filter((s) => s.is_focused !== false);
   const chillAll = novelSessions.filter((s) => s.is_focused === false);
 
@@ -1157,7 +1188,7 @@ function computeSpeeds(bookId = null) {
   let bookChillSpeed = 0;
   let graphic = false;
   if (bookId && !audioBookIds.has(Number(bookId))) {
-    const thisBook = state.sessions.filter((s) => Number(s.book_id) === Number(bookId));
+    const thisBook = timed.filter((s) => Number(s.book_id) === Number(bookId));
     bookFocusSpeed = calc(thisBook.filter((s) => s.is_focused !== false));
     bookChillSpeed = calc(thisBook.filter((s) => s.is_focused === false));
     graphic = isGraphicOrMangaBook(state.books.find((b) => Number(b.id) === Number(bookId)));
@@ -1508,12 +1539,15 @@ function computeMagazineReleaseStatus(book) {
 
 function getGoalsConfig() {
   if (!state.goals || !state.goals.config) {
+    const gentle = Boolean(state.goals && state.goals.gentle_defaults);
     state.goals = {
       annual_books: Number((state.goals && state.goals.annual_books) || 24),
       daily_minutes: Number((state.goals && state.goals.daily_minutes) || 30),
+      gentle_defaults: gentle,
       config: createDefaultGoalsConfig(
         Number((state.goals && state.goals.annual_books) || 24),
-        Number((state.goals && state.goals.daily_minutes) || 30)
+        Number((state.goals && state.goals.daily_minutes) || 30),
+        gentle
       )
     };
   }
@@ -1534,10 +1568,8 @@ function computeReadingStreakAndGoals() {
   const todayKey = localDateKey(today);
   const currentYear = today.getFullYear();
 
+  // Toute session compte comme jour lu, y compris une lecture déclarée sans durée ni page (« Marque-page »)
   for (const s of state.sessions) {
-    const mins = Number(s.duration_minutes || 0);
-    const pages = Number(s.pages_read || 0);
-    if (mins <= 0 && pages <= 0) continue;
     const dk = localDateKey(s.start_time);
     if (dk) activeDaySet.add(dk);
   }
@@ -1857,7 +1889,7 @@ function renderStreakGoalsBannerHtml(expanded = false) {
   const anim = streakVal > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : "";
   const status = isWeekly
     ? `Cette semaine ${sg.thisWeekDays}/${sg.weeklyTarget} j. · record ${sg.bestWeeklyStreak} sem.`
-    : `${sg.readToday ? "Entretenue aujourd'hui" : "À entretenir aujourd'hui"} · record ${sg.bestStreak} j.`;
+    : `${sg.readToday ? "Entretenue aujourd'hui" : "Pas encore lu aujourd'hui"} · record ${sg.bestStreak} j.`;
   const nextTier = g.tier.next ? `encore ${g.tier.remaining} pour « ${g.tier.next.name} »` : "palier maximal";
   const ringR = 19, ringC = 2 * Math.PI * ringR;
 

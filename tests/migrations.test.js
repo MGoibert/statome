@@ -40,6 +40,13 @@ test("migration d'une base existante : données conservées, orphelins nettoyés
   assert.equal((await neon.query("SELECT COUNT(*) AS c FROM reading_sessions"))[0].c, "0");
 });
 
+test("migration 13 : les comptes existants gardent leurs réglages, les nouveaux ont les défauts apaisés", async () => {
+  const before = await neon.query("SELECT gentle_defaults FROM users ORDER BY id");
+  assert.ok(before.length > 0 && before.every((u) => u.gentle_defaults === "f"), JSON.stringify(before));
+  await neon.query("INSERT INTO users (email, password_hash) VALUES ('nouveau@x.fr', 'a:b')");
+  assert.equal((await neon.query("SELECT gentle_defaults FROM users WHERE email = 'nouveau@x.fr'"))[0].gentle_defaults, "t");
+});
+
 test("les migrations sont idempotentes", async () => {
   await neon.query("DELETE FROM schema_migrations");
   const { MIGRATIONS } = await import("../api/migrations.js");

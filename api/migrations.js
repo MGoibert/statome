@@ -324,6 +324,16 @@ export const MIGRATIONS = [
       // Première fois où le compte a été vu utiliser l'app installée sur un écran d'accueil
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS installed_at TIMESTAMPTZ"
     ]
+  },
+  {
+    version: 13,
+    name: "gentle_goal_defaults",
+    statements: [
+      // Réglages par défaut apaisés (série Cosy, 3 jours / semaine) : uniquement pour les comptes créés après cette version.
+      // Les comptes existants gardent FALSE, puis la valeur par défaut passe à TRUE pour les nouveaux.
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS gentle_defaults BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE users ALTER COLUMN gentle_defaults SET DEFAULT TRUE"
+    ]
   }
 ];
 

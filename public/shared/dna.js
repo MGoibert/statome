@@ -331,12 +331,17 @@
       books: finished.length, needBooks: MIN_BOOKS,
       hours: Math.round(totalHours * 10) / 10, needHours: MIN_HOURS
     };
-    const ready = finished.length >= MIN_BOOKS && totalHours >= MIN_HOURS;
+    // L'archétype se dévoile dès 3 œuvres terminées, avec ou sans chrono. Les archétypes liés à l'heure
+    // ou au week-end exigent, eux, assez de temps chronométré pour être fiables (MIN_HOURS).
+    const ready = finished.length >= MIN_BOOKS;
+    const enoughTime = totalHours >= MIN_HOURS;
 
     // ---------- Mesures ----------
     const m = {};
     m.sessionCount = sessions.length;
-    m.avgSessionMin = sessions.length > 0 ? Math.round((ctx.totalMinutes || 0) / sessions.length) : 0;
+    // Durée moyenne : sur les seules sessions chronométrées (une lecture « Marque-page » n'a pas de durée)
+    const timedCount = sessions.filter((s) => Number(s.duration_minutes) > 0).length;
+    m.avgSessionMin = timedCount > 0 ? Math.round((ctx.totalMinutes || 0) / timedCount) : 0;
 
     const days30 = new Set();
     const since30 = now.getTime() - 30 * DAY;
@@ -440,13 +445,13 @@
       id: "night", emoji: "🌙", title: "Noctambule immersif",
       tagline: "Quand la maison s'endort, tu ouvres ton livre.",
       fact: `${peak.pct} % de ton temps de lecture se passe entre 22 h et 5 h.`,
-      score: peak.id === "night" ? score(peak.pct, 30, 70) : 0
+      score: enoughTime && peak.id === "night" ? score(peak.pct, 30, 70) : 0
     });
     add({
       id: "dawn", emoji: "🌅", title: "Lecteur de l'aube",
       tagline: "Tu démarres tes journées un livre à la main, avant le tumulte.",
       fact: `${peak.pct} % de ta lecture a lieu entre 5 h et 11 h.`,
-      score: peak.id === "morning" ? score(peak.pct, 28, 65) : 0
+      score: enoughTime && peak.id === "morning" ? score(peak.pct, 28, 65) : 0
     });
     add({
       id: "sagas", emoji: "🐉", title: "Dévoreur de sagas",
@@ -470,18 +475,18 @@
       id: "weekend", emoji: "🛋️", title: "Marathonien du week-end",
       tagline: "Tu profites de tes week-ends pour enchaîner de longues sessions.",
       fact: `${weekendPct} % de ton temps de lecture tombe un samedi ou un dimanche.`,
-      score: score(weekendPct, 45, 80)
+      score: enoughTime ? score(weekendPct, 45, 80) : 0
     });
     add({
       id: "focus", emoji: "🎯", title: "Lecteur chirurgical",
       tagline: "Des sessions concentrées et intenses, où chaque minute compte.",
-      fact: `${focusPct} % de tes sessions sont en mode Focus.`,
+      fact: `${focusPct} % de ton temps chronométré est une lecture continue.`,
       score: (ctx.totalMinutes || 0) >= 120 ? score(focusPct, 80, 100) : 0
     });
     add({
       id: "nomad", emoji: "🚆", title: "Lecteur nomade",
       tagline: "Tu lis par petits morceaux : transports, salles d'attente, pauses.",
-      fact: `${100 - focusPct} % de tes sessions se font en mode Détente, avec ${m.avgSessionMin} min en moyenne par session.`,
+      fact: `${100 - focusPct} % de ton temps chronométré est une lecture fragmentée, avec ${m.avgSessionMin} min en moyenne par session.`,
       score: (ctx.totalMinutes || 0) >= 120 && sessions.length >= 8 ? score(100 - focusPct, 45, 85) : 0
     });
     add({
@@ -566,7 +571,7 @@
       archetype = {
         id: "building", emoji: "🌱", title: "Profil en construction",
         desc: "Ton archétype se révélera avec quelques lectures de plus.",
-        long: `Encore ${Math.max(0, MIN_BOOKS - finished.length)} livre(s) terminé(s) et ${Math.max(0, Math.ceil(MIN_HOURS - totalHours))} h de lecture enregistrée pour dévoiler ton archétype. En attendant, voici déjà ce que tes premières lectures disent de toi.`
+        long: `Encore ${Math.max(0, MIN_BOOKS - finished.length)} livre(s) terminé(s) pour dévoiler ton archétype. En attendant, voici déjà ce que tes premières lectures disent de toi.`
       };
     } else {
       const main = cands[0] || fallback;
@@ -589,7 +594,9 @@
         : "";
       portrait.push({
         emoji: "⏱️", title: "Ton rythme",
-        text: `${m.avgSessionMin} min par session en moyenne, ${plural(m.readingDays30, "jour lu", "jours lus")} sur les 30 derniers${perMonth}.`
+        text: m.avgSessionMin > 0
+          ? `${m.avgSessionMin} min par session en moyenne, ${plural(m.readingDays30, "jour lu", "jours lus")} sur les 30 derniers${perMonth}.`
+          : `${plural(m.readingDays30, "jour lu", "jours lus")} sur les 30 derniers${perMonth}.`
       });
     }
     if ((ctx.totalMinutes || 0) > 0 && peak.label) {
@@ -629,18 +636,18 @@
     }
     if ((ctx.speedPph || 0) > 0) {
       const speed = ctx.speedPph >= 55 ? "rapide" : (ctx.speedPph <= 30 ? "posée" : "régulière");
-      portrait.push({ emoji: "🚀", title: "Ta vitesse", text: `${Math.round(ctx.speedPph)} pages par heure en Focus : une lecture ${speed}.` });
+      portrait.push({ emoji: "🚀", title: "Ta vitesse", text: `${Math.round(ctx.speedPph)} pages par heure : une lecture ${speed}.` });
     }
 
     // ---------- Prochain défi (une seule suggestion, la plus utile) ----------
     let nextStep = "";
     if (!ready) {
-      nextStep = "Enregistre tes sessions avec le chrono et note tes livres terminés : ton profil gagnera en précision à chaque lecture.";
+      nextStep = "Note tes lectures (marque-page ou chrono) et tes livres terminés : ton profil gagnera en précision à chaque lecture.";
     } else if (m.genreDistinct <= 2 && finished.length >= 5) {
       nextStep = `Tu restes surtout dans ${m.topGenre || "un seul genre"} : essaie un genre voisin pour élargir ton horizon.`;
     } else if (m.readingDays30 < 8) {
-      nextStep = "Vise 10 minutes de lecture par jour : une petite série quotidienne change vite le rythme d'une année.";
-    } else if (m.share.audio === 0 && m.avgSessionMin < 25) {
+      nextStep = "Glisse une petite lecture dans la plupart de tes journées : la régularité change vite le rythme d'une année.";
+    } else if (m.share.audio === 0 && m.avgSessionMin > 0 && m.avgSessionMin < 25) {
       nextStep = "Tes sessions sont courtes : un livre audio pourrait transformer tes trajets en temps de lecture.";
     } else if (m.ratedCount < Math.ceil(finished.length / 2)) {
       nextStep = "Note tes livres terminés (même rapidement) : ton ADN deviendra bien plus précis, notamment sur ce qui te fait vibrer.";
@@ -656,7 +663,7 @@
   /**
    * Profil ADN à fenêtre roulante adaptative (zéro réglage pour le lecteur) :
    * essaie 30 j → 60 j → 90 j → 180 j → 365 j → Depuis tes débuts,
-   * et retient la plus courte fenêtre contenant au moins 3 œuvres terminées et 3 h de lecture.
+   * et retient la plus courte fenêtre contenant au moins 3 œuvres terminées (avec ou sans chrono).
    * Les gros lecteurs (5+ livres sur 30 j) débloquent naturellement les archétypes plus fins en bonus.
    */
   function buildAdaptiveProfile(ctx) {

@@ -62,7 +62,11 @@ test("succès : déblocage selon les vraies données", () => {
   assert.equal(a.scribe.value, 3);
   assert.equal(a.globe.value, 2);
   assert.ok(G.achievements({ books: [], sessions: [] }).every((x) => !x.unlocked), "rien n'est débloqué sans données");
-  assert.ok(G.achievements({}).length >= 20);
+  assert.ok(G.achievements({ sessions }).length >= 20);
+  // Sans aucune session chronométrée : les succès de durée et d'horaire sont masqués
+  const ids = G.achievements({}).map((x) => x.id);
+  for (const id of ["marathon", "night_owl", "early_bird", "hours_10", "hours_50", "hours_100", "speed"]) assert.ok(!ids.includes(id), id);
+  assert.ok(ids.includes("first_session") && ids.includes("streak_3"));
 });
 
 test("quêtes du mois : 3 quêtes stables, progression réelle, nouveau tirage le mois suivant", () => {

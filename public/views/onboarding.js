@@ -71,11 +71,11 @@ function onboardingSteps() {
       actions: [["Ajouter", "window.switchTab('add')"], ["Importer", "window.openCsvImportModal()"]]
     },
     {
-      done: state.sessions.length > 0, title: "Fais une première session", hint: "Quelques pages suffisent, en Focus ou en Détente",
+      done: state.sessions.length > 0, title: "Enregistre ta première lecture", hint: "Avec Marque-page ou le chrono",
       actions: state.books.length > 0 ? [["Lire", "window.startFirstSession()"]] : []
     },
     {
-      done: state.goalsChosen === true, title: "Choisis un objectif", hint: "Quelques minutes par jour, modifiable à tout moment",
+      done: state.goalsChosen === true, title: "Choisis un objectif", hint: "Combien de livres cette année ? Modifiable à tout moment",
       actions: [["Choisir", "window.chooseFirstGoal()"]]
     }
   ];
@@ -130,7 +130,7 @@ window.startFirstSession = function () {
   if (current) {
     state.selectedBookId = current.id;
     window.switchTab("reading");
-    document.querySelector("#view-reading .book-hero")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.querySelector("#view-reading .log-choices, #view-reading .book-hero")?.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
   const next = state.books.find((b) => normalizeBookStatus(b.status) === "Bibliothèque") || null;
@@ -140,16 +140,16 @@ window.startFirstSession = function () {
 
 window.chooseFirstGoal = async function () {
   const asked = await promptDialog("Un repère, pas une obligation. Tu pourras le changer dans « Objectifs ».", {
-    title: "Combien de minutes de lecture par jour ?", label: "Minutes par jour", type: "number", value: "20"
+    title: "Combien de livres aimerais-tu lire cette année ?", label: "Livres cette année", type: "number", value: "12"
   });
   if (asked === null) return;
-  const minutes = parseInt(asked, 10);
-  if (!(minutes >= 5 && minutes <= 600)) return toast("Choisis entre 5 et 600 minutes.", "error");
+  const books = parseInt(asked, 10);
+  if (!(books >= 1 && books <= 500)) return toast("Choisis entre 1 et 500 livres.", "error");
   const cfg = getGoalsConfig();
-  const daily = cfg.items.find((x) => x.metric === "minutes" && x.period === "day");
-  if (daily) Object.assign(daily, { target: minutes, enabled: true, pinned: true });
+  const yearly = cfg.items.find((x) => x.metric === "books" && x.period === "year");
+  if (yearly) Object.assign(yearly, { target: books, enabled: true, pinned: true });
   await window.saveGoalsConfigToServer(false);
-  toast(`Objectif : ${minutes} minutes par jour.`, "success");
+  toast(`Objectif : ${books} livre${books > 1 ? "s" : ""} cette année.`, "success");
 };
 
 /** Note côté serveur que ce compte utilise l'app installée (une seule fois par appareil). */

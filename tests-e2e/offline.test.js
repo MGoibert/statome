@@ -166,15 +166,14 @@ test("session refusée par le serveur : la progression affichée revient à cell
     window.fetch = (u, i) => (String(u).includes("action=add_session")
       ? Promise.resolve(new Response(JSON.stringify({ ok: false, error: "Livre introuvable." }), { status: 404, headers: { "Content-Type": "application/json" } }))
       : realFetch(u, i));
-    window.openManualSessionModal(b.id);
-    document.getElementById("m-sess-start").value = String(serverPage);
-    document.getElementById("m-sess-end").value = String(serverPage + 33);
-    document.getElementById("m-sess-dur").value = "20";
-    await window.saveManualSession(b.id);
+    window.openBookmarkSheet(b.id);
+    document.getElementById("bm-page").value = String(serverPage + 33);
+    document.getElementById("bm-dur").value = "20";
+    await window.saveBookmark(b.id);
     await new Promise((res) => setTimeout(res, 500));
     window.fetch = realFetch;
     const local = window.state.books.find((x) => x.id === b.id).current_page;
-    return { serverPage, local, sessionsGhost: window.state.sessions.some((s) => s.pending && s.client_uuid && Number(s.end_page) === serverPage + 33) };
+    return { serverPage, local, sessionsGhost: window.state.sessions.some((s) => s.pending && s.client_uuid && Number(s.end_page) > serverPage) };
   });
   assert.equal(r.local, r.serverPage, "pas de progression fantôme");
   assert.equal(r.sessionsGhost, false);

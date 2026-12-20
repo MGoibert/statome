@@ -84,9 +84,12 @@
     const sessions = ctx.sessions || [];
     const finished = books.filter((b) => b.status === "Terminé");
     const totalMinutes = sessions.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
+    // Lecture « Marque-page » (sans durée) : son heure est neutre, elle ne compte ni pour la nuit ni pour le matin
+    const timed = sessions.filter((s) => Number(s.duration_minutes) > 0);
 
     const hourOf = (s) => new Date(s.start_time).getHours();
     const valid = sessions.filter((s) => !isNaN(new Date(s.start_time).getTime()));
+    const validTimed = valid.filter((s) => Number(s.duration_minutes) > 0);
     const pagesByDay = {};
     for (const s of valid) {
       const d = new Date(s.start_time);
@@ -102,7 +105,7 @@
     const notes = (ctx.notesCount || 0);
 
     const defs = [
-      ["first_session", "🌱", "Première page", "Enregistrer ta première session de lecture", sessions.length, 1],
+      ["first_session", "🌱", "Première page", "Noter ta première lecture", sessions.length, 1],
       ["first_book", "📕", "Premier livre", "Terminer un livre", finished.length, 1],
       ["books_5", "📚", "Petite pile", "Terminer 5 livres", finished.length, 5],
       ["books_10", "🏅", "Dix et plus", "Terminer 10 livres", finished.length, 10],
@@ -112,8 +115,8 @@
       ["streak_30", "🌋", "Volcan", "30 jours de lecture d'affilée", ctx.bestStreak || 0, 30],
       ["cosy_4", "🌔", "Lune montante", "4 semaines cosy de suite", ctx.bestWeeklyStreak || 0, 4],
       ["marathon", "⏱️", "Marathon", "Une session de 2 h ou plus", longest, 120],
-      ["night_owl", "🦉", "Chouette de nuit", "Lire après 23 h", valid.filter((s) => hourOf(s) >= 23 || hourOf(s) < 4).length, 1],
-      ["early_bird", "🌅", "Lève-tôt", "Lire avant 7 h", valid.filter((s) => hourOf(s) >= 5 && hourOf(s) < 7).length, 1],
+      ["night_owl", "🦉", "Chouette de nuit", "Lire après 23 h", validTimed.filter((s) => hourOf(s) >= 23 || hourOf(s) < 4).length, 1],
+      ["early_bird", "🌅", "Lève-tôt", "Lire avant 7 h", validTimed.filter((s) => hourOf(s) >= 5 && hourOf(s) < 7).length, 1],
       ["page_day", "📖", "Journée fleuve", "100 pages en un seul jour", bestPagesDay, 100],
       ["hours_10", "⌛", "10 heures", "10 heures de lecture au total", Math.floor(totalMinutes / 60), 10],
       ["hours_50", "⏳", "50 heures", "50 heures de lecture au total", Math.floor(totalMinutes / 60), 50],
@@ -123,12 +126,18 @@
       ["pave", "🧱", "Terrasseur de pavés", "Terminer un livre de 800 pages ou plus", biggest, 800],
       ["critic", "⭐", "Critique", "Noter 10 livres terminés", rated, 10],
       ["scribe", "✍️", "Scribe", "Écrire 10 notes ou citations", notes, 10],
-      ["speed", "🚀", "Lecture éclair", "Atteindre 60 pages par heure en Focus", Math.round(ctx.speedPph || 0), 60]
+      ["speed", "🚀", "Lecture éclair", "Atteindre 60 pages par heure", Math.round(ctx.speedPph || 0), 60]
     ];
-    return defs.map(([id, emoji, name, desc, value, target]) => ({
+    // Sans aucune session chronométrée, les succès de durée et d'horaire sont masqués (ils seraient inatteignables)
+    return defs.filter(([id]) => timed.length > 0 || !TIMED_ACHIEVEMENTS.has(id)).map(([id, emoji, name, desc, value, target]) => ({
       id, emoji, name, desc, value: Math.min(value, target), target, unlocked: value >= target
     }));
   }
+
+  /** Succès et quêtes qui supposent le chrono (durée ou heure réelle de lecture). */
+  const TIMED_ACHIEVEMENTS = new Set(["marathon", "night_owl", "early_bird", "hours_10", "hours_50", "hours_100", "speed"]);
+  const TIMED_QUESTS = new Set(["hours", "evening", "morning", "long"]);
+  const timedOnly = (list) => list.filter((s) => Number(s.duration_minutes) > 0);
 
 
   // ---------------------------------------------------------------- quêtes du mois
@@ -139,17 +148,17 @@
     { id: "days", emoji: "📅", name: "Rendez-vous réguliers", desc: (t) => `Lire ${t} jours différents ce mois-ci`, target: 12, xp: 60,
       value: (c) => new Set(c.monthSessions.map((s) => new Date(s.start_time).getDate())).size },
     { id: "hours", emoji: "⏱️", name: "Plein d'heures", desc: (t) => `Cumuler ${t} heures de lecture`, target: 10, xp: 70,
-      value: (c) => Math.floor(c.monthSessions.reduce((a, s) => a + Number(s.duration_minutes || 0), 0) / 60) },
+      value: (c) => Math.floor(timedOnly(c.monthSessions).reduce((a, s) => a + Number(s.duration_minutes || 0), 0) / 60) },
     { id: "pages", emoji: "📖", name: "Torrent de pages", desc: (t) => `Lire ${t} pages`, target: 600, xp: 60,
       value: (c) => c.monthSessions.reduce((a, s) => a + Number(s.pages_read || 0), 0) },
     { id: "finish2", emoji: "🏁", name: "Ligne d'arrivée", desc: (t) => `Terminer ${t} livres`, target: 2, xp: 80,
       value: (c) => c.monthFinished.length },
     { id: "evening", emoji: "🌙", name: "Lectures du soir", desc: (t) => `${t} sessions après 20 h`, target: 4, xp: 50,
-      value: (c) => c.monthSessions.filter((s) => new Date(s.start_time).getHours() >= 20).length },
+      value: (c) => timedOnly(c.monthSessions).filter((s) => new Date(s.start_time).getHours() >= 20).length },
     { id: "morning", emoji: "🌅", name: "Lectures du matin", desc: (t) => `${t} sessions avant 9 h`, target: 3, xp: 50,
-      value: (c) => c.monthSessions.filter((s) => { const h = new Date(s.start_time).getHours(); return h >= 4 && h < 9; }).length },
+      value: (c) => timedOnly(c.monthSessions).filter((s) => { const h = new Date(s.start_time).getHours(); return h >= 4 && h < 9; }).length },
     { id: "long", emoji: "🛋️", name: "Longue plongée", desc: (t) => `Une session d'au moins ${t} minutes`, target: 60, xp: 40,
-      value: (c) => Math.max(0, ...c.monthSessions.map((s) => Number(s.duration_minutes || 0))) },
+      value: (c) => Math.max(0, ...timedOnly(c.monthSessions).map((s) => Number(s.duration_minutes || 0))) },
     { id: "newgenre", emoji: "🧭", name: "Pas de côté", desc: () => "Terminer un livre d'un genre encore jamais terminé", target: 1, xp: 70,
       value: (c) => c.monthFinished.some((b) => (b.genres || []).some((g) => g && !c.pastGenres.has(g))) ? 1 : 0 },
     { id: "newcountry", emoji: "🌍", name: "Cap sur l'ailleurs", desc: () => "Terminer un livre d'un pays d'auteur encore jamais lu", target: 1, xp: 70,
@@ -169,6 +178,8 @@
     const picked = [];
     for (const q of pool) {
       if (picked.length === 3) break;
+      // Même mélange pour tout le monde ; sans chrono, les quêtes de durée ou d'horaire sont sautées
+      if (c.hasTimed === false && TIMED_QUESTS.has(q.id)) continue;
       if (picked.some((p) => p.id.startsWith("new") && q.id.startsWith("new"))) continue; // pas deux « nouveauté »
       picked.push(q);
     }
@@ -195,6 +206,7 @@
     const inMonth = (b) => monthKeyOf(b.finished_at) === key;
     const before = finished.filter((b) => !inMonth(b) && new Date(b.finished_at) < new Date(now.getFullYear(), now.getMonth(), 1));
     return buildQuests({
+      hasTimed: sessions.some((s) => Number(s.duration_minutes) > 0),
       monthSessions: sessions.filter((s) => monthKeyOf(s.start_time) === key),
       monthFinished: finished.filter(inMonth),
       pastGenres: new Set(before.flatMap((b) => b.genres || [])),
@@ -230,6 +242,7 @@
       if (new Date(b.finished_at) <= now && i < first) first = i;
     }
     if (first === Infinity) return 0;
+    const hasTimed = (ctx.sessions || []).some((s) => Number(s.duration_minutes) > 0);
     const pastGenres = new Set();
     const pastCountries = new Set();
     let total = 0;
@@ -237,6 +250,7 @@
       const y = Math.floor(i / 12), m = i % 12;
       const monthFinished = finishedBy.get(i) || [];
       total += buildQuests({
+        hasTimed,
         monthSessions: sessionsBy.get(i) || [],
         monthFinished,
         pastGenres: new Set(pastGenres),

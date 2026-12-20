@@ -93,6 +93,18 @@ const limitReached = (table) => ({
   data: { ok: false, error: `Limite atteinte : ${LIMITS[table].toLocaleString("fr-FR")} ${LIMIT_LABELS[table]} par compte. Écris-nous si tu as besoin de plus.` }
 });
 // Actions qui interrogent des services externes (Google Books, Apple, Open Library, BnF) : plafonnées par compte
+/**
+ * Durée d'une session en minutes : 0 exact (lecture déclarée sans chrono) est conservé ;
+ * sinon entre 0,5 et 24 h. Une valeur absente ou illisible prend `fallback`.
+ */
+function sessionDuration(raw, fallback) {
+  if (raw === 0 || raw === "0") return 0;
+  const n = Number(raw);
+  const v = Number.isFinite(n) && n > 0 ? n : Number(fallback);
+  if (!(v > 0)) return 0;
+  return Math.min(24 * 60, Math.max(0.5, v));
+}
+
 const EXTERNAL_ACTIONS = new Set(["quick_autocomplete", "enrich_book", "saga_volumes", "fetch_book_summary"]);
 const EXTERNAL_PER_HOUR = 600;
 
@@ -253,7 +265,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       neonQuery(connStr, "SELECT * FROM reading_sessions WHERE user_id = $1 ORDER BY start_time DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM book_notes WHERE user_id = $1 ORDER BY page_number ASC NULLS LAST, created_at DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM active_timer WHERE id = $1 OR user_id = $1 ORDER BY updated_at DESC LIMIT 1", [userId]).catch(() => []),
-      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs, email_opt_in FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => []),
+      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs, email_opt_in, gentle_defaults FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => []),
       loadVolumesByBook(connStr, userId),
       // Mesure du retour : un point par jour d'ouverture (jamais bloquant)
       neonQuery(connStr, "INSERT INTO user_activity_days (user_id, day) VALUES ($1, (NOW() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING", [userId]).catch(() => [])
@@ -280,7 +292,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const goals = {
       annual_books: Number(uRow.annual_books_goal || 24),
       daily_minutes: Number(uRow.daily_minutes_goal || 30),
-      config: goalsConfig
+      config: goalsConfig,
+      // Compte créé après la migration 13 : réglages par défaut apaisés tant qu'il n'a rien enregistré
+      gentle_defaults: pgBool(uRow.gentle_defaults)
     };
 
     const books = rawBooks.map((row) => ({ ...normalizeBook(row), magazine_issues: volumesByBook[Number(row.id)] || [] }));
@@ -403,7 +417,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     if (await overLimit(connStr, "reading_sessions", userId)) return limitReached("reading_sessions");
     const startPage = clampInt(body.start_page, 0, 1000000, 0);
     const endPage = clampInt(body.end_page === undefined || body.end_page === null || body.end_page === "" ? startPage : body.end_page, 0, 1000000, startPage);
-    const durationMin = Math.min(24 * 60, Math.max(Number(body.duration_minutes || 1), 0.5));
+    // « Marque-page » : une lecture déclarée sans durée (0) compte comme jour lu, jamais dans les vitesses ni les durées
+    const durationMin = sessionDuration(body.duration_minutes, 1);
     const pagesRead = Math.max(endPage - startPage, 0);
     const pagesPerHour = durationMin > 0 ? (pagesRead / durationMin) * 60.0 : 0.0;
     // Heure réelle de DÉBUT de la session (envoyée par l'appareil), bornée à l'année écoulée
@@ -416,7 +431,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     // Fin réelle (dernière pause) si l'appareil l'envoie ; jamais avant « début + durée », jamais dans le futur
     const requestedEnd = new Date(body.ended_at || 0).getTime();
     const minEndMs = startMs + durationMin * 60000;
-    const endMs = isNaN(requestedEnd) || !body.ended_at ? minEndMs : Math.max(minEndMs, Math.min(nowMs, requestedEnd));
+    const endMs = durationMin === 0 || isNaN(requestedEnd) || !body.ended_at ? minEndMs : Math.max(minEndMs, Math.min(nowMs, requestedEnd));
     const endIso = new Date(endMs).toISOString();
     const clientUuid = body.client_uuid ? String(body.client_uuid).slice(0, 64) : null;
     const { isWeekend, localDateStr } = computeLocalDayInfo(startIso, body.tz_offset_min);
@@ -491,7 +506,9 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const num = (v, fallback) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? fallback : Number(v));
     const startPage = clampInt(num(body.start_page, Number(cur.start_page || 0)), 0, 1000000, 0);
     const endPage = Math.max(startPage, clampInt(num(body.end_page, Number(cur.end_page || 0)), 0, 1000000, startPage));
-    const durationMin = Math.min(24 * 60, Math.max(0.5, num(body.duration_minutes, Number(cur.duration_minutes || 1))));
+    const durationMin = body.duration_minutes === undefined || body.duration_minutes === null || body.duration_minutes === ""
+      ? sessionDuration(cur.duration_minutes === null || cur.duration_minutes === undefined ? 1 : cur.duration_minutes, 1)
+      : sessionDuration(body.duration_minutes, Number(cur.duration_minutes || 1));
     const nowMs = Date.now();
     const reqStart = body.started_at ? new Date(body.started_at).getTime() : new Date(cur.start_time).getTime();
     const startMs = isNaN(reqStart) ? new Date(cur.start_time).getTime() : Math.min(nowMs, Math.max(nowMs - 366 * 86400000, reqStart));
@@ -509,7 +526,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
          pages_read = $6, pages_per_hour = $7, is_weekend = $8, is_focused = $9
        WHERE id = $10 AND user_id = $11`,
       [startIso, new Date(endMs).toISOString(), durationMin, startPage, endPage,
-        pagesRead, (pagesRead / durationMin) * 60, isWeekend, isFocused, Number(cur.id), userId]
+        pagesRead, durationMin > 0 ? (pagesRead / durationMin) * 60 : 0, isWeekend, isFocused, Number(cur.id), userId]
     );
     return { status: 200, data: { ok: true } };
   }
@@ -921,13 +938,13 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       if (rows.length === 0) continue;
       const payload = rows.map((x) => {
         const start = new Date(x.start_time);
-        const dur = Math.max(0.5, num(x.duration_minutes) || 0.5);
+        const dur = sessionDuration(x.duration_minutes, 0.5);
         const day = computeLocalDayInfo(start.toISOString(), body.tz_offset_min);
         return {
           book_id: idMap[String(x.book_id)], start_time: start.toISOString(),
           end_time: new Date(start.getTime() + dur * 60000).toISOString(), duration_minutes: dur,
           start_page: num(x.start_page) || 0, end_page: num(x.end_page) || 0, pages_read: num(x.pages_read) || 0,
-          pages_per_hour: num(x.pages_per_hour) || 0, is_weekend: day.isWeekend, is_focused: x.is_focused !== false,
+          pages_per_hour: dur > 0 ? num(x.pages_per_hour) || 0 : 0, is_weekend: day.isWeekend, is_focused: x.is_focused !== false,
           client_uuid: `restore-${x.client_uuid || x.id}`, volume_key: text(x.volume_key, 80)
         };
       });

@@ -2513,3 +2513,48 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .install-steps { margin: 8px 0 0; padding-left: 20px; font-size: 0.86rem; line-height: 1.6; }
 .install-steps svg { vertical-align: -3px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Écran Lecture : deux façons de noter sa lecture (Marque-page sans chrono, ou Chrono) */
+.log-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.log-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+  padding: 14px 13px; min-height: 112px; border-radius: 14px; cursor: pointer;
+  background: rgba(30, 41, 59, 0.75); border: 1px solid var(--border); color: var(--text);
+  font: inherit; transition: border-color 0.15s ease, transform 0.1s ease;
+}
+.log-choice:hover { border-color: rgba(129, 140, 248, 0.6); }
+.log-choice:active { transform: scale(0.98); }
+.log-choice:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; }
+.log-choice-icon { color: var(--primary-light); margin-bottom: 4px; display: inline-flex; }
+.log-choice:first-child .log-choice-icon { color: #F59E0B; }
+.log-choice-title { font-weight: 800; font-size: 1rem; }
+.log-choice-sub { font-size: 0.76rem; color: var(--muted); line-height: 1.35; }
+
+/* Chrono actif : une seule option, cochable */
+.fragment-pill {
+  display: inline-flex; align-items: center; gap: 5px; margin: 10px auto 0; padding: 6px 13px;
+  border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted);
+  font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; min-height: 32px;
+}
+.fragment-pill.on { color: #FCD34D; border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.12); }
+.fragment-hint { font-size: 0.72rem; color: var(--muted); margin-top: 5px; }
+.timer-card .timer-controls { margin-top: 14px; }
+.zen-actions.zen-actions-3 { grid-template-columns: repeat(3, 1fr); }
+
+/* Feuille « Tu as lu ? » */
+.bm-book { font-size: 0.85rem; color: var(--muted); margin: 2px 0 6px; }
+.bm-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; font-size: 0.86rem; margin: 14px 0 7px; }
+.bm-optional { font-weight: 500; font-size: 0.74rem; color: var(--muted); }
+.bm-switch { margin-left: auto; display: inline-flex; gap: 4px; }
+.bm-switch .pill { padding: 3px 9px; font-size: 0.74rem; }
+.bm-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.bm-days .pill { min-height: 38px; padding: 7px 14px; }
+#bm-other-date { margin-top: 8px; max-width: 220px; }
+.bm-where { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.bm-where input { width: 96px !important; max-width: 96px; text-align: center; font-size: 1.05rem; font-weight: 700; }
+.bm-unit { color: var(--muted); font-size: 0.86rem; }
+.bm-more { margin-top: 14px; font-size: 0.84rem; }
+.bm-more summary { cursor: pointer; color: var(--primary-light); font-weight: 600; min-height: 32px; display: flex; align-items: center; gap: 8px; }
+.bm-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 0.82rem; cursor: pointer; }
+.bm-check input { width: auto !important; margin: 3px 0 0; }
+.bm-check small { color: var(--muted); }

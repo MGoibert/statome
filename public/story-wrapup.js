@@ -336,12 +336,13 @@
         const x = pad + (idx % 7) * (cw + gap);
         const y = y0 + Math.floor(idx / 7) * (ch + gap);
         const mins = (w.dayMinutes || {})[key] || 0;
+        const read = Boolean((w.dayRead || {})[key]);
         const url = dayCovers[key];
-        // Case teintée selon le temps lu ce jour-là ; petite couverture du livre lu
-        const a = mins > 0 ? 0.25 + 0.55 * Math.min(1, mins / maxMin) : 0;
-        card(ctx, x, y, cw, ch, { r: 14, fill: mins > 0 ? `rgba(45,212,191,${a})` : "rgba(255,255,255,0.045)", stroke: mins > 0 ? "rgba(94,234,212,0.7)" : "rgba(255,255,255,0.07)" });
-        if (mins > 0 && url && imgs[url]) cover(ctx, imgs[url], x + cw - 50, y + ch - 70, 40, 60, 6, "", 0);
-        text(ctx, String(d), x + 12, y + 31, { size: 24, weight: 800, color: mins > 0 ? "#FFFFFF" : "#64748B" });
+        // Case teintée selon le temps lu ce jour-là (teinte fixe pour une lecture notée sans chrono) ; petite couverture du livre lu
+        const a = mins > 0 ? 0.25 + 0.55 * Math.min(1, mins / maxMin) : 0.45;
+        card(ctx, x, y, cw, ch, { r: 14, fill: read ? `rgba(45,212,191,${a})` : "rgba(255,255,255,0.045)", stroke: read ? "rgba(94,234,212,0.7)" : "rgba(255,255,255,0.07)" });
+        if (read && url && imgs[url]) cover(ctx, imgs[url], x + cw - 50, y + ch - 70, 40, 60, 6, "", 0);
+        text(ctx, String(d), x + 12, y + 31, { size: 24, weight: 800, color: read ? "#FFFFFF" : "#64748B" });
         if (mins > 0) text(ctx, `${Math.round(mins)}'`, x + 12, y + ch - 14, { size: 20, weight: 700, color: "rgba(255,255,255,0.85)" });
       }
     } else {
@@ -366,7 +367,7 @@
       text(ctx, "Livres terminés par mois", W / 2, 400, { size: 28, weight: 700, color: "#94A3B8", align: "center" });
     }
 
-    if (!w.chrono) { footer(ctx, t, logo, w.label); return canvas; } // sans chrono : ni série, ni jours, ni sessions
+    if (!w.tracked) { footer(ctx, t, logo, w.label); return canvas; } // aucune lecture notée : ni série, ni jours, ni sessions
     const topY = w.mode === "month" ? 1030 : 1075;
     // Série et jours actifs
     const half = (W - 140 - 28) / 2;
@@ -399,7 +400,7 @@
     // Petites stats
     const stats = [
       w.avgSessionMin > 0 ? { v: `${w.avgSessionMin} min`, l: "par session" } : null,
-      w.speedPph > 0 ? { v: `${w.speedPph} p/h`, l: "en Focus" } : null,
+      w.speedPph > 0 ? { v: `${w.speedPph} p/h`, l: "de vitesse" } : null,
       w.peakSlot ? { v: w.peakSlot.label, l: `${w.peakSlot.pct} % du temps` } : null
     ].filter(Boolean);
     const sy = wy + 275;
@@ -724,11 +725,12 @@
         const x = pad + (ix % 7) * (cw + gap);
         const y = y0 + Math.floor(ix / 7) * (ch + gap);
         const mins = (w.dayMinutes || {})[key] || 0;
+        const read = Boolean((w.dayRead || {})[key]);
         const url = dayCovers[key];
-        const a = mins > 0 ? 0.25 + 0.55 * Math.min(1, mins / maxMin) : 0;
-        card(ctx, x, y, cw, ch, { r: 14, fill: mins > 0 ? `rgba(45,212,191,${a})` : "rgba(255,255,255,0.045)", stroke: mins > 0 ? "rgba(94,234,212,0.7)" : "rgba(255,255,255,0.07)" });
-        if (mins > 0 && url && imgs[url]) cover(ctx, imgs[url], x + cw - 40, y + ch - 60, 32, 48, 5, "", 0);
-        text(ctx, String(d), x + 11, y + 28, { size: 23, weight: 800, color: mins > 0 ? "#FFFFFF" : "#64748B" });
+        const a = mins > 0 ? 0.25 + 0.55 * Math.min(1, mins / maxMin) : 0.45;
+        card(ctx, x, y, cw, ch, { r: 14, fill: read ? `rgba(45,212,191,${a})` : "rgba(255,255,255,0.045)", stroke: read ? "rgba(94,234,212,0.7)" : "rgba(255,255,255,0.07)" });
+        if (read && url && imgs[url]) cover(ctx, imgs[url], x + cw - 40, y + ch - 60, 32, 48, 5, "", 0);
+        text(ctx, String(d), x + 11, y + 28, { size: 23, weight: 800, color: read ? "#FFFFFF" : "#64748B" });
         if (mins > 0) text(ctx, `${Math.round(mins)}'`, x + 11, y + ch - 12, { size: 19, weight: 700, color: "rgba(255,255,255,0.85)" });
       }
       endY = y0 + rows * (ch + gap) - gap;
@@ -754,7 +756,7 @@
       });
       endY = 860;
     }
-    if (!w.chrono) { footer(ctx, t, logo, w.label); return canvas; }
+    if (!w.tracked) { footer(ctx, t, logo, w.label); return canvas; }
     // Série et jours actifs
     const topY = endY + 34;
     const half = (W - 140 - 28) / 2;
@@ -791,7 +793,7 @@
     });
     const stats = [
       w.avgSessionMin > 0 ? { v: `${w.avgSessionMin} min`, l: "par session" } : null,
-      w.speedPph > 0 ? { v: `${w.speedPph} p/h`, l: "en Focus" } : null,
+      w.speedPph > 0 ? { v: `${w.speedPph} p/h`, l: "de vitesse" } : null,
       w.peakSlot ? { v: w.peakSlot.label, l: `${w.peakSlot.pct} % du temps` } : null
     ].filter(Boolean);
     const sy = wy + 500;
@@ -1033,7 +1035,7 @@
     const list = [
       { label: "1. Bilan", file: "1-bilan", make: (i, n) => postOverview(w, imgs, logo, i, n) },
       hasRhythm(w) ? { label: "2. Rythme", file: "2-rythme", make: (i, n) => postRhythm(w, imgs, logo, dayCovers, i, n) } : null,
-      w.chrono ? { label: "3. Habitudes", file: "3-habitudes", make: (i, n) => postHabits(w, imgs, logo, i, n) } : null,
+      w.tracked ? { label: "3. Habitudes", file: "3-habitudes", make: (i, n) => postHabits(w, imgs, logo, i, n) } : null,
       { label: "4. Univers", file: "4-univers", make: (i, n) => postUniverse(w, imgs, logo, i, n) },
       hasNuances(w) ? { label: "5. Nuances", file: "5-nuances", make: (i, n) => postNuances(w, imgs, logo, i, n) } : null,
       { label: "Temps forts", file: "temps-forts", make: (i, n) => postPodium(w, imgs, logo, archetype, i, n) },
@@ -1042,9 +1044,9 @@
     return list.map((s, i) => ({ label: s.label.replace(/^\d+\.\s*/, `${i + 1}. `), filename: `statome-${w.prefix}-${i + 1}-${s.file.replace(/^\d+-/, "")}-4x5.png`, canvas: s.make(i, list.length) }));
   }
 
-  /** La slide « Rythme » a quelque chose à montrer : un calendrier chronométré, ou les livres par mois de l'année. */
+  /** La slide « Rythme » a quelque chose à montrer : un calendrier des lectures notées, ou les livres par mois de l'année. */
   function hasRhythm(w) {
-    return w.chrono || w.mode === "year";
+    return w.tracked || w.mode === "year";
   }
 
   // ------------------------------------------------------------------ point d'entrée
@@ -1060,7 +1062,7 @@
     const w = window.STATOME_WRAPUP.compute({ books, sessions: st.sessions || [], mode, now, goals: st.goals, countTomes: !(st.goals && st.goals.config && st.goals.config.count_tomes === false) });
     if (!w.hasData) {
       window.closeModal();
-      toast(`Rien à raconter pour ${w.shortLabel} : lance le chrono ou termine un livre, puis reviens !`, "info", 5000);
+      toast(`Rien à raconter pour ${w.shortLabel} : note une lecture ou termine un livre, puis reviens !`, "info", 5000);
       return;
     }
 
@@ -1068,6 +1070,7 @@
     const coverOf = {};
     for (const b of st.books || []) coverOf[Number(b.id)] = b.cover_url || "";
     w.dayMinutes = {};
+    w.dayRead = {};
     const dayCovers = {};
     for (const s of st.sessions || []) {
       const d = new Date(s.start_time);
@@ -1075,6 +1078,7 @@
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       if (!key.startsWith(w.prefix)) continue;
       w.dayMinutes[key] = (w.dayMinutes[key] || 0) + Number(s.duration_minutes || 0);
+      w.dayRead[key] = true;
       const url = coverOf[Number(s.book_id)] || s.book_cover || "";
       if (url && !dayCovers[key]) dayCovers[key] = url;
     }

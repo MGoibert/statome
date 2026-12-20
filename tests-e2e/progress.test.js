@@ -23,7 +23,7 @@ test("progression affichée : heures pour un livre audio, tome en cours pour une
   assert.deepEqual(r.paper, { pct: 50, label: "150 / 300 p." });
 });
 
-test("session manuelle sur une série manga : rattachée au tome en cours", async () => {
+test("marque-page sur une série manga : rattaché au tome en cours", async () => {
   const { page, errors } = ctx;
   const r = await page.evaluate(async () => {
     const add = await window.apiCall("add_book", {
@@ -32,11 +32,10 @@ test("session manuelle sur une série manga : rattachée au tome en cours", asyn
     });
     await window.syncFromServer(false);
     const book = window.state.books.find((b) => b.id === add.id);
-    window.openManualSessionModal(book.id);
-    document.getElementById("m-sess-start").value = "20";
-    document.getElementById("m-sess-end").value = "60";
-    document.getElementById("m-sess-dur").value = "25";
-    await window.saveManualSession(book.id);
+    window.openBookmarkSheet(book.id);
+    document.getElementById("bm-page").value = "60";
+    document.getElementById("bm-dur").value = "25";
+    await window.saveBookmark(book.id);
     await window.syncFromServer(false);
     const b2 = window.state.books.find((b) => b.id === add.id);
     const s = window.state.sessions.find((x) => Number(x.book_id) === add.id);

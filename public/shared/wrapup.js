@@ -98,11 +98,14 @@
     // de sessions : sans cela, une seule session donnait « 40 livres lus, 30 pages »). Même règle pour la période précédente.
     const pages = Math.max(sum(pSessions, (s) => s.pages_read), sum(periodBooks, (b) => b.page_count));
     const prevPages = Math.max(sum(prevSessions, (s) => s.pages_read), sum(prevBooks, (b) => b.page_count));
-    // Le chrono raconte-t-il la période ? Au moins la moitié des livres terminés ont une session. Sinon le bilan
-    // n'affiche ni temps de lecture, ni séries, ni jours (ils seraient vides ou trompeurs). Seuil de départ, ajustable.
-    const timedIds = new Set(pSessions.map((s) => Number(s.book_id)));
-    const timedBooks = periodBooks.filter((b) => timedIds.has(Number(b.parent_book_id || b.id))).length;
-    const chrono = pSessions.length > 0 && (periodBooks.length === 0 || timedBooks * 2 >= periodBooks.length);
+    // Les lectures notées racontent-elles la période ? Au moins la moitié des livres terminés ont une session
+    // (chronométrée ou « Marque-page »). Sinon le bilan n'affiche ni séries, ni jours (ils seraient vides ou trompeurs).
+    const trackedIds = new Set(pSessions.map((s) => Number(s.book_id)));
+    const trackedBooks = periodBooks.filter((b) => trackedIds.has(Number(b.parent_book_id || b.id))).length;
+    const tracked = pSessions.length > 0 && (periodBooks.length === 0 || trackedBooks * 2 >= periodBooks.length);
+    // Le temps de lecture ne vient que des sessions chronométrées : sans elles, ni minutes, ni durées, ni horaires
+    const timedSessions = pSessions.filter((s) => Number(s.duration_minutes) > 0);
+    const chrono = tracked && timedSessions.length > 0;
     const minutes = Math.round(sum(pSessions, (s) => s.duration_minutes));
     const prevMinutes = Math.round(sum(prevSessions, (s) => s.duration_minutes));
 
@@ -132,12 +135,20 @@
       byDay[k].minutes += Number(s.duration_minutes || 0);
     }
     const bestDay = Object.values(byDay).sort((a, b) => b.pages - a.pages || b.minutes - a.minutes)[0] || null;
-    const longest = [...pSessions].sort((a, b) => Number(b.duration_minutes) - Number(a.duration_minutes))[0] || null;
+    const longest = [...timedSessions].sort((a, b) => Number(b.duration_minutes) - Number(a.duration_minutes))[0] || null;
 
+    // Jours de la semaine : minutes lues avec le chrono, sinon nombre de jours lus
     const weekday = [0, 0, 0, 0, 0, 0, 0];
-    for (const s of pSessions) {
-      const d = new Date(s.start_time);
-      if (!isNaN(d.getTime())) weekday[(d.getDay() + 6) % 7] += Number(s.duration_minutes || 0);
+    if (minutes > 0) {
+      for (const s of pSessions) {
+        const d = new Date(s.start_time);
+        if (!isNaN(d.getTime())) weekday[(d.getDay() + 6) % 7] += Number(s.duration_minutes || 0);
+      }
+    } else {
+      for (const k of activeDays) {
+        const [yy, mm, dd] = k.split("-").map(Number);
+        weekday[(new Date(yy, mm - 1, dd).getDay() + 6) % 7] += 1;
+      }
     }
     const slotNames = ["Matin", "Midi", "Après-midi", "Soirée", "Nuit"];
     const slotMins = [0, 0, 0, 0, 0];
@@ -225,12 +236,12 @@
       hasData: periodBooks.length > 0 || pSessions.length > 0,
       books: works, count: periodBooks.length, tomeCount, workCount: works.length,
       prevCount: prevBooks.length, deltaBooks: periodBooks.length - prevBooks.length,
-      chrono, pages, prevPages, minutes, hours: round1(minutes / 60), prevMinutes,
+      chrono, tracked, pages, prevPages, minutes, hours: round1(minutes / 60), prevMinutes,
       avgRating, ratedCount: rated.length,
       favorite, podium: works.slice(0, 3),
       activeDays: activeDays.size, elapsedDays, daysTotal: per.daysTotal, bestStreak,
       bestDay, longest, weekday, months, bestMonth,
-      sessionCount: pSessions.length, avgSessionMin: pSessions.length > 0 ? Math.round(minutes / pSessions.length) : 0,
+      sessionCount: pSessions.length, avgSessionMin: timedSessions.length > 0 ? Math.round(minutes / timedSessions.length) : 0,
       focusPct: minutes > 0 ? Math.round((focusMinutes / minutes) * 100) : 100,
       speedPph: focusMinutes > 0 && focusPages > 0 ? Math.round((focusPages / focusMinutes) * 60) : 0,
       peakSlot: slotTotal > 0 ? { label: slotNames[slotIdx], pct: Math.round((slotMins[slotIdx] / slotTotal) * 100) } : null,

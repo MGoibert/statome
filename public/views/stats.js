@@ -166,18 +166,25 @@ window.setStatsSubTab = function (st) {
 // ------------------------------------------
 // 4.0 SOUS-ONGLET RÉSUMÉ (écran d'accueil des stats)
 // ------------------------------------------
+/** Minutes, pages, jours lus et nombre de sessions sur une période (une lecture sans durée compte comme jour lu). */
 function sumSessions(sessions, fromMs, toMs = Infinity) {
   let minutes = 0;
   let pages = 0;
+  let count = 0;
+  const dayKeys = new Set();
   for (const s of sessions) {
     const t = new Date(s.start_time).getTime();
     if (t >= fromMs && t < toMs) {
       minutes += Number(s.duration_minutes || 0);
       pages += Number(s.pages_read || 0);
+      count++;
+      dayKeys.add(localDateKey(s.start_time));
     }
   }
-  return { minutes: Math.round(minutes), pages };
+  return { minutes: Math.round(minutes), pages, days: dayKeys.size, sessions: count };
 }
+
+const statsPlural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 function formatMinutesShort(min) {
   const m = Math.round(Number(min || 0));
@@ -209,9 +216,9 @@ function statsEmptyStateHtml() {
     <div class="card empty-state">
       <div class="empty-state-icon">${icon("chart", { size: 30 })}</div>
       <h3>Tes statistiques apparaîtront ici</h3>
-      <p>Lance le chrono pendant ta lecture ou importe ton historique Goodreads / Babelio pour voir tes chiffres dès maintenant.</p>
+      <p>Note tes lectures avec Marque-page ou le chrono, ou importe ton historique Goodreads / Babelio pour voir tes chiffres dès maintenant.</p>
       <div class="empty-state-actions">
-        <button class="btn btn-primary" onclick="window.switchTab('reading')">${icon("play")} Lancer une session</button>
+        <button class="btn btn-primary" onclick="window.switchTab('reading')">${icon("bookmark")} Noter une lecture</button>
         <button class="btn" onclick="window.openCsvImportModal()">${icon("upload")} Importer un CSV</button>
       </div>
     </div>
@@ -243,6 +250,8 @@ function renderStatsSummaryTab() {
   const streak = computeReadingStreakAndGoals();
   const speeds = computeSpeeds();
   const reading = books.filter((b) => b.status === "En cours");
+  // Aucune session chronométrée : on parle en jours lus et en pages, jamais en « 0 min »
+  const timedAny = hasAnyTimedSession(sessions);
 
   if (sessions.length === 0 && finished.length === 0) {
     box.innerHTML = statsEmptyStateHtml();
@@ -258,10 +267,12 @@ function renderStatsSummaryTab() {
   const streakUnit = streak.streakMode === "weekly" ? "sem." : "j";
   const heroMessage = week.minutes > 0
     ? `${formatMinutesShort(week.minutes)} de lecture cette semaine`
-    : "Pas encore de lecture cette semaine";
+    : (week.days > 0 ? `${statsPlural(week.days, "jour")} de lecture cette semaine` : "Pas encore de lecture cette semaine");
   const heroSub = week.minutes > 0
     ? `${week.pages} pages${trend !== null ? ` · ${trend >= 0 ? "+" : ""}${trend} % vs semaine passée` : ""}`
-    : "Lance le chrono : quelques minutes suffisent.";
+    : (week.days > 0
+      ? (week.pages > 0 ? `${week.pages} pages` : (streakVal > 0 ? `Série en cours : ${streakVal} ${streakUnit}` : "Chaque lecture compte."))
+      : "Note ta lecture avec Marque-page ou le chrono.");
 
   // --- Anneaux d'objectifs
   const bookPct = goalBooks > 0 ? Math.round((finishedYear.length / goalBooks) * 100) : 0;
@@ -278,6 +289,15 @@ function renderStatsSummaryTab() {
     days.push({ label: new Date(from).toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", ""), ...d });
   }
   const maxMin = Math.max(30, ...days.map((d) => d.minutes));
+  // Sans chrono : pages par jour s'il y en a, sinon les jours lus cochés
+  const weekMetric = timedAny ? "minutes" : (days.some((d) => d.pages > 0) ? "pages" : "days");
+  const maxPages = Math.max(10, ...days.map((d) => d.pages));
+  const barOf = (d) => {
+    if (weekMetric === "minutes") return { value: d.minutes > 0 ? d.minutes : "", h: Math.max(d.minutes > 0 ? 8 : 0, Math.round((d.minutes / maxMin) * 100)), aria: `${d.minutes} minutes` };
+    if (weekMetric === "pages") return { value: d.pages > 0 ? d.pages : (d.sessions > 0 ? "✓" : ""), h: d.pages > 0 ? Math.max(8, Math.round((d.pages / maxPages) * 100)) : (d.sessions > 0 ? 8 : 0), aria: d.sessions > 0 ? `${d.pages} pages` : "pas de lecture" };
+    return { value: d.sessions > 0 ? "✓" : "", h: d.sessions > 0 ? 100 : 0, aria: d.sessions > 0 ? "lu" : "pas de lecture" };
+  };
+  const weekFoot = { minutes: "Minutes de lecture par jour", pages: "Pages lues par jour", days: "Jours de lecture cette semaine" }[weekMetric];
 
   // --- Derniers livres terminés
   // Une couverture par série (pas une par tome)
@@ -289,12 +309,12 @@ function renderStatsSummaryTab() {
   const genreCount = {};
   for (const b of window.STATOME_SERIES.collapse(finishedYearAll)) for (const g of (b.genres || [])) genreCount[g] = (genreCount[g] || 0) + 1;
   const topGenre = Object.entries(genreCount).sort((x, y) => y[1] - x[1])[0];
-  const longest = [...sessions].sort((x, y) => Number(y.duration_minutes) - Number(x.duration_minutes))[0];
+  const longest = sessions.filter((s) => Number(s.duration_minutes) > 0).sort((x, y) => Number(y.duration_minutes) - Number(x.duration_minutes))[0];
   const highlights = [];
   if (rated[0]) highlights.push({ icon: "star", color: "#FBBF24", label: "Coup de cœur", value: rated[0].title, sub: `${String(rated[0].rating_global).replace(".", ",")}/5` });
   if (topGenre) highlights.push({ icon: "library", color: "#818CF8", label: `Genre ${now.getFullYear()}`, value: topGenre[0], sub: `${topGenre[1]} livre${topGenre[1] > 1 ? "s" : ""} terminé${topGenre[1] > 1 ? "s" : ""}` });
   if (longest && Number(longest.duration_minutes) >= 5) highlights.push({ icon: "clock", color: "#38BDF8", label: "Plus longue session", value: formatMinutesShort(longest.duration_minutes), sub: longest.book_title ? String(longest.book_title) : "" });
-  if (year.pages > 0) highlights.push({ icon: "book-open", color: "#34D399", label: `Pages en ${now.getFullYear()}`, value: year.pages.toLocaleString("fr-FR"), sub: `${formatMinutesShort(year.minutes)} de lecture` });
+  if (year.pages > 0) highlights.push({ icon: "book-open", color: "#34D399", label: `Pages en ${now.getFullYear()}`, value: year.pages.toLocaleString("fr-FR"), sub: year.minutes > 0 ? `${formatMinutesShort(year.minutes)} de lecture` : `${statsPlural(year.days, "jour lu", "jours lus")}` });
 
   box.innerHTML = `
     <div class="sum-hero">
@@ -313,9 +333,9 @@ function renderStatsSummaryTab() {
       <div class="sum-chips">
         <span class="sum-chip">Record : ${streak.streakMode === "weekly" ? streak.bestWeeklyStreak : streak.bestStreak} ${streakUnit}</span>
         ${speeds.globalFocusSpeed > 0
-          ? `<span class="sum-chip">${Math.round(speeds.globalFocusSpeed)} pages/h en Focus</span>`
-          : (speeds.globalChillSpeed > 0 ? `<span class="sum-chip">${Math.round(speeds.globalChillSpeed)} pages/h en Détente</span>` : "")}
-        <span class="sum-chip">${formatMinutesShort(year.minutes)} en ${now.getFullYear()}</span>
+          ? `<span class="sum-chip">${Math.round(speeds.globalFocusSpeed)} pages/h</span>`
+          : (speeds.globalChillSpeed > 0 ? `<span class="sum-chip">${Math.round(speeds.globalChillSpeed)} pages/h (fragmentée)</span>` : "")}
+        <span class="sum-chip">${year.minutes > 0 ? formatMinutesShort(year.minutes) : statsPlural(year.days, "jour lu", "jours lus")} en ${now.getFullYear()}</span>
       </div>
     </div>
 
@@ -324,23 +344,27 @@ function renderStatsSummaryTab() {
 
     <div class="rings">
       ${ringHtml(bookPct, "#A78BFA", `${finishedYear.length}${goalBooks ? ` / ${goalBooks}` : ""}`, `Livres ${now.getFullYear()}`)}
-      ${ringHtml(minPct, "#34D399", `${today.minutes} / ${goalMin} min`, "Aujourd'hui")}
+      ${timedAny
+        ? ringHtml(minPct, "#34D399", `${today.minutes} / ${goalMin} min`, "Aujourd'hui")
+        : ringHtml(Math.round((streak.thisWeekDays / streak.weeklyTarget) * 100), "#34D399", `${streak.thisWeekDays} / ${streak.weeklyTarget} j.`, "Cette semaine")}
     </div>
     ${tomesYear > 0 ? `<div class="ring-note">${countTomes ? `dont <b>${tomesYear}</b> tome${tomesYear > 1 ? "s" : ""} de manga / BD` : `<b>${tomesYear}</b> tome${tomesYear > 1 ? "s" : ""} de manga / BD non comptés dans l'objectif`}</div>` : ""}
     ${goalBooks > 0 && finishedYear.length > 0 && finishedYear.length < goalBooks ? `<div class="ring-note">Au rythme actuel, tu finiras environ <b>${projected}</b> livres en ${now.getFullYear()}.</div>` : ""}
 
     <div class="card">
       <div class="card-title">Ta semaine</div>
-      <div class="week-bars" role="img" aria-label="${days.map((d) => `${d.label} ${d.minutes} minutes`).join(", ")}">
-        ${days.map((d, i) => `
+      <div class="week-bars" role="img" aria-label="${days.map((d) => `${d.label} ${barOf(d).aria}`).join(", ")}">
+        ${days.map((d, i) => {
+          const bar = barOf(d);
+          return `
           <div class="week-bar">
-            <div class="week-bar-value">${d.minutes > 0 ? d.minutes : ""}</div>
-            <div class="week-bar-track"><div class="week-bar-fill ${i === 6 ? "today" : ""}" style="height:${Math.max(d.minutes > 0 ? 8 : 0, Math.round((d.minutes / maxMin) * 100))}%;"></div></div>
+            <div class="week-bar-value">${bar.value}</div>
+            <div class="week-bar-track"><div class="week-bar-fill ${i === 6 ? "today" : ""}" style="height:${bar.h}%;"></div></div>
             <div class="week-bar-label ${i === 6 ? "today" : ""}">${escapeHtml(d.label)}</div>
-          </div>
-        `).join("")}
+          </div>`;
+        }).join("")}
       </div>
-      <div class="card-foot">Minutes de lecture par jour</div>
+      <div class="card-foot">${weekFoot}</div>
     </div>
 
     ${recent.length > 0 ? `
@@ -444,7 +468,7 @@ function renderStatsCalendarTab() {
       });
       const booksList = Object.values(booksMap);
       const isToday = dKey === todayKey;
-      const isActive = dMin > 0 || dPages > 0;
+      const isActive = daySessions.length > 0;
       const borderCol = isToday ? "#6366F1" : (isActive ? "#38BDF8" : "#334155");
       const bgCol = isActive ? "rgba(30,41,59,0.9)" : "rgba(15,23,42,0.4)";
 
@@ -460,8 +484,8 @@ function renderStatsCalendarTab() {
             <div style="min-height:66px;display:flex;flex-direction:column;justify-content:center;align-items:center;">${coversHtml}</div>
           </div>
           <div style="margin-top:5px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.08);">
-            <div style="font-weight:700;font-size:0.82rem;color:${isActive ? "#34D399" : "#64748B"};">${isActive ? `+${dPages} p.` : "0 p."}</div>
-            <div style="font-size:0.72rem;color:var(--muted);">${isActive ? `${Math.round(dMin)} min` : "—"}</div>
+            <div style="font-weight:700;font-size:0.82rem;color:${isActive ? "#34D399" : "#64748B"};">${isActive ? (dPages > 0 ? `+${dPages} p.` : "✓ Lu") : "0 p."}</div>
+            <div style="font-size:0.72rem;color:var(--muted);">${isActive ? (dMin > 0 ? `${Math.round(dMin)} min` : "&nbsp;") : "—"}</div>
           </div>
         </div>
       `);
@@ -477,7 +501,7 @@ function renderStatsCalendarTab() {
         Semaine du ${monday.toLocaleDateString("fr-FR")} au ${sunday.toLocaleDateString("fr-FR")}
       </div>
       <div style="text-align:center;font-size:0.83rem;color:var(--muted);margin-bottom:12px;">
-        Total semaine : <b style="color:#34D399;">+${totPages} pages</b> • <b style="color:#38BDF8;">${Math.round(totMin)} min</b>
+        Total semaine : <b style="color:#34D399;">+${totPages} pages</b>${totMin > 0 ? ` • <b style="color:#38BDF8;">${Math.round(totMin)} min</b>` : ""}
       </div>
       <div style="display:grid;grid-template-columns:repeat(7, minmax(88px, 1fr));gap:7px;overflow-x:auto;padding-bottom:8px;">
         ${colsHtml.join("")}
@@ -506,7 +530,7 @@ function renderStatsCalendarTab() {
       const daySessions = state.sessions.filter((s) => toDateKey(s.start_time) === dKey);
       const dPages = daySessions.reduce((a, s) => a + Number(s.pages_read || 0), 0);
       const dMin = daySessions.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
-      const isActive = dPages > 0 || dMin > 0;
+      const isActive = daySessions.length > 0;
       if (isActive) activeDays++;
       totPages += dPages;
       totMin += dMin;
@@ -529,7 +553,7 @@ function renderStatsCalendarTab() {
         <div style="background:${bgCol};border:1px solid ${borderCol};border-radius:8px;padding:4px;min-height:76px;display:flex;flex-direction:column;justify-content:space-between;text-align:center;">
           <div style="font-weight:700;font-size:0.76rem;text-align:left;">${d}${isToday ? ' <span style="color:#6366F1;">●</span>' : ""}</div>
           <div style="display:flex;justify-content:center;align-items:center;min-height:35px;">${coversHtml}</div>
-          <div style="font-size:0.64rem;font-weight:700;color:#34D399;">${isActive ? `+${dPages}p` : ""}</div>
+          <div style="font-size:0.64rem;font-weight:700;color:#34D399;">${isActive ? (dPages > 0 ? `+${dPages}p` : "✓") : ""}</div>
         </div>
       `);
     }
@@ -544,7 +568,7 @@ function renderStatsCalendarTab() {
         ${FRENCH_MONTHS[tMonth]} ${tYear}
       </div>
       <div style="text-align:center;font-size:0.82rem;color:var(--muted);margin-bottom:10px;">
-        <b style="color:#34D399;">+${totPages} pages</b> • <b style="color:#38BDF8;">${Math.round(totMin)} min</b> •
+        <b style="color:#34D399;">+${totPages} pages</b> •${totMin > 0 ? ` <b style="color:#38BDF8;">${Math.round(totMin)} min</b> •` : ""}
         <b>${activeDays}/${numDays} j. actifs</b> • <b style="color:#A78BFA;">${distinctBooks.size} livre(s)</b>
       </div>
       <div style="text-align:center;margin-bottom:12px;">
@@ -585,7 +609,7 @@ function renderStatsCalendarTab() {
         if (!coversMap[s.book_id]) coversMap[s.book_id] = calBookInfo(s);
       });
 
-      const isActive = mPages > 0 || mMin > 0;
+      const isActive = mSessions.length > 0;
       const coversHtml = Object.values(coversMap)
         .slice(0, 4)
         .map((c) => `<span style="margin-right:4px;" title="${escapeHtml(c.title)}">${renderCover({ url: c.cover, title: c.title, w: 30, h: 44, radius: 4 })}</span>`)
@@ -602,7 +626,7 @@ function renderStatsCalendarTab() {
           </div>
           <div style="display:flex;justify-content:space-between;margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.08);font-size:0.78rem;">
             <b style="color:${isActive ? "#34D399" : "#64748B"};">+${mPages} p.</b>
-            <span style="color:var(--muted);">${isActive ? `${Math.round(mMin)} min` : "—"}</span>
+            <span style="color:var(--muted);">${isActive ? (mMin > 0 ? `${Math.round(mMin)} min` : `${mDays.size} j. lus`) : "—"}</span>
           </div>
         </div>
       `);
@@ -618,7 +642,7 @@ function renderStatsCalendarTab() {
         Bilan Annuel ${tYear}
       </div>
       <div style="text-align:center;font-size:0.82rem;color:var(--muted);margin-bottom:12px;">
-        <b style="color:#34D399;">+${yearPages} pages</b> • <b style="color:#38BDF8;">${Math.round(yearMin)} min</b> •
+        <b style="color:#34D399;">+${yearPages} pages</b> •${yearMin > 0 ? ` <b style="color:#38BDF8;">${Math.round(yearMin)} min</b> •` : ""}
         <b>${yearDays.size} jours de lecture</b> • <b style="color:#A78BFA;">${yearBooks.size} livre(s)</b>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;">
@@ -664,8 +688,12 @@ function renderStatsRhythmTab() {
   const { globalFocusSpeed, globalChillSpeed, focusCount, chillCount, refSpeed, refSource } = computeSpeeds();
   const speedBasis = refSource === "default"
     ? `à un rythme moyen de ${Math.round(refSpeed)} p/h, en attendant tes sessions chronométrées`
-    : `sur la base de ta vitesse ${refSource === "chill" ? "en Détente" : "Focus"} de ${refSpeed.toFixed(1).replace(".", ",")} p/h`;
+    : `sur la base de ta vitesse${refSource === "chill" ? " en lecture fragmentée" : ""} de ${refSpeed.toFixed(1).replace(".", ",")} p/h`;
 
+  // Lectrice sans chrono : jours de lecture et pages, jamais de minutes à zéro ni de temps inventé
+  const timedAny = hasAnyTimedSession();
+  const timedHist = hasTimedHistory();
+  const dayCount = (arr) => new Set(arr.map((s) => toDateKey(s.start_time)).filter(Boolean)).size;
   const now = Date.now();
   const s7 = state.sessions.filter((s) => now - new Date(s.start_time).getTime() <= 7 * 86400 * 1000);
   const s30 = state.sessions.filter((s) => now - new Date(s.start_time).getTime() <= 30 * 86400 * 1000);
@@ -689,36 +717,44 @@ function renderStatsRhythmTab() {
     ${renderStreakGoalsBannerHtml(true)}
     <div class="kpi-grid kpi-grid-4">
       <div class="kpi-card" style="border-color:rgba(99,102,241,0.5);">
-        <div class="kpi-label">🎯 Vitesse Focus</div>
+        <div class="kpi-label">🎯 Vitesse</div>
         <div class="kpi-value" style="color:#818CF8;">${globalFocusSpeed > 0 ? globalFocusSpeed.toFixed(1) + " p/h" : "—"}</div>
-        <div class="kpi-sub">${focusCount} session(s) focus</div>
+        <div class="kpi-sub">${focusCount} session(s) en continu</div>
       </div>
       <div class="kpi-card" style="border-color:rgba(245,158,11,0.5);">
-        <div class="kpi-label">🛋️ Vitesse Détente</div>
+        <div class="kpi-label">🛋️ Vitesse fragmentée</div>
         <div class="kpi-value" style="color:#F59E0B;">${globalChillSpeed > 0 ? globalChillSpeed.toFixed(1) + " p/h" : "—"}</div>
-        <div class="kpi-sub">${chillCount} session(s) détente</div>
+        <div class="kpi-sub">${chillCount} session(s) fragmentée(s)</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">📄 Pages lues (7j)</div>
         <div class="kpi-value" style="color:#34D399;">${wPages} p.</div>
-        <div class="kpi-sub">${(wMin / 60).toFixed(1)} h cette semaine</div>
+        <div class="kpi-sub">${wMin > 0 ? `${(wMin / 60).toFixed(1).replace(".", ",")} h cette semaine` : `${dayCount(s7)} j. lus cette semaine`}</div>
       </div>
-      <div class="kpi-card">
-        <div class="kpi-label">⏱️ Temps lu (30j)</div>
-        <div class="kpi-value" style="color:#38BDF8;">${(mMin / 60).toFixed(1)} h</div>
-        <div class="kpi-sub">${mPages} pages (30j)</div>
-      </div>
+      ${timedAny ? `
+        <div class="kpi-card">
+          <div class="kpi-label">⏱️ Temps lu (30j)</div>
+          <div class="kpi-value" style="color:#38BDF8;">${(mMin / 60).toFixed(1).replace(".", ",")} h</div>
+          <div class="kpi-sub">${mPages} pages (30j)</div>
+        </div>
+      ` : `
+        <div class="kpi-card">
+          <div class="kpi-label">📅 Jours lus (30j)</div>
+          <div class="kpi-value" style="color:#38BDF8;">${dayCount(s30)}</div>
+          <div class="kpi-sub">${mPages} pages (30j)</div>
+        </div>
+      `}
     </div>
 
     <div class="chart-card">
-      <div class="chart-title">Activité Journalière (Pages & Minutes)</div>
+      <div class="chart-title">${timedAny ? "Activité Journalière (Pages & Minutes)" : "Activité journalière"}</div>
       <div class="chart-sub">14 derniers jours actifs — survole ou touche une colonne pour voir les livres lus</div>
       <div id="plot-daily-activity" class="chart-box"></div>
     </div>
 
     <div class="chart-card">
       <div class="chart-title">Comparatif Semaine (Lun-Ven) vs Week-end (Sam-Dim)</div>
-      <div class="chart-sub">Durée moyenne (min) et Vitesse moyenne (p/h) par séance</div>
+      <div class="chart-sub">${timedAny ? "Durée moyenne (min) et Vitesse moyenne (p/h) par séance chronométrée" : "Jours de lecture (lun.–ven. vs sam.–dim.)"}</div>
       <div id="plot-weekday-weekend" class="chart-box"></div>
     </div>
 
@@ -729,7 +765,7 @@ function renderStatsRhythmTab() {
       ${palBooks.length > 0 ? `
         <div style="margin-top:8px;font-size:0.9rem;line-height:1.6;">
           📄 <b>${pagesRemainingPal} pages</b> à lire pour terminer ta sélection mensuelle.<br/>
-          ⏱️ Temps estimé nécessaire : <b style="color:#38BDF8;">~${hoursNeeded.toFixed(1).replace(".", ",")} heures</b> (${speedBasis}).<br/>
+          ${timedHist ? `⏱️ Temps estimé nécessaire : <b style="color:#38BDF8;">~${hoursNeeded.toFixed(1).replace(".", ",")} heures</b> (${speedBasis}).<br/>` : ""}
           📅 Objectif quotidien restant : <b style="color:#34D399;">${dailyPagesNeeded.toFixed(1)} pages / jour</b> pendant les ${daysLeft} jours restants ce mois-ci.
         </div>
       ` : `<div style="margin-top:6px;font-size:0.86rem;color:var(--muted);">Aucun livre non terminé dans la PAL de ce mois.</div>`}
@@ -743,21 +779,27 @@ function renderStatsRhythmTab() {
   state.sessions.forEach((s) => {
     const dk = toDateKey(s.start_time);
     if (!dk) return;
-    if (!byDate[dk]) byDate[dk] = { pages: 0, min: 0, books: new Set() };
+    if (!byDate[dk]) byDate[dk] = { pages: 0, min: 0, count: 0, books: new Set() };
+    byDate[dk].count++;
     byDate[dk].pages += Number(s.pages_read || 0);
     byDate[dk].min += Number(s.duration_minutes || 0);
     if (s.book_title) byDate[dk].books.add(s.book_title);
   });
   const sortedDates = Object.keys(byDate).sort().slice(-14);
+  // Sans chrono : pas de série « Minutes » plate ; les pages s'il y en a, sinon le nombre de lectures du jour
+  const anyPages = sortedDates.some((d) => byDate[d].pages > 0);
+  const dailySeries = timedAny
+    ? [{ name: "Pages", color: "#6366F1", unit: "p." }, { name: "Minutes", color: "#38BDF8", unit: "min" }]
+    : (anyPages ? [{ name: "Pages", color: "#6366F1", unit: "p." }] : [{ name: "Lectures", color: "#6366F1", unit: "" }]);
   document.getElementById("plot-daily-activity").innerHTML = C.columns(
     sortedDates.map((d) => ({
       label: d.slice(8, 10),
       title: `${d.slice(8, 10)}/${d.slice(5, 7)}`,
-      values: [byDate[d].pages, Math.round(byDate[d].min)],
+      values: timedAny ? [byDate[d].pages, Math.round(byDate[d].min)] : [anyPages ? byDate[d].pages : byDate[d].count],
       lines: Array.from(byDate[d].books)
     })),
-    [{ name: "Pages", color: "#6366F1", unit: "p." }, { name: "Minutes", color: "#38BDF8", unit: "min" }],
-    { emptyMsg: "Lance le chrono : ton activité s'affichera ici." }
+    dailySeries,
+    { emptyMsg: "Note une lecture : ton activité s'affichera ici." }
   );
 
   // Semaine vs week-end (vitesse calculée sur les romans uniquement, hors audio/manga/BD/revues)
@@ -766,12 +808,28 @@ function renderStatsRhythmTab() {
       .filter((b) => isAudioFormat(b.format) || isMagazineFormat(b.format) || isGraphicOrMangaBook(b))
       .map((b) => Number(b.id))
   );
-  const wkSessions = state.sessions.filter((s) => !s.is_weekend);
-  const weSessions = state.sessions.filter((s) => s.is_weekend);
+  const isWeekendSession = (s) => { const d = new Date(s.start_time).getDay(); return d === 0 || d === 6; };
   const avg = (arr, field) => (arr.length > 0 ? Math.round((arr.reduce((a, s) => a + Number(s[field] || 0), 0) / arr.length) * 10) / 10 : 0);
+  if (!timedAny) {
+    // Aucune session chronométrée : on compare simplement les jours de lecture
+    const wkDays = dayCount(state.sessions.filter((s) => !isWeekendSession(s)));
+    const weDays = dayCount(state.sessions.filter(isWeekendSession));
+    document.getElementById("plot-weekday-weekend").innerHTML = C.columns(
+      [
+        { label: "Semaine (lun.–ven.)", values: [wkDays], lines: [`${wkDays} jour(s) lu(s)`] },
+        { label: "Week-end (sam.–dim.)", values: [weDays], lines: [`${weDays} jour(s) lu(s)`] }
+      ],
+      [{ name: "Jours de lecture", color: "#818CF8", unit: "j." }]
+    );
+    return;
+  }
+  // Moyennes calculées sur les seules sessions chronométrées (une lecture sans durée fausserait la moyenne)
+  const timedSessions = state.sessions.filter((s) => Number(s.duration_minutes) > 0);
+  const wkSessions = timedSessions.filter((s) => !isWeekendSession(s));
+  const weSessions = timedSessions.filter(isWeekendSession);
   const wkNovel = wkSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
   const weNovel = weSessions.filter((s) => !excludedSpdIds.has(Number(s.book_id)));
-  document.getElementById("plot-weekday-weekend").innerHTML = state.sessions.length === 0
+  document.getElementById("plot-weekday-weekend").innerHTML = timedSessions.length === 0
     ? `<div class="ch-empty">Pas encore de session enregistrée.</div>`
     : C.columns(
       [
@@ -1023,7 +1081,7 @@ function renderStatsDnaTab() {
       ${dna.ready ? `
         <div class="dna-stats">
           <span><b>${win.finishedCount}</b> terminés</span>
-          <span><b>${String(win.totalHours).replace(".", ",")} h</b> lues</span>
+          ${win.totalHours > 0 ? `<span><b>${String(win.totalHours).replace(".", ",")} h</b> lues</span>` : ""}
           ${win.avgRating ? `<span><b>${String(win.avgRating).replace(".", ",")}/5</b> en moyenne</span>` : ""}
         </div>
         ${dna.overallArchetype && !isHistorical ? `
@@ -1042,8 +1100,7 @@ function renderStatsDnaTab() {
       <div class="card">
         <div class="card-title">Pour révéler ton archétype</div>
         ${[
-          ["Livres terminés", dna.progress.books, dna.progress.needBooks, ""],
-          ["Heures de lecture", dna.progress.hours, dna.progress.needHours, " h"]
+          ["Livres terminés", dna.progress.books, dna.progress.needBooks, ""]
         ].map(([label, cur, need, unit]) => `
           <div class="dna-progress">
             <div class="dna-progress-head"><span>${label}</span><b>${Math.min(cur, need)}${unit} / ${need}${unit}</b></div>
@@ -1121,6 +1178,7 @@ function renderStatsDnaTab() {
       `}
     </div>
 
+    ${dna.totalHours > 0 ? `
     <div class="card">
       <div style="font-weight:800;font-size:0.95rem;margin-bottom:6px;">📈 Dynamique de vitesse au fil d'un livre</div>
       <div style="font-size:0.82rem;color:#CBD5E1;margin-bottom:10px;">${escapeHtml(dna.curveInsight)}</div>
@@ -1160,12 +1218,14 @@ function renderStatsDnaTab() {
         }).join("")}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:0.77rem;color:#CBD5E1;padding-top:8px;border-top:1px solid var(--border);">
-        <span>🎯 Focus : <b>${dna.focusPct}%</b> vs 🛋️ Détente : <b>${100 - dna.focusPct}%</b></span>
+        <span>🎯 En continu : <b>${dna.focusPct}%</b> vs 🛋️ fragmentée : <b>${100 - dna.focusPct}%</b></span>
         <span>•</span>
         <span>📅 Week-end : <b>${dna.weekendPct}%</b></span>
         ${dna.peakSpeedSlot ? `<span>•</span><span>⚡ Plus rapide : <b>${dna.peakSpeedSlot.emoji} ${dna.peakSpeedSlot.pph} p/h</b></span>` : ""}
       </div>
     </div>
+
+    ` : ""}
 
     <div class="card">
       <div style="font-weight:800;font-size:0.95rem;margin-bottom:8px;">📚 Empreinte Genres, DNF & Thèmes de tes notes</div>

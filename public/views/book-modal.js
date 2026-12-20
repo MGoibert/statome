@@ -747,32 +747,40 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
     const chillMin = chill.reduce((a, s) => a + Number(s.duration_minutes || 0), 0);
     const chillSpeed = chillMin > 0 ? Math.round((chill.reduce((a, s) => a + Number(s.pages_read || 0), 0) / chillMin) * 60) : 0;
     const shownSpeed = speed || (isAudioFormat(book.format) ? 0 : chillSpeed);
+    const readDays = new Set(bookSessions.map((s) => localDateKey(s.start_time)).filter(Boolean)).size;
     tabBody = `
       ${bookSessions.length > 0 ? `
         <div class="session-summary">
-          <div><b>${hm(totalMin)}</b><span>de lecture</span></div>
+          ${totalMin > 0
+            ? `<div><b>${hm(totalMin)}</b><span>de lecture</span></div>`
+            : `<div><b>${readDays}</b><span>jour${readDays > 1 ? "s" : ""} lu${readDays > 1 ? "s" : ""}</span></div>`}
           <div><b>${bookSessions.length}</b><span>session${bookSessions.length > 1 ? "s" : ""}</span></div>
           <div><b>${totalPages}</b><span>pages</span></div>
-          <div><b>${shownSpeed > 0 ? `${shownSpeed} p/h` : "—"}</b><span>vitesse ${!speed && shownSpeed ? "Détente" : "Focus"}</span></div>
+          <div><b>${shownSpeed > 0 ? `${shownSpeed} p/h` : "—"}</b><span>vitesse${!speed && shownSpeed ? " (fragmentée)" : ""}</span></div>
         </div>
         <div class="session-span">Du ${fmtDay(sorted[sorted.length - 1].start_time)} au ${fmtDay(sorted[0].start_time)}</div>
       ` : ""}
-      <button class="btn" style="width:100%;margin:6px 0 4px;" onclick="window.openManualSessionModal(${book.id})">${icon("plus", { size: 16 })} Ajouter une session</button>
+      <button class="btn" style="width:100%;margin:6px 0 4px;" onclick="window.openBookmarkSheet(${book.id})">${icon("bookmark", { size: 16 })} Noter une lecture</button>
       ${sorted.length > 0
         ? sorted.map((s) => {
             const dStr = s.start_time ? new Date(s.start_time).toLocaleDateString("fr-FR") : "";
-            const mTag = s.is_focused !== false ? "🎯 Focus" : "🛋️ Détente";
+            const timed = Number(s.duration_minutes) > 0;
+            const pagesTxt = Number(s.pages_read) > 0 ? `+${s.pages_read} p. (p.${s.start_page}→${s.end_page})` : "";
+            // Lecture « Marque-page » sans durée : « Lu », jamais « 0 min • 0 p/h »
+            const detail = timed
+              ? `${pagesTxt ? `${pagesTxt} • ` : ""}${Math.round(Number(s.duration_minutes))} min${Number(s.pages_per_hour) > 0 ? ` • ${Math.round(Number(s.pages_per_hour))} p/h` : ""}${s.is_focused === false ? " • fragmentée" : ""}`
+              : `${pagesTxt ? `${pagesTxt} • ` : ""}Lu`;
             return `
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--border);font-size:0.8rem;">
                 <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
-                  <b>${dStr}</b> (${mTag}) : +${s.pages_read} p. (p.${s.start_page}→${s.end_page}) • ${Math.round(Number(s.duration_minutes || 0))} min • ⚡ ${Math.round(Number(s.pages_per_hour || 0))} p/h
+                  <b>${dStr}</b> : ${detail}
                 </div>
                 <button class="btn" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Corriger la session" title="Corriger" onclick="window.openEditSessionModal('${escapeJsAttr(String(s.id))}')">${icon("edit", { size: 14 })}</button>
                 <button class="btn btn-danger" style="padding:4px 8px;font-size:0.75rem;flex-shrink:0;" aria-label="Supprimer la session" onclick="window.deleteSessionFromDetail('${escapeJsAttr(String(s.id))}', ${book.id})">✕</button>
               </div>
             `;
           }).join("")
-        : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune session enregistrée.</div>`
+        : `<div style="font-size:0.8rem;color:var(--muted);padding:6px 0;">Aucune lecture notée pour l'instant.</div>`
       }
     `;
   } else {
