@@ -2573,3 +2573,18 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .bm-more-body .grid-2 { margin-top: 6px; }
 .bm-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 16px; }
 .bm-actions .btn { padding: 12px; }
+
+/* Bandeau compact de l'écran Lecture : série sur une ligne, puis 1 ou 2 objectifs */
+.rb-compact { padding: 8px 12px; }
+.rb-row { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+.rb-emoji-s { font-size: 1.35rem; line-height: 1; flex: none; }
+.rb-main { font-size: 0.86rem; color: var(--muted); flex: none; }
+.rb-main b { font-size: 1.15rem; font-weight: 900; color: var(--text); }
+.rb-dots { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.rb-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
+.rb-dots i.on { background: #c7d2fe; box-shadow: 0 0 6px rgba(199, 210, 254, 0.6); }
+.rb-state { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rb-more { margin-left: auto; flex-shrink: 0; font-size: 0.76rem; font-weight: 700; color: var(--muted); }
+.rb-compact .rb-goals { margin-top: 6px; }
+.rb-compact .rb-goal-bar { height: 3px; }
+.zen-goals-link { display: block; margin: -4px auto 14px; font-size: 0.8rem; }

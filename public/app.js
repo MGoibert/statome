@@ -1869,6 +1869,7 @@ function renderStreakGoalsBannerHtml(expanded = false) {
   const cfg = sg.config;
   const enabledItems = (cfg.items || []).filter((it) => it.enabled);
   const shownItems = expanded ? enabledItems : readingBannerGoals(cfg);
+  if (!expanded) return compactBannerHtml(sg, shownItems);
 
   const isWeekly = sg.streakMode === "weekly";
 
@@ -1946,6 +1947,46 @@ function renderStreakGoalsBannerHtml(expanded = false) {
         <button type="button" onclick="window.openGoalsModal('achievements')">🏅 ${unlockedCount}/${g.achievements.length} succès</button>
         <button type="button" onclick="window.openGoalsModal('goals')">${icon("target", { size: 14 })} Objectifs</button>
       </div>
+    </div>
+  `;
+}
+
+/**
+ * Bandeau de l'écran Lecture : la série sur une ligne (pastilles de la semaine en Cosy), puis 1 ou 2 objectifs.
+ * Aucun bandeau si l'écran zen est choisi (« show_on_reading » faux). Niveau, quêtes et succès restent dans Stats.
+ */
+function compactBannerHtml(sg, goals) {
+  if (sg.config.show_on_reading === false) return "";
+  const isWeekly = sg.streakMode === "weekly";
+  const val = isWeekly ? sg.weeklyStreak : sg.currentStreak;
+  const tier = window.STATOME_GAMING.streakTier(isWeekly ? "weekly" : "daily", val);
+  const anim = val > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : "";
+  const weekText = `Cette semaine : ${sg.thisWeekDays} / ${sg.weeklyTarget} jours lus`;
+  const dots = Array.from({ length: sg.weeklyTarget }, (_, i) => `<i class="${i < sg.thisWeekDays ? "on" : ""}"></i>`).join("");
+  const label = isWeekly
+    ? `Série de ${val} semaine${val > 1 ? "s" : ""} (${tier.name}). ${weekText}. Ouvrir les objectifs`
+    : `Série de ${val} jour${val > 1 ? "s" : ""} (${tier.name}), ${sg.readToday ? "lu aujourd'hui" : "pas encore lu aujourd'hui"}. Ouvrir les objectifs`;
+  return `
+    <div class="card rb rb-compact ${isWeekly ? "rb-cosy" : "rb-flame"} ${val > 0 ? "" : "rb-off"}">
+      <button type="button" class="rb-row" onclick="window.openGoalsModal('goals')" aria-label="${escapeHtml(label)}">
+        <span class="rb-emoji-s ${anim}" aria-hidden="true">${tier.emoji}</span>
+        <span class="rb-main"><b>${val}</b> ${isWeekly ? "sem." : "j."}</span>
+        ${isWeekly
+          ? `<span class="rb-dots" title="${escapeHtml(weekText)}" aria-hidden="true">${dots}</span>`
+          : `<span class="rb-state">· ${sg.readToday ? "Lu aujourd'hui" : "Pas encore lu aujourd'hui"}</span>`}
+        <span class="rb-more">Objectifs ›</span>
+      </button>
+      ${goals.length > 0 ? `
+        <div class="rb-goals">
+          ${goals.map((it) => {
+            const ev = evaluateGoalItem(it);
+            return `
+              <div class="rb-goal">
+                <div class="rb-goal-top"><span>${escapeHtml(plainLabel(it.label) || `${ev.unit} (${ev.periodLbl})`)}</span><b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}/${ev.target}</b></div>
+                <div class="progress-track rb-goal-bar"><div class="progress-fill" style="width:${ev.pct}%;${ev.pct >= 100 ? "background:#10B981;" : ""}"></div></div>
+              </div>`;
+          }).join("")}
+        </div>` : ""}
     </div>
   `;
 }

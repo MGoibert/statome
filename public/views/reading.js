@@ -408,6 +408,7 @@ function renderReadingView() {
         <span>${isGraphicSeries ? `Tomes (${(book.magazine_issues || []).length})` : "Fiche"}</span>
       </button>
     </div>
+    ${getGoalsConfig().show_on_reading === false ? `<button type="button" class="btn link-btn zen-goals-link" onclick="window.openGoalsModal('goals')">Objectifs &amp; série ›</button>` : ""}
   `;
   window.decorateReadingView(el);
 }

@@ -100,3 +100,36 @@ test("objectif « jours de lecture » : jours distincts, Marque-page compris ; p
   assert.deepEqual([cfg.daily.enabled, cfg.daily.target], [true, 45], "cible d'origine gardée");
   assert.deepEqual(errors, []);
 });
+
+test("bandeau compact : tient sur une ligne à 375 px ; écran zen sans bandeau, avec un lien vers les objectifs", async () => {
+  const { page, errors } = ctx;
+  await page.setViewport({ width: 375, height: 812, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.evaluate(async () => {
+    window.closeModal();
+    const c = window.getGoalsConfig();
+    c.streak_mode = "weekly";
+    c.weekly_days_target = 7;
+    c.show_on_reading = true;
+    await window.saveGoalsConfigToServer(false);
+    window.switchTab("reading");
+  });
+  await wait(300);
+  const row = await page.$eval("#view-reading .rb-row", (el) => ({ h: el.getBoundingClientRect().height, sw: el.scrollWidth, cw: el.clientWidth, dots: el.querySelectorAll(".rb-dots i").length }));
+  assert.equal(row.dots, 7);
+  assert.ok(row.h < 48 && row.sw <= row.cw + 1, `une seule ligne sans débordement : ${JSON.stringify(row)}`);
+  assert.ok((await page.$$("#view-reading .rb-goal")).length <= 2);
+  // Écran zen
+  await page.evaluate(async () => {
+    const c = window.getGoalsConfig();
+    c.show_on_reading = false;
+    await window.saveGoalsConfigToServer(false);
+    window.switchTab("reading");
+  });
+  await wait(300);
+  const zen = await page.evaluate(() => ({ banner: Boolean(document.querySelector("#view-reading .rb")), link: document.querySelector("#view-reading .zen-goals-link")?.innerText }));
+  assert.equal(zen.banner, false);
+  // Sans livre en cours, l'écran Lecture n'a pas de barre d'actions : le lien n'y figure alors pas
+  if (await page.$("#view-reading .zen-actions")) assert.match(zen.link || "", /Objectifs & série/);
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  assert.deepEqual(errors, []);
+});

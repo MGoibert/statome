@@ -69,14 +69,20 @@ test("célébrations : rien d'annoncé la 1re fois, puis un toast pour un nouvea
   assert.equal(await page.$$eval("#toast-host .toast", (e) => e.length), 0);
 });
 
-test("écran Lecture : le bandeau affiche le palier de série", async () => {
+test("écran Lecture : bandeau compact (série sur une ligne) ; le bandeau complet reste dans Stats", async () => {
   const { page } = ctx;
   await page.evaluate(() => { window.switchTab("reading"); });
   await wait(400);
-  const banner = await page.$eval("#view-reading", (el) => el.innerText.slice(0, 700));
-  assert.match(banner, /niv/i);
-  assert.match(banner, /Quêtes \d\/3/);
-  assert.match(banner, /\d+\/22 succès/);
-  assert.ok(await page.$("#view-reading .rb.rb-flame, #view-reading .rb.rb-cosy, #view-reading .rb.rb-off"), "bandeau aux couleurs du mode");
-  assert.match(banner, /Étincelle|Flamme|Brasier|Éteinte|Fournaise|Volcan|Supernova|Ciel couvert|Croissant|Premier quartier|Lune montante|Pleine lune/);
+  assert.ok(await page.$("#view-reading .rb.rb-compact.rb-flame, #view-reading .rb.rb-compact.rb-cosy"), "bandeau compact aux couleurs du mode");
+  const banner = await page.$eval("#view-reading .rb-compact", (el) => ({ text: el.innerText, label: el.querySelector(".rb-row").getAttribute("aria-label") }));
+  assert.match(banner.text, /Objectifs ›/);
+  assert.doesNotMatch(banner.text, /niv|Quêtes|succès|record/i, "niveau, quêtes et succès quittent l'écran Lecture");
+  assert.match(banner.label, /Étincelle|Flamme|Brasier|Éteinte|Fournaise|Volcan|Supernova|Ciel couvert|Croissant|Premier quartier|Lune montante|Pleine lune/);
+  // Stats → Rythme : le bandeau complet (niveau, quêtes, succès)
+  await page.evaluate(() => { window.switchTab("stats"); window.setStatsSubTab("rhythm"); });
+  await wait(400);
+  const full = await page.$eval("#view-stats .rb", (el) => el.innerText);
+  assert.match(full, /niv/i);
+  assert.match(full, /Quêtes \d\/3/);
+  assert.match(full, /\d+\/\d+ succès/);
 });
