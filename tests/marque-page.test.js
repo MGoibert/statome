@@ -171,3 +171,16 @@ test("jeu : quêtes de durée ou d'horaire jamais tirées sans chrono ; même ti
   // Une lecture sans durée ne fait jamais avancer une quête de temps (« Longue plongée », « Plein d'heures »)
   assert.equal(G.questXpTotal({ books: [], sessions: [untimed(2), untimed(3)] }, NOW) >= 0, true);
 });
+
+test("objectifs enregistrés : toujours relus, même si la colonne des réglages par défaut manque", async () => {
+  await c.call("save_goals", { annual_books: 31, daily_minutes: 25, config: { streak_mode: "daily", items: [{ id: "x", enabled: true, metric: "books", period: "year", target: 31 }] } });
+  await neon.query("ALTER TABLE users DROP COLUMN gentle_defaults");
+  try {
+    const boot = await c.call("bootstrap");
+    assert.equal(boot.goals.annual_books, 31);
+    assert.equal(boot.goals.config.items[0].target, 31, "les objectifs ne sont pas remplacés par les défauts");
+    assert.equal(boot.goals.gentle_defaults, false);
+  } finally {
+    await neon.query("ALTER TABLE users ADD COLUMN gentle_defaults BOOLEAN NOT NULL DEFAULT FALSE");
+  }
+});

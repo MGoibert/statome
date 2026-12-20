@@ -2123,6 +2123,9 @@ window.openGoalsModal = function (tab = "goals") {
   const isActive = (p) => cfg.items.some((x) => x.enabled && x.metric === p.metric && x.period === p.period);
   const presetBtn = (p) => `<button type="button" class="goal-preset" onclick="window.addGoalPreset('${p.metric}', '${p.period}')">${icon("plus", { size: 14 })} ${escapeHtml(p.label)}</button>`;
   const softPresets = GOAL_PRESETS.filter((p) => !p.chrono && !isActive(p));
+  // Objectifs retirés sans proposition équivalente (objectifs personnalisés) : réactivables, jamais perdus
+  const dormant = cfg.items.map((it, idx) => ({ it, idx }))
+    .filter(({ it }) => it && !it.enabled && !GOAL_PRESETS.some((p) => p.metric === it.metric && p.period === it.period));
   // En Flamme avec un minimum, « minutes par jour » ferait doublon avec la série
   const chronoPresets = GOAL_PRESETS.filter((p) => p.chrono && !isActive(p) && !(!isWeekly && flameMin > 0 && p.metric === "minutes" && p.period === "day"));
   const weekDays = Math.max(1, Math.min(7, Number(cfg.weekly_days_target || 4)));
@@ -2182,6 +2185,9 @@ window.openGoalsModal = function (tab = "goals") {
       ${chronoPresets.length > 0 ? `
         <div class="goal-presets-title">Avec le chrono</div>
         <div class="goal-presets">${chronoPresets.map(presetBtn).join("")}</div>` : ""}
+      ${dormant.length > 0 ? `
+        <div class="goal-presets-title">Tes objectifs retirés</div>
+        <div class="goal-presets">${dormant.map(({ it, idx }) => `<button type="button" class="goal-preset" onclick="window.reactivateGoalItem(${idx})">${icon("refresh", { size: 14 })} ${escapeHtml(plainLabel(it.label) || `${it.metric} / ${it.period}`)} · ${Number(it.target)}</button>`).join("")}</div>` : ""}
       <details class="goal-custom">
         <summary>Personnalisé</summary>
         <div class="goal-add">
@@ -2350,6 +2356,17 @@ window.setFlameMinimum = async function (minutes) {
   if (next > 0) {
     for (const it of cfg.items) if (it.metric === "minutes" && it.period === "day") Object.assign(it, { enabled: false, pinned: false });
   }
+  window.saveGoalsConfigToServer(false);
+  window.openGoalsModal("goals");
+};
+
+/** Réactive un objectif retiré tel qu'il était (cible gardée), épinglé s'il reste de la place sur Lecture. */
+window.reactivateGoalItem = function (idx) {
+  const cfg = getGoalsConfig();
+  const it = cfg.items[idx];
+  if (!it) return;
+  const room = cfg.items.filter((x) => x.enabled && x.pinned).length < 2;
+  Object.assign(it, { enabled: true, pinned: room });
   window.saveGoalsConfigToServer(false);
   window.openGoalsModal("goals");
 };

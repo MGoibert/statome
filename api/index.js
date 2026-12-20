@@ -266,7 +266,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       neonQuery(connStr, "SELECT * FROM reading_sessions WHERE user_id = $1 ORDER BY start_time DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM book_notes WHERE user_id = $1 ORDER BY page_number ASC NULLS LAST, created_at DESC", [userId]),
       neonQuery(connStr, "SELECT * FROM active_timer WHERE id = $1 OR user_id = $1 ORDER BY updated_at DESC LIMIT 1", [userId]).catch(() => []),
-      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs, email_opt_in, gentle_defaults FROM users WHERE id = $1 LIMIT 1", [userId]).catch(() => []),
+      // Sans la colonne gentle_defaults (migration 13 pas encore passée), on relit le compte sans elle :
+      // les objectifs enregistrés ne doivent jamais être remplacés par ceux par défaut
+      neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs, email_opt_in, gentle_defaults FROM users WHERE id = $1 LIMIT 1", [userId])
+        .catch(() => neonQuery(connStr, "SELECT annual_books_goal, daily_minutes_goal, goals_config, radar_prefs, email_opt_in FROM users WHERE id = $1 LIMIT 1", [userId]))
+        .catch(() => []),
       loadVolumesByBook(connStr, userId),
       // Mesure du retour : un point par jour d'ouverture (jamais bloquant)
       neonQuery(connStr, "INSERT INTO user_activity_days (user_id, day) VALUES ($1, (NOW() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING", [userId]).catch(() => [])

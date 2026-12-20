@@ -233,3 +233,25 @@ test("Flamme : « Une lecture suffit » par défaut ; avec un minimum, seules le
   await page.evaluate(() => { window.state.sessions = window.__keep; });
   assert.deepEqual(errors, []);
 });
+
+test("comptes existants : un objectif personnalisé désactivé avant la mise à jour reste visible et réactivable", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(async () => {
+    const c = window.getGoalsConfig();
+    c.items = [
+      { id: "g_year_books", enabled: true, pinned: true, metric: "books", period: "year", target: 30, label: "Livres cette année" },
+      { id: "g_custom_1", enabled: false, pinned: false, metric: "pages", period: "month", target: 800, label: "Pages par mois" }
+    ];
+    await window.saveGoalsConfigToServer(false);
+    window.openGoalsModal("goals");
+  });
+  await wait(300);
+  await page.$eval(".goal-add-box", (d) => { d.open = true; });
+  assert.match(await page.$eval(".goal-add-box", (el) => el.innerText), /Tes objectifs retirés[\s\S]*Pages par mois · 800/);
+  await page.evaluate(() => window.reactivateGoalItem(1));
+  await wait(200);
+  const it = await page.evaluate(() => window.getGoalsConfig().items[1]);
+  assert.deepEqual([it.enabled, it.target], [true, 800], "réactivé tel quel, cible gardée");
+  await page.evaluate(() => window.closeModal());
+  assert.deepEqual(errors, []);
+});
