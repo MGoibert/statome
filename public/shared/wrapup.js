@@ -158,8 +158,18 @@
       const h = d.getHours();
       slotMins[h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)))] += Number(s.duration_minutes || 0);
     }
-    const slotTotal = slotMins.reduce((a, b) => a + b, 0);
-    const slotIdx = slotMins.indexOf(Math.max(...slotMins));
+    // Sans chrono : les lectures à l'heure connue (heure réelle de début) disent le moment préféré
+    const slotReads = [0, 0, 0, 0, 0];
+    for (const s of pSessions) {
+      const d = new Date(s.start_time);
+      if (isNaN(d.getTime()) || s.time_unknown) continue;
+      const h = d.getHours();
+      slotReads[h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)))] += 1;
+    }
+    const slotByTime = slotMins.reduce((a, b) => a + b, 0) > 0;
+    const slotWeights = slotByTime ? slotMins : slotReads;
+    const slotTotal = slotWeights.reduce((a, b) => a + b, 0);
+    const slotIdx = slotWeights.indexOf(Math.max(...slotWeights));
     const focusMinutes = sum(pSessions.filter((s) => s.is_focused !== false), (s) => s.duration_minutes);
     const focusPages = sum(pSessions.filter((s) => s.is_focused !== false), (s) => s.pages_read);
 
@@ -244,7 +254,7 @@
       sessionCount: pSessions.length, avgSessionMin: timedSessions.length > 0 ? Math.round(minutes / timedSessions.length) : 0,
       focusPct: minutes > 0 ? Math.round((focusMinutes / minutes) * 100) : 100,
       speedPph: focusMinutes > 0 && focusPages > 0 ? Math.round((focusPages / focusMinutes) * 60) : 0,
-      peakSlot: slotTotal > 0 ? { label: slotNames[slotIdx], pct: Math.round((slotMins[slotIdx] / slotTotal) * 100) } : null,
+      peakSlot: slotTotal > 0 ? { label: slotNames[slotIdx], pct: Math.round((slotWeights[slotIdx] / slotTotal) * 100), basis: slotByTime ? "minutes" : "sessions" } : null,
       genres: topGenres, genreCount: genreRanking.length, subgenres, topAuthors, countries,
       formats, sizes, avgPages: novels.length > 0 ? Math.round(sum(novels, (b) => b.page_count) / novels.length) : 0, biggest, fastest,
       goal: { target: yearTarget, done: yearDone, pct: yearTarget > 0 ? Math.min(100, Math.round((yearDone / yearTarget) * 100)) : 0 },

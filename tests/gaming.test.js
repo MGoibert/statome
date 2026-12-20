@@ -63,10 +63,14 @@ test("succès : déblocage selon les vraies données", () => {
   assert.equal(a.globe.value, 2);
   assert.ok(G.achievements({ books: [], sessions: [] }).every((x) => !x.unlocked), "rien n'est débloqué sans données");
   assert.ok(G.achievements({ sessions }).length >= 20);
-  // Sans aucune session chronométrée : les succès de durée et d'horaire sont masqués
+  // Sans aucune session chronométrée : les succès de durée sont masqués ; ceux d'horaire restent (heure réelle de début)
   const ids = G.achievements({}).map((x) => x.id);
-  for (const id of ["marathon", "night_owl", "early_bird", "hours_10", "hours_50", "hours_100", "speed"]) assert.ok(!ids.includes(id), id);
-  assert.ok(ids.includes("first_session") && ids.includes("streak_3"));
+  for (const id of ["marathon", "hours_10", "hours_50", "hours_100", "speed"]) assert.ok(!ids.includes(id), id);
+  assert.ok(ids.includes("first_session") && ids.includes("streak_3") && ids.includes("night_owl"));
+  // Une lecture sans chrono à 23 h débloque « Chouette de nuit » ; une lecture « Hier, sans heure » (rangée à midi), non
+  const owl = (s) => G.achievements({ sessions: [s] }).find((x) => x.id === "night_owl").unlocked;
+  assert.equal(owl({ start_time: new Date("2026-11-03T23:30:00").toISOString(), duration_minutes: 0 }), true);
+  assert.equal(owl({ start_time: new Date("2026-11-03T12:00:00").toISOString(), duration_minutes: 0, time_unknown: true }), false);
 });
 
 test("quêtes du mois : 3 quêtes stables, progression réelle, nouveau tirage le mois suivant", () => {

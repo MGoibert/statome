@@ -9,6 +9,7 @@
   const DAY = 86400000;
   const MIN_BOOKS = 3;
   const MIN_HOURS = 3;
+  const MIN_TIMED_READS = 8; // lectures sans chrono, à l'heure connue, pour parler de moment de lecture
 
   const ADAPTIVE_WINDOWS = [
     { days: 30, label: "30 derniers jours", shortLabel: "30 j" },
@@ -220,13 +221,24 @@
     let speedPages = 0;
     let speedMins = 0;
 
+    // Sans chrono, le moment de lecture se compte en lectures (heure réelle de début), hors heures non précisées
+    let knownTimeCount = 0;
+    let weekendCount = 0;
+    for (const sl of slots) sl.count = 0;
+    for (const s of sessions || []) {
+      const dt = new Date(s.start_time);
+      if (isNaN(dt.getTime()) || s.time_unknown) continue;
+      knownTimeCount++;
+      slots[slotOfHour(dt.getHours())].count++;
+      if (dt.getDay() === 0 || dt.getDay() === 6) weekendCount++;
+    }
+
     for (const s of sessions || []) {
       const dt = new Date(s.start_time);
       const dur = Number(s.duration_minutes || 0);
       if (isNaN(dt.getTime()) || dur <= 0) continue;
       totalMinutes += dur;
-      const h = dt.getHours();
-      const slotIdx = h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)));
+      const slotIdx = slotOfHour(dt.getHours());
       slots[slotIdx].mins += dur;
       const b = booksById[Number(s.book_id)];
       const pages = Number(s.pages_read || 0);
@@ -245,17 +257,28 @@
       else chillMins += dur;
     }
 
+    // Avec du temps chronométré : part du temps ; sinon : part des lectures (jamais un mélange des deux)
+    const slotBasis = totalMinutes > 0 ? "minutes" : (knownTimeCount > 0 ? "sessions" : "none");
+    const weightOf = (sl) => (slotBasis === "minutes" ? sl.mins : sl.count);
+    const weightTotal = slotBasis === "minutes" ? totalMinutes : knownTimeCount;
     for (const sl of slots) {
-      sl.pct = totalMinutes > 0 ? Math.round((sl.mins / totalMinutes) * 100) : 0;
+      sl.pct = weightTotal > 0 ? Math.round((weightOf(sl) / weightTotal) * 100) : 0;
       sl.pph = sl.visMins >= 15 && sl.pages > 0 ? Math.round((sl.pages / sl.visMins) * 60) : 0;
     }
 
-    const peakTimeSlot = [...slots].sort((a, b) => b.mins - a.mins)[0] || slots[3];
+    const peakTimeSlot = [...slots].sort((a, b) => weightOf(b) - weightOf(a))[0] || slots[3];
     const focusPct = focusMins + chillMins > 0 ? Math.round((focusMins / (focusMins + chillMins)) * 100) : 100;
-    const weekendPct = weekendMins + weekdayMins > 0 ? Math.round((weekendMins / (weekendMins + weekdayMins)) * 100) : 0;
+    const weekendPct = slotBasis === "minutes"
+      ? Math.round((weekendMins / Math.max(1, weekendMins + weekdayMins)) * 100)
+      : (knownTimeCount > 0 ? Math.round((weekendCount / knownTimeCount) * 100) : 0);
     const speedPph = speedMins >= 15 && speedPages > 0 ? Math.round((speedPages / speedMins) * 60) : 0;
 
-    return { totalMinutes, slots, peakTimeSlot, focusPct, weekendPct, speedPph };
+    return { totalMinutes, slots, peakTimeSlot, focusPct, weekendPct, speedPph, slotBasis, knownTimeCount };
+  }
+
+  /** Tranche horaire d'une heure de début : matin, midi, après-midi, soirée, nuit. */
+  function slotOfHour(h) {
+    return h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)));
   }
 
   function sliceForWindow(books, sessions, endMs, days) {
@@ -334,7 +357,9 @@
     // L'archétype se dévoile dès 3 œuvres terminées, avec ou sans chrono. Les archétypes liés à l'heure
     // ou au week-end exigent, eux, assez de temps chronométré pour être fiables (MIN_HOURS).
     const ready = finished.length >= MIN_BOOKS;
-    const enoughTime = totalHours >= MIN_HOURS;
+    // Moment de lecture fiable : 3 h chronométrées, ou à défaut une dizaine de lectures à l'heure connue
+    const bySessions = ctx.slotBasis === "sessions";
+    const enoughTime = totalHours >= MIN_HOURS || (bySessions && (ctx.knownTimeCount || 0) >= MIN_TIMED_READS);
 
     // ---------- Mesures ----------
     const m = {};
@@ -444,13 +469,13 @@
     add({
       id: "night", emoji: "🌙", title: "Noctambule immersif",
       tagline: "Quand la maison s'endort, tu ouvres ton livre.",
-      fact: `${peak.pct} % de ton temps de lecture se passe entre 22 h et 5 h.`,
+      fact: bySessions ? `${peak.pct} % de tes lectures commencent entre 22 h et 5 h.` : `${peak.pct} % de ton temps de lecture se passe entre 22 h et 5 h.`,
       score: enoughTime && peak.id === "night" ? score(peak.pct, 30, 70) : 0
     });
     add({
       id: "dawn", emoji: "🌅", title: "Lecteur de l'aube",
       tagline: "Tu démarres tes journées un livre à la main, avant le tumulte.",
-      fact: `${peak.pct} % de ta lecture a lieu entre 5 h et 11 h.`,
+      fact: bySessions ? `${peak.pct} % de tes lectures commencent entre 5 h et 11 h.` : `${peak.pct} % de ta lecture a lieu entre 5 h et 11 h.`,
       score: enoughTime && peak.id === "morning" ? score(peak.pct, 28, 65) : 0
     });
     add({
@@ -474,7 +499,7 @@
     add({
       id: "weekend", emoji: "🛋️", title: "Marathonien du week-end",
       tagline: "Tu profites de tes week-ends pour enchaîner de longues sessions.",
-      fact: `${weekendPct} % de ton temps de lecture tombe un samedi ou un dimanche.`,
+      fact: bySessions ? `${weekendPct} % de tes lectures ont lieu un samedi ou un dimanche.` : `${weekendPct} % de ton temps de lecture tombe un samedi ou un dimanche.`,
       score: enoughTime ? score(weekendPct, 45, 80) : 0
     });
     add({
@@ -599,10 +624,10 @@
           : `${plural(m.readingDays30, "jour lu", "jours lus")} sur les 30 derniers${perMonth}.`
       });
     }
-    if ((ctx.totalMinutes || 0) > 0 && peak.label) {
+    if (((ctx.totalMinutes || 0) > 0 || (bySessions && (ctx.knownTimeCount || 0) >= 3)) && peak.label) {
       portrait.push({
         emoji: "🕒", title: "Ton moment",
-        text: `Tu lis surtout ${String(peak.label).replace(/\s*\(.*\)/, "").toLowerCase()} (${peak.pct} % du temps) ; ${weekendPct} % de ta lecture a lieu le week-end.`
+        text: `Tu lis surtout ${String(peak.label).replace(/\s*\(.*\)/, "").toLowerCase()} (${peak.pct} % ${bySessions ? "de tes lectures" : "du temps"}) ; ${weekendPct} % de ${bySessions ? "tes lectures ont" : "ta lecture a"} lieu le week-end.`
       });
     }
     if (finished.length > 0) {
@@ -690,6 +715,8 @@
         peakTimeSlot: metrics.peakTimeSlot,
         focusPct: metrics.focusPct,
         weekendPct: metrics.weekendPct,
+        slotBasis: metrics.slotBasis,
+        knownTimeCount: metrics.knownTimeCount,
         speedPph: metrics.speedPph || (win.days == null ? (ctx.speedPph || 0) : 0),
         now,
         windowDays: win.days
@@ -715,6 +742,8 @@
         peakTimeSlot: gMetrics.peakTimeSlot,
         focusPct: gMetrics.focusPct,
         weekendPct: gMetrics.weekendPct,
+        slotBasis: gMetrics.slotBasis,
+        knownTimeCount: gMetrics.knownTimeCount,
         speedPph: gMetrics.speedPph || ctx.speedPph || 0,
         now,
         windowDays: null

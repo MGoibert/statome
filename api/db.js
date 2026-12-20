@@ -286,7 +286,8 @@ export function normalizeSession(row, booksById) {
     pages_read: Number(row.pages_read || 0),
     pages_per_hour: Math.round(Number(row.pages_per_hour || 0) * 100) / 100,
     is_weekend: pgBool(row.is_weekend),
-    is_focused: pgBool(row.is_focused, true)
+    is_focused: pgBool(row.is_focused, true),
+    time_unknown: pgBool(row.time_unknown, false)
   };
 }
 

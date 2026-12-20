@@ -111,159 +111,254 @@ window.saveQuickNote = async function (bookId) {
 };
 
 // ------------------------------------------
-// MARQUE-PAGE : déclarer une lecture, sans chrono
+// MARQUE-PAGE : noter une lecture, sans chrono
 // ------------------------------------------
-/** Jour choisi dans la feuille (« today », « yesterday » ou une date AAAA-MM-JJ). */
-let bookmarkDay = "today";
+/** Jour choisi dans la feuille : « now », « yesterday » ou une date AAAA-MM-JJ (« Autre jour »). */
+let bookmarkDay = "now";
+/** Saisie de la progression : "pages", "pct" ou "audio" (h / min). */
+let bookmarkMode = "pages";
 
-/** Début enregistré pour une lecture déclarée : midi (heure neutre), jamais dans le futur. */
-function bookmarkStartMs(dayKey, durationMin, hhmm) {
-  const now = Date.now();
-  const today = localDateKey(new Date());
-  if (!hhmm && durationMin > 0 && dayKey === today) return now - durationMin * 60000; // « je viens de lire 30 min »
-  const at = new Date(`${dayKey}T${hhmm || "12:00"}`).getTime();
-  if (isNaN(at)) return now - durationMin * 60000;
-  return Math.min(at, now - durationMin * 60000);
+// Espaces insécables : « 21 h 30 » ne se coupe jamais en fin de ligne
+const clockLabel = (d) => `${d.getHours()}\u00a0h\u00a0${String(d.getMinutes()).padStart(2, "0")}`;
+window.clockLabel = clockLabel;
+
+/** Ce qu'il faut savoir d'un livre pour noter une lecture (tome en cours pour une série manga / BD). */
+function bookmarkCtx(book) {
+  const activeTome = isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
+  const isAudio = isAudioFormat(book.format);
+  const audioTotal = Number(book.audio_duration_minutes || 0);
+  return {
+    activeTome,
+    curP: Number((activeTome ? activeTome.current_page : book.current_page) || 0),
+    totP: Math.max(1, Number((activeTome ? (activeTome.page_count || book.page_count) : book.page_count) || 1)),
+    isAudio,
+    audioTotal,
+    audioCur: Number(book.audio_current_minutes || 0),
+    useAudio: isAudio && audioTotal > 0,
+    canPct: isAudio || /num[ée]rique|ebook/i.test(book.format || ""),
+    canFragment: !isAudio && !isGraphicSeriesFormat(book.format)
+  };
 }
 
-function bookmarkDayKey() {
-  if (bookmarkDay === "today") return localDateKey(new Date());
-  if (bookmarkDay === "yesterday") {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return localDateKey(d);
-  }
-  return /^\d{4}-\d{2}-\d{2}$/.test(bookmarkDay) ? bookmarkDay : localDateKey(new Date());
-}
+/**
+ * Lecture « Marque-page » du jour encore sans page d'arrivée : la dernière lecture de ce livre (ou de son tome en cours),
+ * notée aujourd'hui, sans durée ni page. Proposée à la complétion ; une lecture de la veille ne l'est plus.
+ */
+window.openBookmarkOf = function (book) {
+  if (!book) return null;
+  const tome = isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
+  const last = state.sessions
+    .filter((s) => Number(s.book_id) === Number(book.id))
+    .sort((a, b) => String(b.start_time).localeCompare(String(a.start_time)))[0];
+  if (!last || localDateKey(last.start_time) !== localDateKey(new Date())) return null;
+  if (Number(last.duration_minutes) > 0 || Number(last.pages_read) > 0) return null;
+  if (tome && last.volume_key && String(last.volume_key) !== String(tome.id)) return null;
+  return last;
+};
+
+/** « Lecture de 21 h 30 » ou « Lecture d'aujourd'hui » quand l'heure n'a pas été précisée. */
+window.bookmarkLabel = function (s) {
+  return s.time_unknown ? "Lecture d'aujourd'hui" : `Lecture de ${clockLabel(new Date(s.start_time))}`;
+};
 
 window.setBookmarkDay = function (value) {
   bookmarkDay = value;
   document.querySelectorAll("[data-bm-day]").forEach((b) => {
-    const on = b.dataset.bmDay === value || (b.dataset.bmDay === "other" && !["today", "yesterday"].includes(value));
+    const on = b.dataset.bmDay === value || (b.dataset.bmDay === "other" && !["now", "yesterday"].includes(value));
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", String(on));
   });
   const other = document.getElementById("bm-other-date");
-  if (other) other.hidden = ["today", "yesterday"].includes(value);
+  if (other) other.hidden = ["now", "yesterday"].includes(value);
+  const time = document.getElementById("bm-time-row");
+  if (time) time.hidden = value === "now";
 };
 
+/** Bascule Pages / % (ou h / min / % pour l'audio) sans perdre ce qui est déjà saisi. */
+window.setBookmarkMode = function (mode) {
+  bookmarkMode = mode;
+  document.querySelectorAll("[data-bm-mode]").forEach((b) => b.classList.toggle("active", b.dataset.bmMode === mode));
+  document.querySelectorAll("[data-bm-group]").forEach((g) => { g.hidden = g.dataset.bmGroup !== mode; });
+};
+
+function modeSwitchHtml(c) {
+  if (!c.canPct) return "";
+  const first = c.useAudio ? "audio" : "pages";
+  return `<span class="bm-switch">
+    <button type="button" class="pill ${bookmarkMode !== "pct" ? "active" : ""}" data-bm-mode="${first}" onclick="window.setBookmarkMode('${first}')">${c.useAudio ? "h / min" : "Pages"}</button>
+    <button type="button" class="pill ${bookmarkMode === "pct" ? "active" : ""}" data-bm-mode="pct" onclick="window.setBookmarkMode('pct')">%</button>
+  </span>`;
+}
+
+/** Champs de progression. `withStart` : page (ou %) de départ en plus de l'arrivée (nouvelle lecture). */
+function progressFieldsHtml(c, prefix, withStart) {
+  const pct = c.useAudio ? Math.round((c.audioCur / c.audioTotal) * 100) : Math.round((c.curP / c.totP) * 100);
+  const field = (id, label, value, attrs = "") => `<div><label for="${prefix}-${id}">${label}</label><input type="number" id="${prefix}-${id}" ${attrs} value="${value}" /></div>`;
+  const pagesGroup = `<div class="grid-2" data-bm-group="pages" ${bookmarkMode === "pages" ? "" : "hidden"}>
+      ${withStart ? field("start", "Page de départ", c.curP, `min="0" max="${c.totP}"`) : ""}
+      ${field("end", `Page d'arrivée <span class="bm-optional">/ ${c.totP}</span>`, "", `min="0" max="${c.totP}" placeholder="—"`)}
+    </div>`;
+  const pctGroup = c.canPct ? `<div class="grid-2" data-bm-group="pct" ${bookmarkMode === "pct" ? "" : "hidden"}>
+      ${withStart ? field("start-pct", "Départ (%)", pct, 'min="0" max="100"') : ""}
+      ${field("end-pct", "Arrivée (%)", "", 'min="0" max="100" placeholder="—"')}
+    </div>` : "";
+  const audioGroup = c.useAudio ? `<div data-bm-group="audio" ${bookmarkMode === "audio" ? "" : "hidden"}>
+      <label>Position d'arrivée <span class="bm-optional">actuelle : ${formatAudioHM(c.audioCur)} / ${formatAudioHM(c.audioTotal)}</span></label>
+      <div class="bm-where">
+        <input type="number" id="${prefix}-audio-h" min="0" placeholder="—" aria-label="Heures" /> <span class="bm-unit">h</span>
+        <input type="number" id="${prefix}-audio-m" min="0" max="59" placeholder="—" aria-label="Minutes" /> <span class="bm-unit">min</span>
+      </div>
+    </div>` : "";
+  return pagesGroup + pctGroup + audioGroup;
+}
+
+/** Lit l'arrivée saisie : { endPage, audioEnd } (null si rien n'est saisi) et, pour une nouvelle lecture, le départ. */
+function readProgress(c, prefix) {
+  const val = (id) => { const el = document.getElementById(`${prefix}-${id}`); return el ? String(el.value).trim() : ""; };
+  const clampPage = (n) => Math.min(c.totP, Math.max(0, Math.round(n)));
+  let startPage = c.curP;
+  let endPage = null;
+  let audioEnd = null;
+  if (bookmarkMode === "pct") {
+    if (val("start-pct") !== "") startPage = clampPage((Number(val("start-pct")) / 100) * c.totP);
+    if (val("end-pct") !== "") {
+      const p = Math.max(0, Math.min(100, Number(val("end-pct"))));
+      endPage = clampPage((p / 100) * c.totP);
+      if (c.useAudio) audioEnd = Math.round((p / 100) * c.audioTotal);
+    }
+  } else if (bookmarkMode === "audio") {
+    if (val("audio-h") !== "" || val("audio-m") !== "") {
+      audioEnd = Math.min(c.audioTotal, Math.max(0, Math.round(Number(val("audio-h") || 0) * 60 + Number(val("audio-m") || 0))));
+      endPage = clampPage((audioEnd / c.audioTotal) * c.totP);
+    }
+  } else {
+    if (val("start") !== "") startPage = clampPage(Number(val("start")));
+    if (val("end") !== "") endPage = clampPage(Number(val("end")));
+  }
+  if (!Number.isFinite(startPage)) startPage = c.curP;
+  if (endPage !== null && !Number.isFinite(endPage)) endPage = null;
+  return { startPage, endPage, audioEnd };
+}
+
+/** Après une lecture : avance le tome en cours (et passe au suivant s'il est fini), ou propose de clôturer le livre. */
+async function afterBookmark(book, c, endPage, finished) {
+  if (c.activeTome) {
+    if (endPage > Number(c.activeTome.current_page || 0)) c.activeTome.current_page = endPage;
+    if (finished || endPage >= c.totP) {
+      await window.finishActiveGraphicTome(book.id);
+      return;
+    }
+    await apiCall("update_book", { book_id: book.id, data: { magazine_issues: book.magazine_issues } });
+  }
+  renderCurrentTab();
+  await window.syncFromServer();
+  if (finished && !c.activeTome && book.status !== "Terminé") window.openFinishBookModal(book.id);
+}
+
 /**
- * Feuille « Marque-page » : « Tu as lu ? ». Tout est facultatif sauf le geste d'enregistrer :
- * Où en es-tu (page, % ou position audio), Quand (aujourd'hui / hier / autre jour), et une durée repliée.
- * `inputMode` : "default" (pages ou h/min pour l'audio) ou "pct".
+ * Feuille « Marque-page » : nouvelle lecture (Maintenant par défaut, Hier, Autre jour, heure facultative) et,
+ * s'il y en a une, la lecture du jour à compléter. Pages, durée et fin du livre sont facultatives.
  */
-window.openBookmarkSheet = function (bookId, inputMode = "default") {
+window.openBookmarkSheet = function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  bookmarkDay = "today";
-  // Série manga / BD : la lecture porte sur le tome en cours (ses pages), pas sur la fiche de la série
-  const activeTome = isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
-  const curP = Number((activeTome ? activeTome.current_page : book.current_page) || 0);
-  const totP = Math.max(1, Number((activeTome ? (activeTome.page_count || book.page_count) : book.page_count) || 1));
-  const isAudio = isAudioFormat(book.format);
-  const isEbook = /num[ée]rique|ebook/i.test(book.format || "");
-  const audioTotal = Number(book.audio_duration_minutes || 0);
-  const audioCur = Number(book.audio_current_minutes || 0);
-  const useAudioTracking = isAudio && audioTotal > 0;
-  const showPctToggle = useAudioTracking || isEbook || isAudio;
-  const isPctMode = showPctToggle && inputMode === "pct";
-
-  let whereHtml;
-  if (isPctMode) {
-    const curPct = useAudioTracking ? Math.round((audioCur / audioTotal) * 100) : Math.round((curP / totP) * 100);
-    whereHtml = `<input type="number" id="bm-pct" min="0" max="100" value="${curPct}" aria-label="Progression en pourcentage" /> <span class="bm-unit">%</span>`;
-  } else if (useAudioTracking) {
-    whereHtml = `
-      <input type="number" id="bm-audio-h" min="0" value="${Math.floor(audioCur / 60)}" aria-label="Heures écoutées" /> <span class="bm-unit">h</span>
-      <input type="number" id="bm-audio-m" min="0" max="59" value="${audioCur % 60}" aria-label="Minutes écoutées" /> <span class="bm-unit">min</span>`;
-  } else {
-    whereHtml = `<span class="bm-unit">p.</span> <input type="number" id="bm-page" min="0" max="${totP}" value="${curP}" aria-label="Page atteinte" /> <span class="bm-unit">/ ${totP}</span>`;
-  }
-  const finishLabel = isPctMode ? "J'ai fini (100 %)" : (useAudioTracking ? "J'ai fini le livre" : (activeTome ? `J'ai fini le tome ${escapeHtml(String(activeTome.number))}` : "J'ai fini le livre"));
-  const showWhere = !isAudio || useAudioTracking || isPctMode;
+  const c = bookmarkCtx(book);
+  bookmarkDay = "now";
+  bookmarkMode = c.useAudio ? "audio" : "pages";
+  const open = window.openBookmarkOf(book);
+  const today = localDateKey(new Date());
 
   openModal(`
     <div class="modal-header">
-      <h3 style="margin:0;">Tu as lu ?</h3>
+      <h3 style="margin:0;display:flex;align-items:center;gap:8px;">${icon("bookmark", { size: 20 })} Marque-page</h3>
       <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
     </div>
-    <div class="bm-book">${escapeHtml(book.title)}${activeTome ? ` · tome ${escapeHtml(String(activeTome.number))}` : ""}</div>
+    <div class="bm-book">${escapeHtml(book.title)}${c.activeTome ? ` · tome ${escapeHtml(String(c.activeTome.number))}` : ""}</div>
 
-    <div class="bm-label">Quand ?</div>
-    <div class="bm-days" role="group" aria-label="Jour de lecture">
-      <button type="button" class="pill active" data-bm-day="today" aria-pressed="true" onclick="window.setBookmarkDay('today')">Aujourd'hui</button>
-      <button type="button" class="pill" data-bm-day="yesterday" aria-pressed="false" onclick="window.setBookmarkDay('yesterday')">Hier</button>
-      <button type="button" class="pill" data-bm-day="other" aria-pressed="false" onclick="window.setBookmarkDay(document.getElementById('bm-other-date').value || '${localDateKey(new Date())}')">Autre jour</button>
-    </div>
-    <input type="date" id="bm-other-date" hidden max="${localDateKey(new Date())}" value="${localDateKey(new Date())}" onchange="window.setBookmarkDay(this.value || 'today')" aria-label="Jour de lecture" />
-
-    ${showWhere ? `
-      <div class="bm-label">Où en es-tu ? <span class="bm-optional">facultatif</span>
-        ${showPctToggle ? `<span class="bm-switch"><button type="button" class="pill ${!isPctMode ? "active" : ""}" onclick="window.openBookmarkSheet(${book.id}, 'default')">${useAudioTracking ? "h / min" : "Pages"}</button><button type="button" class="pill ${isPctMode ? "active" : ""}" onclick="window.openBookmarkSheet(${book.id}, 'pct')">%</button></span>` : ""}
+    ${open ? `
+      <div class="bm-open">
+        <div><b>${escapeHtml(window.bookmarkLabel(open))}</b><span>sans page d'arrivée</span></div>
+        <button type="button" class="btn" onclick="window.openBookmarkCompletion(${book.id}, '${escapeJsAttr(String(open.id))}')">Indiquer ma page d'arrivée ${icon("chevron-right", { size: 15 })}</button>
       </div>
-      <div class="bm-where">${whereHtml}</div>
-      <button type="button" class="btn link-btn" style="margin-top:4px;" onclick="window.fillEndOfBookInput('manual', ${book.id})">${icon("flag", { size: 14 })} ${finishLabel}</button>
+      <div class="bm-section">Nouvelle lecture</div>
     ` : ""}
 
+    <div class="bm-label">Début de ta lecture</div>
+    <div class="bm-days" role="group" aria-label="Début de ta lecture">
+      <button type="button" class="pill active" data-bm-day="now" aria-pressed="true" onclick="window.setBookmarkDay('now')">Maintenant</button>
+      <button type="button" class="pill" data-bm-day="yesterday" aria-pressed="false" onclick="window.setBookmarkDay('yesterday')">Hier</button>
+      <button type="button" class="pill" data-bm-day="other" aria-pressed="false" onclick="window.setBookmarkDay(document.getElementById('bm-other-date').value || '${today}')">Autre jour</button>
+    </div>
+    <input type="date" id="bm-other-date" hidden max="${today}" value="${today}" onchange="window.setBookmarkDay(this.value || 'now')" aria-label="Jour de la lecture" />
+    <div id="bm-time-row" class="bm-time" hidden>
+      <label for="bm-time">Heure <span class="bm-optional">facultatif</span></label>
+      <input type="time" id="bm-time" />
+    </div>
+
     <details class="bm-more">
-      <summary>Ajouter une durée <span class="bm-optional">facultatif</span></summary>
-      <div class="grid-2" style="margin-top:6px;">
-        <div><label for="bm-dur">Minutes</label><input type="number" id="bm-dur" min="0" step="1" placeholder="Ex. 30" /></div>
-        <div><label for="bm-time">Heure de début</label><input type="time" id="bm-time" /></div>
+      <summary>Plus de détails <span class="bm-optional">facultatif</span></summary>
+      <div class="bm-more-body">
+        ${c.canPct ? `<div class="bm-label" style="margin-top:4px;">Progression ${modeSwitchHtml(c)}</div>` : ""}
+        ${progressFieldsHtml(c, "bm", true)}
+        <div class="grid-2">
+          <div><label for="bm-dur">Durée (min)</label><input type="number" id="bm-dur" min="0" step="1" placeholder="—" /></div>
+        </div>
+        ${c.canFragment ? `<label class="bm-check"><input type="checkbox" id="bm-fragmented" /> <span>Lecture fragmentée <small>(avec une durée : ne compte pas dans ta vitesse)</small></span></label>` : ""}
+        <label class="bm-check"><input type="checkbox" id="bm-finished" /> <span>J'ai terminé ${c.activeTome ? `le tome ${escapeHtml(String(c.activeTome.number))}` : "le livre"}</span></label>
       </div>
-      ${!isAudio && !isGraphicSeriesFormat(book.format) ? `
-        <label class="bm-check"><input type="checkbox" id="bm-fragmented" /> <span>Lecture fragmentée <small>(ne compte pas dans ta vitesse)</small></span></label>
-      ` : ""}
     </details>
 
-    <button class="btn btn-primary" style="width:100%;margin-top:16px;padding:13px;" onclick="window.saveBookmark(${book.id}, '${isPctMode ? "pct" : "default"}')">${icon("check")} Enregistrer</button>
+    <button class="btn btn-primary" style="width:100%;margin-top:16px;padding:13px;" onclick="window.saveBookmark(${book.id})">${icon("check")} Enregistrer</button>
   `);
 };
 
-window.saveBookmark = async function (bookId, inputMode = "default") {
+window.saveBookmark = async function (bookId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   if (!book) return;
-  const activeTome = isGraphicSeriesFormat(book.format) ? getActiveGraphicTome(book) : null;
-  const totP = Math.max(1, Number((activeTome ? (activeTome.page_count || book.page_count) : book.page_count) || 1));
-  const curP = Number((activeTome ? activeTome.current_page : book.current_page) || 0);
-  const isAudio = isAudioFormat(book.format);
-  const audioTotal = Number(book.audio_duration_minutes || 0);
-  const useAudioTracking = isAudio && audioTotal > 0;
-  const val = (id) => { const el = document.getElementById(id); return el ? String(el.value).trim() : ""; };
-
-  let endPage = curP;
-  let audioEnd = null;
-  if (inputMode === "pct" && val("bm-pct") !== "") {
-    const pct = Math.max(0, Math.min(100, Number(val("bm-pct"))));
-    endPage = Math.round((pct / 100) * totP);
-    if (useAudioTracking) audioEnd = Math.min(audioTotal, Math.round((pct / 100) * audioTotal));
-  } else if (useAudioTracking && (val("bm-audio-h") !== "" || val("bm-audio-m") !== "")) {
-    audioEnd = Math.min(audioTotal, Math.max(0, Math.round(Number(val("bm-audio-h") || 0) * 60 + Number(val("bm-audio-m") || 0))));
-    endPage = Math.min(totP, Math.max(curP, Math.round((audioEnd / audioTotal) * totP)));
-  } else if (val("bm-page") !== "") {
-    endPage = Math.min(totP, Math.max(0, Math.round(Number(val("bm-page")))));
+  const c = bookmarkCtx(book);
+  let { startPage, endPage, audioEnd } = readProgress(c, "bm");
+  const finished = Boolean(document.getElementById("bm-finished")?.checked);
+  if (finished && endPage === null) {
+    endPage = c.totP;
+    if (c.useAudio) audioEnd = c.audioTotal;
   }
-  if (!Number.isFinite(endPage)) endPage = curP;
-  // Page plus basse que l'actuelle : rien n'avance (une relecture ou une faute de frappe ne fait pas reculer le livre)
-  endPage = Math.max(curP, endPage);
-  if (audioEnd !== null && audioEnd < Number(book.audio_current_minutes || 0)) audioEnd = null;
+  if (endPage !== null && endPage < startPage) return toast("La page d'arrivée doit être après la page de départ.", "error");
+  if (endPage === null) endPage = startPage;
+  if (audioEnd !== null && audioEnd < c.audioCur) audioEnd = null;
 
-  const durRaw = Number(val("bm-dur"));
+  const durRaw = Number(document.getElementById("bm-dur")?.value || 0);
   const durationMin = Number.isFinite(durRaw) && durRaw > 0 ? Math.min(24 * 60, durRaw) : 0;
   const fragmented = Boolean(document.getElementById("bm-fragmented")?.checked);
-  const startedAtMs = bookmarkStartMs(bookmarkDayKey(), durationMin, durationMin > 0 ? val("bm-time") : "");
+
+  // Début : maintenant (ou il y a « durée » minutes si une durée est donnée), sinon le jour choisi à l'heure choisie
+  const now = Date.now();
+  let startedAtMs = now - durationMin * 60000;
+  let timeUnknown = false;
+  if (bookmarkDay !== "now") {
+    const d = new Date();
+    if (bookmarkDay === "yesterday") d.setDate(d.getDate() - 1);
+    const dayKey = bookmarkDay === "yesterday" ? localDateKey(d) : (/^\d{4}-\d{2}-\d{2}$/.test(bookmarkDay) ? bookmarkDay : localDateKey(d));
+    const time = String(document.getElementById("bm-time")?.value || "").trim();
+    timeUnknown = !time;
+    const at = new Date(`${dayKey}T${time || "12:00"}`).getTime();
+    if (!isNaN(at)) {
+      if (time && at > now) return toast("Cette heure n'est pas encore passée.", "error");
+      startedAtMs = Math.min(at, now - durationMin * 60000);
+    }
+  }
 
   window.closeModal();
   try {
     await window.recordSession({
       bookId,
-      startPage: curP,
+      startPage,
       endPage,
       durationMin,
-      isFocused: isAudio ? false : !fragmented,
+      isFocused: c.isAudio ? false : !(durationMin > 0 && fragmented),
       audioEndMinutes: audioEnd,
       startedAtMs,
-      volumeKey: activeTome ? String(activeTome.id) : null
+      timeUnknown,
+      volumeKey: c.activeTome ? String(c.activeTome.id) : null
     });
   } catch (e) {
     renderCurrentTab();
@@ -271,23 +366,87 @@ window.saveBookmark = async function (bookId, inputMode = "default") {
     toast(`Lecture non enregistrée : ${e.message}`, "error", 7000);
     return;
   }
-  toast(endPage > curP ? `Lecture notée : +${endPage - curP} p.` : "Lecture notée.", "success");
-  // Tome en cours : progression du tome, puis tome suivant s'il est fini (comme avec le chrono)
-  if (activeTome) {
-    activeTome.current_page = Math.max(Number(activeTome.current_page || 0), endPage);
-    if (endPage >= totP) {
-      await window.finishActiveGraphicTome(bookId);
-      return;
-    }
-    await apiCall("update_book", { book_id: book.id, data: { magazine_issues: book.magazine_issues } });
-  }
-  renderCurrentTab();
-  await window.syncFromServer();
-  const reachedEnd = useAudioTracking ? (audioEnd !== null && audioEnd >= audioTotal) : (endPage >= totP && endPage > curP);
-  if (reachedEnd && book.status === "En cours") window.openFinishBookModal(bookId);
+  toast(endPage > startPage ? `Lecture notée : +${endPage - startPage} p.` : (bookmarkDay === "now" ? "Bonne lecture ! C'est noté." : "Lecture notée."), "success");
+  await afterBookmark(book, c, endPage, finished || (endPage >= c.totP && endPage > c.curP));
 };
 
-// Anciens points d'entrée : la saisie manuelle d'une session passe désormais par le marque-page
+/** Compléter la lecture du jour : page d'arrivée, fin du livre, et la durée écoulée si on la veut. */
+window.openBookmarkCompletion = function (bookId, sessionId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  const s = state.sessions.find((x) => String(x.id) === String(sessionId));
+  if (!book || !s) return;
+  const c = bookmarkCtx(book);
+  bookmarkMode = c.useAudio ? "audio" : "pages";
+  // Durée proposée : le temps écoulé depuis le début (décochée, et seulement s'il est plausible)
+  const elapsed = Math.round((Date.now() - new Date(s.start_time).getTime()) / 60000);
+  const suggest = !s.time_unknown && elapsed >= 1 && elapsed <= 240;
+  openModal(`
+    <div class="modal-header">
+      <h3 style="margin:0;">${escapeHtml(window.bookmarkLabel(s))}</h3>
+      <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
+    </div>
+    <div class="bm-book">${escapeHtml(book.title)}${c.activeTome ? ` · tome ${escapeHtml(String(c.activeTome.number))}` : ""} · depuis la page ${Number(s.start_page || 0)}</div>
+
+    <div class="bm-label">Où en es-tu ? ${modeSwitchHtml(c)}</div>
+    ${progressFieldsHtml(c, "bmc", false)}
+    <label class="bm-check"><input type="checkbox" id="bmc-finished" /> <span>J'ai terminé ${c.activeTome ? `le tome ${escapeHtml(String(c.activeTome.number))}` : "le livre"}</span></label>
+    ${suggest ? `
+      <label class="bm-check"><input type="checkbox" id="bmc-use-dur" onchange="document.getElementById('bmc-dur-row').hidden = !this.checked" />
+        <span>Compter la durée : environ ${elapsed} min <small>(depuis ${clockLabel(new Date(s.start_time))})</small></span></label>
+      <div id="bmc-dur-row" class="bm-time" hidden>
+        <label for="bmc-dur">Durée (min)</label><input type="number" id="bmc-dur" min="1" value="${elapsed}" />
+        ${c.canFragment ? `<label class="bm-check"><input type="checkbox" id="bmc-fragmented" /> <span>Lecture fragmentée <small>(ne compte pas dans ta vitesse)</small></span></label>` : ""}
+      </div>
+    ` : ""}
+
+    <div class="bm-actions">
+      <button class="btn" onclick="window.openBookmarkSheet(${book.id})">Retour</button>
+      <button class="btn btn-primary" onclick="window.saveBookmarkCompletion(${book.id}, '${escapeJsAttr(String(s.id))}')">${icon("check")} Enregistrer</button>
+    </div>
+  `);
+};
+
+window.saveBookmarkCompletion = async function (bookId, sessionId) {
+  const book = state.books.find((b) => b.id === Number(bookId));
+  const s = state.sessions.find((x) => String(x.id) === String(sessionId));
+  if (!book || !s) return;
+  const c = bookmarkCtx(book);
+  let { endPage, audioEnd } = readProgress(c, "bmc");
+  const finished = Boolean(document.getElementById("bmc-finished")?.checked);
+  if (finished && endPage === null) {
+    endPage = c.totP;
+    if (c.useAudio) audioEnd = c.audioTotal;
+  }
+  const useDur = Boolean(document.getElementById("bmc-use-dur")?.checked);
+  const durationMin = useDur ? Math.max(0, Math.min(24 * 60, Number(document.getElementById("bmc-dur")?.value || 0))) : 0;
+  const startPage = Number(s.start_page || 0);
+  if (endPage === null && durationMin === 0) { window.closeModal(); return; }
+  if (endPage !== null && endPage < startPage) return toast("La page d'arrivée doit être après la page de départ.", "error");
+  if (endPage === null) endPage = startPage;
+  const fragmented = Boolean(document.getElementById("bmc-fragmented")?.checked);
+
+  window.closeModal();
+  try {
+    await window.editSession(s.id, {
+      startPage, endPage, durationMin, startedAtMs: null,
+      isFocused: c.isAudio ? false : !(durationMin > 0 && fragmented)
+    });
+    // La progression du livre suit (le tome en cours est mis à jour plus bas)
+    const data = {};
+    if (!c.activeTome && endPage > Number(book.current_page || 0)) { book.current_page = endPage; data.current_page = endPage; }
+    if (audioEnd !== null && audioEnd > Number(book.audio_current_minutes || 0)) { book.audio_current_minutes = audioEnd; data.audio_current_minutes = audioEnd; }
+    saveLocalCache();
+    if (Object.keys(data).length > 0) await apiCall("update_book", { book_id: book.id, data });
+  } catch (e) {
+    toast(`Lecture non complétée : ${e.message}`, "error", 7000);
+    await window.syncFromServer();
+    return;
+  }
+  toast(endPage > startPage ? `Lecture complétée : +${endPage - startPage} p.` : "Lecture complétée.", "success");
+  await afterBookmark(book, c, endPage, finished || (endPage >= c.totP && endPage > c.curP));
+};
+
+// Ancien point d'entrée : la saisie manuelle d'une session passe désormais par le marque-page
 window.openManualSessionModal = window.openBookmarkSheet;
 
 // ------------------------------------------
@@ -345,7 +504,8 @@ window.openEditSessionModal = function (sessionId) {
   const book = state.books.find((b) => b.id === Number(s.book_id));
   const d = new Date(s.start_time);
   const dateVal = `${d.getFullYear()}-${two2(d.getMonth() + 1)}-${two2(d.getDate())}`;
-  const timeVal = `${two2(d.getHours())}:${two2(d.getMinutes())}`;
+  // Heure inconnue (lecture notée pour un autre jour) : champ vide, l'heure reste facultative
+  const timeVal = s.time_unknown ? "" : `${two2(d.getHours())}:${two2(d.getMinutes())}`;
   openModal(`
     <div class="modal-header">
       <h3 style="margin:0;">Corriger la session</h3>
@@ -354,7 +514,7 @@ window.openEditSessionModal = function (sessionId) {
     <div style="font-size:0.85rem;color:var(--muted);margin:4px 0 10px;">${escapeHtml(book ? book.title : s.book_title || "")}</div>
     <div class="grid-2">
       <div><label for="es-date">Date</label><input type="date" id="es-date" value="${dateVal}" /></div>
-      <div><label for="es-time">Heure de début</label><input type="time" id="es-time" value="${timeVal}" /></div>
+      <div><label for="es-time">Heure de début${s.time_unknown ? " (facultatif)" : ""}</label><input type="time" id="es-time" value="${timeVal}" /></div>
       <div><label for="es-start">Page de départ</label><input type="number" min="0" id="es-start" value="${Number(s.start_page || 0)}" /></div>
       <div><label for="es-end">Page d'arrivée</label><input type="number" min="0" id="es-end" value="${Number(s.end_page || 0)}" /></div>
       <div><label for="es-dur">Durée (min)</label><input type="number" min="0" step="1" id="es-dur" value="${Math.round(Number(s.duration_minutes || 0))}" aria-describedby="es-dur-help" /><small id="es-dur-help" class="muted-help">0 = sans chrono</small></div>
@@ -374,15 +534,19 @@ window.saveEditedSession = async function (sessionId) {
   const endPage = Number(g("es-end") || 0);
   if (endPage < startPage) return toast("La page d'arrivée doit être après la page de départ.", "error");
   const original = new Date(s.start_time);
-  const picked = new Date(`${g("es-date")}T${g("es-time") || "12:00"}`);
-  const dateChanged = !isNaN(picked.getTime()) && Math.abs(picked.getTime() - original.getTime()) >= 60000;
+  const timeGiven = g("es-time").trim() !== "";
+  const picked = new Date(`${g("es-date")}T${timeGiven ? g("es-time") : "12:00"}`);
+  // Heure enfin précisée : on l'envoie même si elle tombe sur midi
+  const timeNowKnown = Boolean(s.time_unknown) && timeGiven;
+  const dateChanged = !isNaN(picked.getTime()) && (timeNowKnown || Math.abs(picked.getTime() - original.getTime()) >= 60000);
   if (dateChanged && picked.getTime() > Date.now()) return toast("La session ne peut pas être dans le futur.", "error");
   const bookId = Number(s.book_id);
   try {
     await window.editSession(sessionId, {
       // Champ vidé : la durée d'origine est gardée ; « 0 » : lecture sans chrono
       startPage, endPage, durationMin: g("es-dur").trim() === "" ? s.duration_minutes : Math.max(0, Number(g("es-dur")) || 0),
-      startedAtMs: dateChanged ? picked.getTime() : null, isFocused: g("es-mode") !== "chill"
+      startedAtMs: dateChanged ? picked.getTime() : null, isFocused: g("es-mode") !== "chill",
+      ...(dateChanged ? { timeUnknown: !timeGiven } : {})
     });
     toast("Session corrigée.", "success");
   } catch (e) {

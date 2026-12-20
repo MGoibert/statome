@@ -69,13 +69,28 @@ test("restauration JSON : une session à 0 min reste à 0", async () => {
   other.setToken(r.token);
   const backup = {
     app: "StaTome", books: [{ id: 1, title: "Restauré", page_count: 200, status: "En cours" }],
-    sessions: [{ id: 1, book_id: 1, start_time: "2026-11-02T12:00:00.000Z", duration_minutes: 0, pages_read: 12, start_page: 0, end_page: 12, pages_per_hour: 0 }]
+    sessions: [{ id: 1, book_id: 1, start_time: "2026-11-02T12:00:00.000Z", duration_minutes: 0, pages_read: 12, start_page: 0, end_page: 12, pages_per_hour: 0, time_unknown: true }]
   };
   await other.call("restore_backup", { backup });
   const boot = await other.call("bootstrap");
   assert.equal(boot.sessions.length, 1);
   assert.equal(boot.sessions[0].duration_minutes, 0);
   assert.equal(boot.sessions[0].pages_per_hour, 0);
+  assert.equal(boot.sessions[0].time_unknown, true);
+});
+
+test("heure non précisée : enregistrée, conservée à la correction, puis levée quand l'heure est donnée ; restaurée", async () => {
+  await c.call("add_session", { book_id: bookId, start_page: 40, end_page: 40, duration_minutes: 0, client_uuid: "mp-hier", time_unknown: true,
+    started_at: new Date(Date.now() - 86400000).toISOString() });
+  const flag = async () => (await neon.query("SELECT time_unknown FROM reading_sessions WHERE client_uuid = 'mp-hier'"))[0].time_unknown;
+  assert.equal(await flag(), "t");
+  assert.equal((await c.call("bootstrap")).sessions.find((s) => s.client_uuid === "mp-hier" || s.start_page === 40 && s.time_unknown).time_unknown, true);
+  await c.call("update_session", { client_uuid: "mp-hier", end_page: 50 });
+  assert.equal(await flag(), "t", "corriger les pages ne change pas l'heure");
+  await c.call("update_session", { client_uuid: "mp-hier", started_at: new Date(Date.now() - 80000000).toISOString(), time_unknown: false });
+  assert.equal(await flag(), "f");
+  // Une session ordinaire a toujours une heure connue
+  assert.equal((await neon.query("SELECT time_unknown FROM reading_sessions WHERE client_uuid = 'mp-4'"))[0].time_unknown, "f");
 });
 
 test("nouveau compte : réglages par défaut apaisés ; compte existant : inchangé", async () => {
@@ -104,10 +119,26 @@ test("ADN : dévoilé dès 3 livres terminés, sans aucune heure chronométrée 
   assert.ok(rythme && !/min par session/.test(rythme.text), rythme && rythme.text);
 });
 
+test("ADN sans chrono : l'heure réelle des lectures dit le moment préféré (en lectures), l'heure non précisée ne compte pas", () => {
+  const { buildAdaptiveProfile } = globalThis.STATOME_DNA;
+  const books = [finished(1, 5), finished(2, 12), finished(3, 20)];
+  const at = (day, hour, o = {}) => ({ book_id: 1, start_time: new Date(`2026-11-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:15:00`).toISOString(), duration_minutes: 0, pages_read: 0, ...o });
+  const nights = Array.from({ length: 10 }, (_, i) => at(i + 2, 23));
+  const p = buildAdaptiveProfile({ books, sessions: nights, now: NOW, speedPph: 0 });
+  assert.equal(p.archetype.id, "night", p.archetype.id);
+  assert.match(p.archetype.long, /de tes lectures commencent entre 22 h et 5 h/);
+  assert.match(p.portrait.find((x) => x.title === "Ton moment").text, /de tes lectures/);
+  // Les mêmes lectures « Hier sans heure » (rangées à midi) ne disent rien du moment
+  const unknown = Array.from({ length: 10 }, (_, i) => at(i + 2, 12, { time_unknown: true }));
+  const q = buildAdaptiveProfile({ books, sessions: unknown, now: NOW, speedPph: 0 });
+  assert.notEqual(q.archetype.id, "night");
+  assert.ok(!q.portrait.some((x) => x.title === "Ton moment"));
+});
+
 test("bilan : jours lus et séries comptés, ni minutes, ni plus longue session, ni NaN", () => {
   const { compute } = globalThis.STATOME_WRAPUP;
   const books = [{ ...finished(1, 4), id: 1 }];
-  const sessions = [untimed(2, 30), untimed(3), untimed(4, 50)];
+  const sessions = [untimed(2, 30), untimed(3), untimed(4, 50)].map((s) => ({ ...s, time_unknown: true }));
   const w = compute({ books, sessions, mode: "month", now: NOW });
   assert.equal(w.tracked, true, "les lectures notées racontent la période");
   assert.equal(w.chrono, false, "mais pas de temps de lecture");
@@ -120,11 +151,14 @@ test("bilan : jours lus et séries comptés, ni minutes, ni plus longue session,
   assert.equal(w.peakSlot, null);
   assert.equal(w.weekday.reduce((a, b) => a + b, 0), 3, "jours de la semaine : un par jour lu");
   for (const [k, v] of Object.entries(w)) if (typeof v === "number") assert.ok(Number.isFinite(v), `${k} = ${v}`);
+  // Heure connue (« maintenant ») : le moment préféré se compte en lectures
+  const known = compute({ books, sessions: [untimed(2), untimed(3)].map((s) => ({ ...s, start_time: s.start_time.replace(/T\d\d/, "T21") })), mode: "month", now: NOW });
+  assert.equal(known.peakSlot && known.peakSlot.basis, "sessions");
 });
 
 test("jeu : quêtes de durée ou d'horaire jamais tirées sans chrono ; même tirage qu'avant avec chrono", () => {
   const G = globalThis.STATOME_GAMING;
-  const timedQuests = ["hours", "evening", "morning", "long"];
+  const timedQuests = ["hours", "long"]; // « du soir » et « du matin » valent aussi sans chrono (heure réelle)
   for (let m = 0; m < 24; m++) {
     const now = new Date(2026 + Math.floor(m / 12), m % 12, 10, 12);
     const day = (d, dur) => ({ book_id: 1, start_time: new Date(now.getFullYear(), now.getMonth(), d, 12).toISOString(), duration_minutes: dur, pages_read: 10 });

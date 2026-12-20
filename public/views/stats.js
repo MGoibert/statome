@@ -1198,8 +1198,12 @@ function renderStatsDnaTab() {
       </div>
     </div>
 
+    ` : ""}
+
+    ${dna.slotBasis !== "none" ? `
     <div class="card">
-      <div style="font-weight:800;font-size:0.95rem;margin-bottom:8px;">🕒 Habitudes horaires & Style</div>
+      <div style="font-weight:800;font-size:0.95rem;margin-bottom:${dna.slotBasis === "sessions" ? 2 : 8}px;">🕒 Habitudes horaires & Style</div>
+      ${dna.slotBasis === "sessions" ? `<div style="font-size:0.76rem;color:var(--muted);margin-bottom:8px;">Selon l'heure de début de tes lectures</div>` : ""}
       <div style="display:grid;gap:7px;margin-bottom:10px;">
         ${dna.slots.map((sl) => {
           const w = Math.max(4, Math.round((sl.pct / maxSlotPct) * 100));
@@ -1218,9 +1222,8 @@ function renderStatsDnaTab() {
         }).join("")}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:0.77rem;color:#CBD5E1;padding-top:8px;border-top:1px solid var(--border);">
-        <span>🎯 En continu : <b>${dna.focusPct}%</b> vs 🛋️ fragmentée : <b>${100 - dna.focusPct}%</b></span>
-        <span>•</span>
-        <span>📅 Week-end : <b>${dna.weekendPct}%</b></span>
+        ${dna.slotBasis === "minutes" ? `<span>🎯 En continu : <b>${dna.focusPct}%</b> vs 🛋️ fragmentée : <b>${100 - dna.focusPct}%</b></span><span>•</span>` : ""}
+        <span>📅 Week-end : <b>${dna.weekendPct}%</b>${dna.slotBasis === "sessions" ? " des lectures" : ""}</span>
         ${dna.peakSpeedSlot ? `<span>•</span><span>⚡ Plus rapide : <b>${dna.peakSpeedSlot.emoji} ${dna.peakSpeedSlot.pph} p/h</b></span>` : ""}
       </div>
     </div>

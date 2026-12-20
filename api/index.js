@@ -443,11 +443,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     await neonQuery(
       connStr,
       `INSERT INTO reading_sessions
-       (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page, pages_read, pages_per_hour, is_weekend, is_focused, client_uuid, volume_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page, pages_read, pages_per_hour, is_weekend, is_focused, client_uuid, volume_key, time_unknown)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING`,
       [userId, bookId, startIso, endIso, durationMin, startPage, endPage, pagesRead, pagesPerHour, isWeekend, isFocused, clientUuid,
-        body.volume_key ? String(body.volume_key).slice(0, 80) : null]
+        body.volume_key ? String(body.volume_key).slice(0, 80) : null, body.time_unknown === true]
     );
 
     if (audioEndMin !== null) {
@@ -520,13 +520,15 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
     const startIso = new Date(startMs).toISOString();
     const { isWeekend } = computeLocalDayInfo(startIso, body.tz_offset_min);
     const isFocused = body.is_focused === undefined ? pgBool(cur.is_focused, true) : body.is_focused !== false;
+    // Heure inconnue : conservée, sauf si l'appareil précise désormais l'heure
+    const timeUnknown = body.time_unknown === undefined ? pgBool(cur.time_unknown, false) : body.time_unknown === true;
     await neonQuery(
       connStr,
       `UPDATE reading_sessions SET start_time = $1, end_time = $2, duration_minutes = $3, start_page = $4, end_page = $5,
-         pages_read = $6, pages_per_hour = $7, is_weekend = $8, is_focused = $9
-       WHERE id = $10 AND user_id = $11`,
+         pages_read = $6, pages_per_hour = $7, is_weekend = $8, is_focused = $9, time_unknown = $10
+       WHERE id = $11 AND user_id = $12`,
       [startIso, new Date(endMs).toISOString(), durationMin, startPage, endPage,
-        pagesRead, durationMin > 0 ? (pagesRead / durationMin) * 60 : 0, isWeekend, isFocused, Number(cur.id), userId]
+        pagesRead, durationMin > 0 ? (pagesRead / durationMin) * 60 : 0, isWeekend, isFocused, timeUnknown, Number(cur.id), userId]
     );
     return { status: 200, data: { ok: true } };
   }
@@ -945,18 +947,18 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
           end_time: new Date(start.getTime() + dur * 60000).toISOString(), duration_minutes: dur,
           start_page: num(x.start_page) || 0, end_page: num(x.end_page) || 0, pages_read: num(x.pages_read) || 0,
           pages_per_hour: dur > 0 ? num(x.pages_per_hour) || 0 : 0, is_weekend: day.isWeekend, is_focused: x.is_focused !== false,
-          client_uuid: `restore-${x.client_uuid || x.id}`, volume_key: text(x.volume_key, 80)
+          client_uuid: `restore-${x.client_uuid || x.id}`, volume_key: text(x.volume_key, 80), time_unknown: x.time_unknown === true
         };
       });
       const res = await neonQuery(
         connStr,
         `INSERT INTO reading_sessions (user_id, book_id, start_time, end_time, duration_minutes, start_page, end_page,
-                                       pages_read, pages_per_hour, is_weekend, is_focused, client_uuid, volume_key)
+                                       pages_read, pages_per_hour, is_weekend, is_focused, client_uuid, volume_key, time_unknown)
          SELECT $1, x.book_id, x.start_time, x.end_time, x.duration_minutes, x.start_page, x.end_page, x.pages_read,
-                x.pages_per_hour, x.is_weekend, x.is_focused, x.client_uuid, x.volume_key
+                x.pages_per_hour, x.is_weekend, x.is_focused, x.client_uuid, x.volume_key, COALESCE(x.time_unknown, FALSE)
          FROM jsonb_to_recordset($2::jsonb) AS x(book_id int, start_time timestamptz, end_time timestamptz,
               duration_minutes real, start_page int, end_page int, pages_read int, pages_per_hour real,
-              is_weekend boolean, is_focused boolean, client_uuid text, volume_key text)
+              is_weekend boolean, is_focused boolean, client_uuid text, volume_key text, time_unknown boolean)
          ON CONFLICT (user_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING
          RETURNING id`,
         [userId, JSON.stringify(payload)]

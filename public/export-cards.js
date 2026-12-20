@@ -226,15 +226,31 @@
       else chillMins += dur;
     }
 
+    // Sans chrono : le moment de lecture se compte en lectures (heure réelle de début), hors heures non précisées
+    const knownTimed = sessions.filter((s) => !s.time_unknown && !isNaN(new Date(s.start_time).getTime()));
+    const knownTimeCount = knownTimed.length;
+    const slotBasis = totalMinutes > 0 ? "minutes" : (knownTimeCount > 0 ? "sessions" : "none");
+    slots.forEach((sl) => { sl.count = 0; });
+    let weekendCount = 0;
+    for (const s of knownTimed) {
+      const dt = new Date(s.start_time);
+      const h = dt.getHours();
+      slots[h >= 5 && h < 11 ? 0 : (h >= 11 && h < 14 ? 1 : (h >= 14 && h < 18 ? 2 : (h >= 18 && h < 22 ? 3 : 4)))].count++;
+      if (dt.getDay() === 0 || dt.getDay() === 6) weekendCount++;
+    }
+    const weightOf = (sl) => (slotBasis === "minutes" ? sl.mins : sl.count);
+    const weightTotal = slotBasis === "minutes" ? totalMinutes : knownTimeCount;
     slots.forEach((sl) => {
-      sl.pct = totalMinutes > 0 ? Math.round((sl.mins / totalMinutes) * 100) : 0;
+      sl.pct = weightTotal > 0 ? Math.round((weightOf(sl) / weightTotal) * 100) : 0;
       sl.pph = sl.visMins >= 15 && sl.pages > 0 ? Math.round((sl.pages / sl.visMins) * 60) : 0;
     });
 
-    const peakTimeSlot = [...slots].sort((a, b) => b.mins - a.mins)[0] || slots[3];
+    const peakTimeSlot = [...slots].sort((a, b) => weightOf(b) - weightOf(a))[0] || slots[3];
     const peakSpeedSlot = [...slots].filter((s) => s.pph > 0).sort((a, b) => b.pph - a.pph)[0] || null;
     const focusPct = focusMins + chillMins > 0 ? Math.round((focusMins / (focusMins + chillMins)) * 100) : 100;
-    const weekendPct = weekendMins + weekdayMins > 0 ? Math.round((weekendMins / (weekendMins + weekdayMins)) * 100) : 0;
+    const weekendPct = slotBasis === "minutes"
+      ? (weekendMins + weekdayMins > 0 ? Math.round((weekendMins / (weekendMins + weekdayMins)) * 100) : 0)
+      : (knownTimeCount > 0 ? Math.round((weekendCount / knownTimeCount) * 100) : 0);
 
     // 4. Empreinte Genres, Sous-genres & DNF
     const genreMap = {};
@@ -319,6 +335,8 @@
       peakSpeedSlot,
       focusPct,
       weekendPct,
+      slotBasis,
+      knownTimeCount,
       genreStats: genreStats.sort((a, b) => b.read - a.read).slice(0, 5),
       mostReadGenre,
       bestRatedGenre,
@@ -1224,8 +1242,8 @@
         val: dna.topDriver ? `${dna.topDriver.emoji} ${dna.topDriver.label} (${String(dna.topDriver.avgTop).replace(".", ",")}/5 sur mes tops)` : "En cours de calcul"
       },
       // Sans temps chronométré, pas de créneau horaire (il afficherait « 0 % du temps »)
-      dna.totalHours > 0
-        ? { title: "🕒 CRÉNEAU DE PRÉDILECTION", val: `${dna.peakTimeSlot.emoji} ${dna.peakTimeSlot.label} (${dna.peakTimeSlot.pct}% du temps)` }
+      dna.slotBasis !== "none"
+        ? { title: "🕒 CRÉNEAU DE PRÉDILECTION", val: `${dna.peakTimeSlot.emoji} ${dna.peakTimeSlot.label} (${dna.peakTimeSlot.pct}% ${dna.slotBasis === "minutes" ? "du temps" : "des lectures"})` }
         : { title: "📖 PAGES LUES", val: `${Number(dna.totalPages || 0).toLocaleString("fr-FR")} pages` },
       {
         title: "⚡ DYNAMIQUE DE LECTURE",

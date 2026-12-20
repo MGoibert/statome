@@ -317,12 +317,16 @@ function renderReadingView() {
   // Au repos : deux façons de noter sa lecture. Le chrono démarre en un seul appui.
   const timerActive = isRunning || curSec > 0;
   const canFragment = !isAudio && !isGraphicBook; // audio et manga ne comptent jamais dans la vitesse
+  // Lecture « Marque-page » du jour sans page d'arrivée : rappelée sur la carte (la feuille propose de la compléter)
+  const openBookmark = window.openBookmarkOf(book);
   const logChoicesHtml = `
     <div class="log-choices">
       <button type="button" class="log-choice" onclick="window.openBookmarkSheet(${book.id})">
         <span class="log-choice-icon">${icon("bookmark", { size: 22 })}</span>
         <span class="log-choice-title">Marque-page</span>
-        <span class="log-choice-sub">${isAudio ? "Je note mon écoute du jour" : "Je note ma lecture du jour"}</span>
+        <span class="log-choice-sub">${openBookmark
+          ? `Dernière lecture : ${openBookmark.time_unknown ? "aujourd'hui" : window.clockLabel(new Date(openBookmark.start_time))}, page à compléter`
+          : (isAudio ? "Je note mon écoute du jour" : "Je note ma lecture du jour")}</span>
       </button>
       <button type="button" class="log-choice" onclick="window.startTimer(${book.id})">
         <span class="log-choice-icon">${icon("timer", { size: 22 })}</span>
@@ -525,10 +529,10 @@ window.fillEndOfBookInput = function (context, bookId) {
       pageEl.value = totP;
     }
   } else {
-    const pctEl = document.getElementById("bm-pct");
+    const pctEl = document.getElementById("bm-end-pct");
     const ahEl = document.getElementById("bm-audio-h");
     const amEl = document.getElementById("bm-audio-m");
-    const pageEl = document.getElementById("bm-page");
+    const pageEl = document.getElementById("bm-end");
     if (pctEl) {
       pctEl.value = 100;
     } else if (ahEl && amEl && audioTotal > 0) {

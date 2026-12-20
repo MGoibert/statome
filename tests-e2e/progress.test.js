@@ -33,7 +33,7 @@ test("marque-page sur une série manga : rattaché au tome en cours", async () =
     await window.syncFromServer(false);
     const book = window.state.books.find((b) => b.id === add.id);
     window.openBookmarkSheet(book.id);
-    document.getElementById("bm-page").value = "60";
+    document.getElementById("bm-end").value = "60";
     document.getElementById("bm-dur").value = "25";
     await window.saveBookmark(book.id);
     await window.syncFromServer(false);

@@ -334,6 +334,16 @@ export const MIGRATIONS = [
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS gentle_defaults BOOLEAN NOT NULL DEFAULT FALSE",
       "ALTER TABLE users ALTER COLUMN gentle_defaults SET DEFAULT TRUE"
     ]
+  },
+  {
+    version: 14,
+    name: "session_time_unknown",
+    statements: [
+      // Lecture notée pour un autre jour sans heure : rangée à midi, mais exclue des statistiques d'horaires
+      "ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS time_unknown BOOLEAN NOT NULL DEFAULT FALSE",
+      // Les lectures sans durée de la version précédente étaient toutes à une heure fictive (midi)
+      "UPDATE reading_sessions SET time_unknown = TRUE WHERE duration_minutes = 0"
+    ]
   }
 ];
 

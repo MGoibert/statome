@@ -1,4 +1,4 @@
--- StaTome — schéma PostgreSQL complet (version 13)
+-- StaTome — schéma PostgreSQL complet (version 14)
 -- Fichier GÉNÉRÉ par `npm run schema` à partir de api/migrations.js : ne pas modifier à la main.
 -- Les migrations s'appliquent automatiquement au démarrage du Worker (api/db.js → ensureSchema).
 
@@ -164,6 +164,7 @@ CREATE TABLE reading_sessions (
   is_focused boolean DEFAULT true,
   client_uuid text,
   volume_key text,
+  time_unknown boolean NOT NULL DEFAULT false,
   CONSTRAINT fk_sessions_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
   CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT reading_sessions_pkey PRIMARY KEY (id)

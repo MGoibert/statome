@@ -47,6 +47,16 @@ test("migration 13 : les comptes existants gardent leurs réglages, les nouveaux
   assert.equal((await neon.query("SELECT gentle_defaults FROM users WHERE email = 'nouveau@x.fr'"))[0].gentle_defaults, "t");
 });
 
+test("migration 14 : les lectures sans durée de la version précédente passent en « heure non précisée »", async () => {
+  const { MIGRATIONS } = await import("../api/migrations.js");
+  await neon.query("INSERT INTO books (user_id, title, status) VALUES (1, 'Sessions', 'En cours')");
+  const bid = (await neon.query("SELECT id FROM books WHERE title = 'Sessions'"))[0].id;
+  await neon.query("INSERT INTO reading_sessions (user_id, book_id, duration_minutes, time_unknown) VALUES (1, $1, 0, FALSE), (1, $1, 25, FALSE)", [bid]);
+  for (const stmt of MIGRATIONS.find((m) => m.version === 14).statements) await neon.query(stmt);
+  const rows = await neon.query("SELECT duration_minutes, time_unknown FROM reading_sessions WHERE book_id = $1 ORDER BY duration_minutes", [bid]);
+  assert.deepEqual(rows.map((r) => r.time_unknown), ["t", "f"]);
+});
+
 test("les migrations sont idempotentes", async () => {
   await neon.query("DELETE FROM schema_migrations");
   const { MIGRATIONS } = await import("../api/migrations.js");

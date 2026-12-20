@@ -763,7 +763,9 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
       <button class="btn" style="width:100%;margin:6px 0 4px;" onclick="window.openBookmarkSheet(${book.id})">${icon("bookmark", { size: 16 })} Noter une lecture</button>
       ${sorted.length > 0
         ? sorted.map((s) => {
-            const dStr = s.start_time ? new Date(s.start_time).toLocaleDateString("fr-FR") : "";
+            // Plusieurs lectures le même jour : l'heure de début les distingue (sauf heure non précisée)
+            const dt = s.start_time ? new Date(s.start_time) : null;
+            const dStr = dt ? `${dt.toLocaleDateString("fr-FR")}${s.time_unknown ? "" : ` · ${window.clockLabel(dt)}`}` : "";
             const timed = Number(s.duration_minutes) > 0;
             const pagesTxt = Number(s.pages_read) > 0 ? `+${s.pages_read} p. (p.${s.start_page}→${s.end_page})` : "";
             // Lecture « Marque-page » sans durée : « Lu », jamais « 0 min • 0 p/h »

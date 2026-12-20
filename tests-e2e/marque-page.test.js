@@ -29,7 +29,7 @@ const showBook = (page) => page.evaluate((id) => {
   window.switchTab("reading");
 }, bookId);
 const sessionsOfBook = (page) => page.evaluate((id) => window.state.sessions.filter((s) => Number(s.book_id) === id)
-  .map((s) => ({ dur: Number(s.duration_minutes), pages: Number(s.pages_read), day: new Date(s.start_time).toLocaleDateString("en-CA"), hour: new Date(s.start_time).getHours(), pph: Number(s.pages_per_hour) })), bookId);
+  .map((s) => ({ dur: Number(s.duration_minutes), pages: Number(s.pages_read), day: new Date(s.start_time).toLocaleDateString("en-CA"), hour: new Date(s.start_time).getHours(), ms: new Date(s.start_time).getTime(), pph: Number(s.pages_per_hour), unknown: Boolean(s.time_unknown) })), bookId);
 const localDay = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString("en-CA"); };
 
 test("au repos : deux cartes Marque-page et Chrono, sans cadran 00:00 ni Focus / Détente ; barre basse à 3 actions", async () => {
@@ -49,42 +49,78 @@ test("au repos : deux cartes Marque-page et Chrono, sans cadran 00:00 ni Focus /
   assert.deepEqual(errors, []);
 });
 
-test("Marque-page en 2 appuis : un jour lu, sans durée ni vitesse", async () => {
+test("Marque-page en 2 appuis : « Maintenant » par défaut, heure réelle, sans durée ni vitesse", async () => {
   const { page, errors } = ctx;
   await showBook(page);
   await page.click("#view-reading .log-choice:first-child");
-  await page.waitForSelector("#bm-page");
-  assert.match(await page.$eval("#modal-content", (e) => e.innerText), /Tu as lu \?[\s\S]*Aujourd'hui[\s\S]*Hier[\s\S]*Où en es-tu \?[\s\S]*facultatif/);
+  await page.waitForSelector('[data-bm-day="now"]');
+  const sheet = await page.$eval("#modal-content", (e) => e.innerText);
+  assert.match(sheet, /Marque-page[\s\S]*Début de ta lecture[\s\S]*Maintenant[\s\S]*Hier[\s\S]*Autre jour[\s\S]*Plus de détails/);
+  assert.doesNotMatch(sheet, /Tu as lu|Nouvelle lecture/, "pas de lecture à compléter la première fois");
+  const before = Date.now();
   await page.click("#modal-content .btn-primary");
   await wait(900);
   const s = await sessionsOfBook(page);
   assert.equal(s.length, 1);
-  assert.deepEqual({ dur: s[0].dur, pages: s[0].pages, pph: s[0].pph, day: s[0].day }, { dur: 0, pages: 0, pph: 0, day: localDay(0) });
-  assert.ok(s[0].hour <= 12, "midi (heure neutre), ou maintenant si on est le matin");
-  assert.match(await page.evaluate(() => document.body.innerText), /Lecture notée/);
-  // Le jour compte dans la série
+  assert.deepEqual({ dur: s[0].dur, pages: s[0].pages, pph: s[0].pph, day: s[0].day, unknown: s[0].unknown }, { dur: 0, pages: 0, pph: 0, day: localDay(0), unknown: false });
+  assert.ok(Math.abs(s[0].ms - before) < 60000, "heure de début = maintenant");
+  assert.match(await page.evaluate(() => document.body.innerText), /Bonne lecture/);
   assert.equal(await page.evaluate(() => window.computeReadingStreakAndGoals().readToday), true);
   assert.deepEqual(errors, []);
 });
 
-test("Marque-page « Hier » en 3 appuis, avec une page : midi la veille, pages comptées, livre avancé", async () => {
+test("lecture du jour à compléter : rappel sur la carte, page d'arrivée ajoutée à la MÊME lecture", async () => {
+  const { page, errors } = ctx;
+  await showBook(page);
+  assert.match(await page.$eval("#view-reading .log-choice:first-child", (e) => e.innerText), /page à compléter/);
+  await page.click("#view-reading .log-choice:first-child");
+  await page.waitForSelector(".bm-open");
+  assert.match(await page.$eval("#modal-content", (e) => e.innerText), /Lecture de \d+\sh\s\d\d[\s\S]*sans page d'arrivée[\s\S]*Nouvelle lecture[\s\S]*Début de ta lecture/);
+  await page.click(".bm-open .btn");
+  await page.waitForSelector("#bmc-end");
+  await page.$eval("#bmc-end", (e) => { e.value = "70"; });
+  await page.click("#modal-content .btn-primary");
+  await wait(900);
+  const s = await sessionsOfBook(page);
+  assert.equal(s.length, 1, "pas de seconde lecture");
+  assert.deepEqual({ pages: s[0].pages, dur: s[0].dur }, { pages: 30, dur: 0 });
+  assert.equal(await page.evaluate((id) => window.state.books.find((b) => b.id === id).current_page, bookId), 70);
+  // Complétée : plus de rappel
+  await showBook(page);
+  assert.doesNotMatch(await page.$eval("#view-reading .log-choice:first-child", (e) => e.innerText), /page à compléter/);
+  assert.deepEqual(errors, []);
+});
+
+test("Hier en 3 appuis, avec page d'arrivée et heure facultative : sans heure, l'heure reste « non précisée »", async () => {
   const { page, errors } = ctx;
   await showBook(page);
   await page.click("#view-reading .log-choice:first-child");
-  await page.waitForSelector("#bm-page");
+  await page.waitForSelector('[data-bm-day="yesterday"]');
   await page.click('[data-bm-day="yesterday"]');
-  await page.$eval("#bm-page", (e) => { e.value = "75"; });
+  assert.equal(await page.$eval("#bm-time-row", (e) => e.hidden), false, "l'heure devient possible");
+  await page.$eval(".bm-more", (d) => { d.open = true; });
+  assert.equal(await page.$eval("#bm-start", (e) => e.value), "70", "page de départ préremplie");
+  await page.$eval("#bm-end", (e) => { e.value = "95"; });
   await page.click("#modal-content .btn-primary");
   await wait(900);
   const s = (await sessionsOfBook(page)).find((x) => x.day === localDay(-1));
   assert.ok(s, "session datée d'hier");
-  assert.deepEqual({ dur: s.dur, pages: s.pages, hour: s.hour, pph: s.pph }, { dur: 0, pages: 35, hour: 12, pph: 0 });
-  assert.equal(await page.evaluate((id) => window.state.books.find((b) => b.id === id).current_page, bookId), 75);
-  // Historique de la fiche : « Lu », jamais « 0 min • 0 p/h »
+  assert.deepEqual({ dur: s.dur, pages: s.pages, hour: s.hour, unknown: s.unknown }, { dur: 0, pages: 25, hour: 12, unknown: true });
+  // Avec une heure : elle est gardée et connue
+  await page.click("#view-reading .log-choice:first-child");
+  await page.waitForSelector('[data-bm-day="yesterday"]');
+  await page.click('[data-bm-day="yesterday"]');
+  await page.$eval("#bm-time", (e) => { e.value = "07:40"; });
+  await page.click("#modal-content .btn-primary");
+  await wait(900);
+  const early = (await sessionsOfBook(page)).find((x) => x.day === localDay(-1) && x.hour === 7);
+  assert.ok(early && early.unknown === false, "lecture d'hier à 7 h 40, heure connue");
+  // Historique de la fiche : l'heure distingue les lectures, « Lu » sans durée
   await page.evaluate((id) => window.openBookDetailModal(id, "sessions"), bookId);
   await wait(300);
   const hist = await page.$eval("#modal-content", (e) => e.innerText);
-  assert.match(hist, /\+35 p\..*Lu/);
+  assert.match(hist, /7\sh\s40/);
+  assert.match(hist, /\+25 p\..*Lu/);
   assert.doesNotMatch(hist, /0 min|0 p\/h/);
   assert.deepEqual(errors, []);
 });

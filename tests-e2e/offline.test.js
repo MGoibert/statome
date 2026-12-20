@@ -167,7 +167,7 @@ test("session refusée par le serveur : la progression affichée revient à cell
       ? Promise.resolve(new Response(JSON.stringify({ ok: false, error: "Livre introuvable." }), { status: 404, headers: { "Content-Type": "application/json" } }))
       : realFetch(u, i));
     window.openBookmarkSheet(b.id);
-    document.getElementById("bm-page").value = String(serverPage + 33);
+    document.getElementById("bm-end").value = String(serverPage + 33);
     document.getElementById("bm-dur").value = "20";
     await window.saveBookmark(b.id);
     await new Promise((res) => setTimeout(res, 500));

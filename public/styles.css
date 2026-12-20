@@ -2541,7 +2541,7 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .timer-card .timer-controls { margin-top: 14px; }
 .zen-actions.zen-actions-3 { grid-template-columns: repeat(3, 1fr); }
 
-/* Feuille « Tu as lu ? » */
+/* Feuille « Marque-page » */
 .bm-book { font-size: 0.85rem; color: var(--muted); margin: 2px 0 6px; }
 .bm-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; font-size: 0.86rem; margin: 14px 0 7px; }
 .bm-optional { font-weight: 500; font-size: 0.74rem; color: var(--muted); }
@@ -2558,3 +2558,18 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .bm-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 0.82rem; cursor: pointer; }
 .bm-check input { width: auto !important; margin: 3px 0 0; }
 .bm-check small { color: var(--muted); }
+.bm-open {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 12px 0 4px; padding: 12px; border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.45);
+}
+.bm-open b { display: block; font-size: 0.9rem; }
+.bm-open span { font-size: 0.78rem; color: var(--muted); }
+.bm-open .btn { padding: 8px 12px; font-size: 0.82rem; display: inline-flex; align-items: center; gap: 4px; }
+.bm-section { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); font-weight: 800; font-size: 0.95rem; }
+.bm-time { margin-top: 8px; max-width: 220px; }
+.bm-time label { font-size: 0.8rem; }
+.bm-more-body { padding-top: 4px; }
+.bm-more-body .grid-2 { margin-top: 6px; }
+.bm-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 16px; }
+.bm-actions .btn { padding: 12px; }

@@ -89,7 +89,8 @@
 
     const hourOf = (s) => new Date(s.start_time).getHours();
     const valid = sessions.filter((s) => !isNaN(new Date(s.start_time).getTime()));
-    const validTimed = valid.filter((s) => Number(s.duration_minutes) > 0);
+    // Heure réelle de début connue (chrono, ou marque-page « maintenant » / heure précisée)
+    const validTimed = valid.filter((s) => !s.time_unknown);
     const pagesByDay = {};
     for (const s of valid) {
       const d = new Date(s.start_time);
@@ -128,16 +129,18 @@
       ["scribe", "✍️", "Scribe", "Écrire 10 notes ou citations", notes, 10],
       ["speed", "🚀", "Lecture éclair", "Atteindre 60 pages par heure", Math.round(ctx.speedPph || 0), 60]
     ];
-    // Sans aucune session chronométrée, les succès de durée et d'horaire sont masqués (ils seraient inatteignables)
+    // Sans aucune session chronométrée, les succès de durée sont masqués (ils seraient inatteignables)
     return defs.filter(([id]) => timed.length > 0 || !TIMED_ACHIEVEMENTS.has(id)).map(([id, emoji, name, desc, value, target]) => ({
       id, emoji, name, desc, value: Math.min(value, target), target, unlocked: value >= target
     }));
   }
 
   /** Succès et quêtes qui supposent le chrono (durée ou heure réelle de lecture). */
-  const TIMED_ACHIEVEMENTS = new Set(["marathon", "night_owl", "early_bird", "hours_10", "hours_50", "hours_100", "speed"]);
-  const TIMED_QUESTS = new Set(["hours", "evening", "morning", "long"]);
+  const TIMED_ACHIEVEMENTS = new Set(["marathon", "hours_10", "hours_50", "hours_100", "speed"]);
+  const TIMED_QUESTS = new Set(["hours", "long"]);
   const timedOnly = (list) => list.filter((s) => Number(s.duration_minutes) > 0);
+  // Lectures dont l'heure de début est connue : les quêtes « du soir » et « du matin » valent aussi sans chrono
+  const knownTime = (list) => list.filter((s) => !s.time_unknown);
 
 
   // ---------------------------------------------------------------- quêtes du mois
@@ -153,10 +156,10 @@
       value: (c) => c.monthSessions.reduce((a, s) => a + Number(s.pages_read || 0), 0) },
     { id: "finish2", emoji: "🏁", name: "Ligne d'arrivée", desc: (t) => `Terminer ${t} livres`, target: 2, xp: 80,
       value: (c) => c.monthFinished.length },
-    { id: "evening", emoji: "🌙", name: "Lectures du soir", desc: (t) => `${t} sessions après 20 h`, target: 4, xp: 50,
-      value: (c) => timedOnly(c.monthSessions).filter((s) => new Date(s.start_time).getHours() >= 20).length },
-    { id: "morning", emoji: "🌅", name: "Lectures du matin", desc: (t) => `${t} sessions avant 9 h`, target: 3, xp: 50,
-      value: (c) => timedOnly(c.monthSessions).filter((s) => { const h = new Date(s.start_time).getHours(); return h >= 4 && h < 9; }).length },
+    { id: "evening", emoji: "🌙", name: "Lectures du soir", desc: (t) => `${t} lectures après 20 h`, target: 4, xp: 50,
+      value: (c) => knownTime(c.monthSessions).filter((s) => new Date(s.start_time).getHours() >= 20).length },
+    { id: "morning", emoji: "🌅", name: "Lectures du matin", desc: (t) => `${t} lectures avant 9 h`, target: 3, xp: 50,
+      value: (c) => knownTime(c.monthSessions).filter((s) => { const h = new Date(s.start_time).getHours(); return h >= 4 && h < 9; }).length },
     { id: "long", emoji: "🛋️", name: "Longue plongée", desc: (t) => `Une session d'au moins ${t} minutes`, target: 60, xp: 40,
       value: (c) => Math.max(0, ...timedOnly(c.monthSessions).map((s) => Number(s.duration_minutes || 0))) },
     { id: "newgenre", emoji: "🧭", name: "Pas de côté", desc: () => "Terminer un livre d'un genre encore jamais terminé", target: 1, xp: 70,
@@ -178,7 +181,7 @@
     const picked = [];
     for (const q of pool) {
       if (picked.length === 3) break;
-      // Même mélange pour tout le monde ; sans chrono, les quêtes de durée ou d'horaire sont sautées
+      // Même mélange pour tout le monde ; sans chrono, les quêtes de durée sont sautées
       if (c.hasTimed === false && TIMED_QUESTS.has(q.id)) continue;
       if (picked.some((p) => p.id.startsWith("new") && q.id.startsWith("new"))) continue; // pas deux « nouveauté »
       picked.push(q);

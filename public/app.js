@@ -699,7 +699,7 @@ function hasTimedHistory(sessions = state.sessions) {
 window.hasAnyTimedSession = hasAnyTimedSession;
 window.hasTimedHistory = hasTimedHistory;
 
-window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, endedAtMs = null, fromTimer = false, volumeKey = null }) {
+window.recordSession = async function ({ bookId, startPage, endPage, durationMin, isFocused, audioEndMinutes = null, startedAtMs = null, endedAtMs = null, fromTimer = false, volumeKey = null, timeUnknown = false }) {
   const book = state.books.find((b) => b.id === Number(bookId));
   const duration = sessionMinutes(durationMin);
   const startMs = startedAtMs || (Date.now() - duration * 60000);
@@ -723,7 +723,8 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
     pages_read: pagesRead,
     pages_per_hour: duration > 0 ? Math.round((pagesRead / duration) * 600) / 10 : 0,
     is_focused: isFocused !== false,
-    volume_key: volumeKey
+    volume_key: volumeKey,
+    time_unknown: Boolean(timeUnknown)
   });
   if (book) {
     if (Number(endPage) > Number(book.current_page || 0)) book.current_page = Number(endPage);
@@ -748,7 +749,8 @@ window.recordSession = async function ({ bookId, startPage, endPage, durationMin
       started_at: new Date(startMs).toISOString(),
       ended_at: new Date(endMs).toISOString(),
       from_timer: fromTimer,
-      volume_key: volumeKey
+      volume_key: volumeKey,
+      time_unknown: Boolean(timeUnknown)
     });
   } catch (err) {
     // Refus définitif (ex. livre supprimé entre-temps) : la session locale est retirée et l'appelant prévenu
@@ -775,12 +777,15 @@ window.editSession = async function (sessionId, f) {
     start_page: startPage, end_page: endPage, pages_read: endPage - startPage, duration_minutes: duration,
     pages_per_hour: duration > 0 ? Math.round(((endPage - startPage) / duration) * 600) / 10 : 0, is_focused: f.isFocused !== false,
     start_time: new Date(startMs).toISOString(),
-    end_time: new Date(Math.max(startMs + duration * 60000, f.startedAtMs ? 0 : new Date(s.end_time || 0).getTime())).toISOString()
+    end_time: new Date(Math.max(startMs + duration * 60000, f.startedAtMs ? 0 : new Date(s.end_time || 0).getTime())).toISOString(),
+    // `timeUnknown` absent : l'heure garde son statut (connue ou non)
+    ...(typeof f.timeUnknown === "boolean" ? { time_unknown: f.timeUnknown } : {})
   });
   saveLocalCache();
   const payload = {
     start_page: startPage, end_page: endPage, duration_minutes: duration, is_focused: f.isFocused !== false,
-    ...(f.startedAtMs ? { started_at: new Date(f.startedAtMs).toISOString() } : {})
+    ...(f.startedAtMs ? { started_at: new Date(f.startedAtMs).toISOString() } : {}),
+    ...(typeof f.timeUnknown === "boolean" ? { time_unknown: f.timeUnknown } : {})
   };
   if (s.pending) return apiCall("update_session", { client_uuid: s.client_uuid, ...payload });
   return apiCall("update_session", { session_id: Number(s.id), ...payload });

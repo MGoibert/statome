@@ -401,7 +401,7 @@
     const stats = [
       w.avgSessionMin > 0 ? { v: `${w.avgSessionMin} min`, l: "par session" } : null,
       w.speedPph > 0 ? { v: `${w.speedPph} p/h`, l: "de vitesse" } : null,
-      w.peakSlot ? { v: w.peakSlot.label, l: `${w.peakSlot.pct} % du temps` } : null
+      w.peakSlot ? { v: w.peakSlot.label, l: `${w.peakSlot.pct} % ${w.peakSlot.basis === "sessions" ? "des lectures" : "du temps"}` } : null
     ].filter(Boolean);
     const sy = wy + 275;
     const sw = (W - 140 - (stats.length - 1) * 20) / Math.max(1, stats.length);
@@ -794,7 +794,7 @@
     const stats = [
       w.avgSessionMin > 0 ? { v: `${w.avgSessionMin} min`, l: "par session" } : null,
       w.speedPph > 0 ? { v: `${w.speedPph} p/h`, l: "de vitesse" } : null,
-      w.peakSlot ? { v: w.peakSlot.label, l: `${w.peakSlot.pct} % du temps` } : null
+      w.peakSlot ? { v: w.peakSlot.label, l: `${w.peakSlot.pct} % ${w.peakSlot.basis === "sessions" ? "des lectures" : "du temps"}` } : null
     ].filter(Boolean);
     const sy = wy + 500;
     const sw = (W - 140 - (Math.max(1, stats.length) - 1) * 20) / Math.max(1, stats.length);
