@@ -1900,11 +1900,10 @@ function renderStreakGoalsBannerHtml(expanded = false) {
     ? `<div class="rb-goals">
         ${shownItems.map((it) => {
           const ev = evaluateGoalItem(it);
-          const barCol = ev.pct >= 100 ? "#10B981" : (it.metric === "books" ? "#8B5CF6" : (it.metric === "pages" ? "#38BDF8" : "var(--primary)"));
           return `
             <div class="rb-goal">
               <div class="rb-goal-top"><span>${escapeHtml(it.label || `${ev.unit} (${ev.periodLbl})`)}</span><b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}/${ev.target}</b></div>
-              <div class="progress-track rb-goal-bar"><div class="progress-fill" style="width:${ev.pct}%;background:${barCol};"></div></div>
+              <div class="progress-track rb-goal-bar"><div class="progress-fill ${ev.pct >= 100 ? "is-done" : ""}" style="width:${ev.pct}%;"></div></div>
               ${expanded && ev.paceText ? `<div style="font-size:0.72rem;color:${ev.paceColor};margin-top:3px;font-weight:600;">${ev.paceText}</div>` : ""}
             </div>`;
         }).join("")}
@@ -1922,7 +1921,7 @@ function renderStreakGoalsBannerHtml(expanded = false) {
             return `
               <div class="rb-goal">
                 <div class="rb-goal-top"><span>${escapeHtml(plainLabel(ch.label))}</span><b>${ev.current}/${ev.target}</b></div>
-                <div class="progress-track rb-goal-bar"><div class="progress-fill" style="width:${ev.pct}%;background:${ev.pct >= 100 ? "#10B981" : "#E879F9"};"></div></div>
+                <div class="progress-track rb-goal-bar"><div class="progress-fill rb-challenge ${ev.pct >= 100 ? "is-done" : ""}" style="width:${ev.pct}%;"></div></div>
               </div>`;
           }).join("")}
         </div>`;
@@ -1935,7 +1934,9 @@ function renderStreakGoalsBannerHtml(expanded = false) {
   const unlockedCount = g.achievements.filter((a) => a.unlocked).length;
   const streakVal = isWeekly ? sg.weeklyStreak : sg.currentStreak;
   const unit = isWeekly ? (streakVal > 1 ? "semaines" : "semaine") : (streakVal > 1 ? "jours" : "jour");
-  const anim = streakVal > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : "";
+  // Cosy s'allume dès le premier jour lu de la semaine (la série compte des semaines entières)
+  const lit = streakVal > 0 || (isWeekly && sg.thisWeekDays > 0);
+  const anim = lit ? (isWeekly ? "cosy-glow" : "flame-flicker") : "";
   const status = isWeekly
     ? `Cette semaine ${sg.thisWeekDays}/${sg.weeklyTarget} j. · record ${sg.bestWeeklyStreak} sem.`
     : `${sg.readToday ? "Entretenue aujourd'hui" : "Pas encore lu aujourd'hui"} · record ${sg.bestStreak} j.`;
@@ -1943,7 +1944,7 @@ function renderStreakGoalsBannerHtml(expanded = false) {
   const ringR = 19, ringC = 2 * Math.PI * ringR;
 
   return `
-    <div class="card rb ${isWeekly ? "rb-cosy" : "rb-flame"} ${streakVal > 0 ? "" : "rb-off"}">
+    <div class="card rb ${isWeekly ? "rb-cosy" : "rb-flame"} ${lit ? "" : "rb-off"}">
       <div class="rb-hero">
         <button type="button" class="rb-streak" onclick="window.openGoalsModal('goals')" aria-label="Série de ${streakVal} ${unit}, palier ${escapeHtml(g.tier.name)}">
           <span class="rb-emoji ${anim}" aria-hidden="true">${g.tier.emoji}</span>
@@ -1982,7 +1983,9 @@ function compactBannerHtml(sg, goals) {
   const isWeekly = sg.streakMode === "weekly";
   const val = isWeekly ? sg.weeklyStreak : sg.currentStreak;
   const tier = window.STATOME_GAMING.streakTier(isWeekly ? "weekly" : "daily", val);
-  const anim = val > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : "";
+  // Cosy s'allume dès le premier jour lu de la semaine ; à 0 semaine et 0 jour, une veilleuse (jamais un fond gris)
+  const lit = val > 0 || (isWeekly && sg.thisWeekDays > 0);
+  const anim = lit ? (isWeekly ? "cosy-glow" : "flame-flicker") : "";
   const weekText = `Cette semaine : ${sg.thisWeekDays} / ${sg.weeklyTarget} jours lus`;
   const dots = Array.from({ length: sg.weeklyTarget }, (_, i) => `<i class="${i < sg.thisWeekDays ? "on" : ""}"></i>`).join("");
   const label = isWeekly
@@ -1991,7 +1994,7 @@ function compactBannerHtml(sg, goals) {
       ? (sg.readToday ? "flamme entretenue aujourd'hui" : `aujourd'hui ${sg.todayMinutes} sur ${sg.flameMin} minutes`)
       : (sg.readToday ? "lu aujourd'hui" : "pas encore lu aujourd'hui")}. Ouvrir les objectifs`;
   return `
-    <div class="card rb rb-compact ${isWeekly ? "rb-cosy" : "rb-flame"} ${val > 0 ? "" : "rb-off"}">
+    <div class="card rb rb-compact ${isWeekly ? "rb-cosy" : "rb-flame"} ${lit ? "" : "rb-off"}">
       <button type="button" class="rb-row" onclick="window.openGoalsModal('goals')" aria-label="${escapeHtml(label)}">
         <span class="rb-emoji-s ${anim}" aria-hidden="true">${tier.emoji}</span>
         <span class="rb-main"><b>${val}</b> ${isWeekly ? "sem." : "j."}</span>
@@ -2010,7 +2013,7 @@ function compactBannerHtml(sg, goals) {
             return `
               <div class="rb-goal">
                 <div class="rb-goal-top"><span>${escapeHtml(plainLabel(it.label) || `${ev.unit} (${ev.periodLbl})`)}</span><b style="color:${ev.pct >= 100 ? "#34D399" : "var(--text)"};">${ev.current}/${ev.target}</b></div>
-                <div class="progress-track rb-goal-bar"><div class="progress-fill" style="width:${ev.pct}%;${ev.pct >= 100 ? "background:#10B981;" : ""}"></div></div>
+                <div class="progress-track rb-goal-bar"><div class="progress-fill ${ev.pct >= 100 ? "is-done" : ""}" style="width:${ev.pct}%;"></div></div>
               </div>`;
           }).join("")}
         </div>` : ""}

@@ -10,6 +10,13 @@
   --warning: #f59e0b;
   --danger: #ef4444;
   --text: #f8fafc;
+  /* Série « Cosy » : miel doré et rose poudré sur fond brun-prune, lueur venant du bas (lampe, cheminée) */
+  --cosy-glow: rgba(253, 214, 138, 0.3);
+  --cosy-rose: rgba(217, 119, 154, 0.16);
+  --cosy-border: rgba(244, 186, 146, 0.46);
+  --cosy-accent: #fde68a;
+  --cosy-ink: #fef3c7;
+  --cosy-muted: #d8cedc;
   --muted: #94a3b8;
   --radius: 14px;
 }
@@ -2063,9 +2070,12 @@ button.sync-badge {
   background: linear-gradient(160deg, rgba(251, 146, 60, 0.28), rgba(239, 68, 68, 0.12));
 }
 
-.mode-card.mode-weekly.on {
-  border-color: #a5b4fc;
-  background: linear-gradient(160deg, rgba(99, 102, 241, 0.3), rgba(250, 204, 21, 0.08));
+.mode-card.mode-weekly.on, .streak-card.cosy, .rb-cosy {
+  border-color: var(--cosy-border);
+  background:
+    radial-gradient(120% 140% at 15% 110%, var(--cosy-glow), transparent 60%),
+    radial-gradient(80% 100% at 100% 0%, var(--cosy-rose), transparent 70%),
+    linear-gradient(160deg, rgba(76, 49, 38, 0.55), rgba(30, 27, 46, 0.55));
 }
 
 .mode-card.on .mode-card-tag {
@@ -2087,15 +2097,6 @@ button.sync-badge {
   border-color: rgba(251, 146, 60, 0.5);
 }
 
-.streak-card.cosy {
-  background:
-    radial-gradient(1.5px 1.5px at 78% 22%, rgba(255, 255, 255, 0.85), transparent),
-    radial-gradient(1px 1px at 90% 60%, rgba(255, 255, 255, 0.7), transparent),
-    radial-gradient(1.5px 1.5px at 62% 78%, rgba(253, 230, 138, 0.8), transparent),
-    radial-gradient(1px 1px at 48% 18%, rgba(255, 255, 255, 0.6), transparent),
-    radial-gradient(circle at 0% 0%, rgba(129, 140, 248, 0.34), rgba(15, 23, 42, 0.55) 62%);
-  border-color: rgba(165, 180, 252, 0.5);
-}
 
 .streak-emoji {
   font-size: 3rem;
@@ -2147,18 +2148,18 @@ button.sync-badge {
   transform-origin: 50% 80%;
 }
 
-@keyframes moon-glow {
-  0%, 100% { filter: drop-shadow(0 0 5px rgba(253, 230, 138, 0.45)); transform: translateY(0); }
-  50% { filter: drop-shadow(0 0 14px rgba(253, 230, 138, 0.85)); transform: translateY(-2px); }
+@keyframes cosy-glow {
+  0%, 100% { filter: drop-shadow(0 0 6px rgba(253, 214, 138, 0.45)); }
+  50% { filter: drop-shadow(0 0 13px rgba(253, 214, 138, 0.75)); }
 }
 
-.moon-glow {
+.cosy-glow {
   display: inline-block;
-  animation: moon-glow 4s ease-in-out infinite;
+  animation: cosy-glow 4.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flame-flicker, .moon-glow { animation: none; }
+  .flame-flicker, .cosy-glow { animation: none; }
 }
 
 .badge-grid {
@@ -2249,15 +2250,6 @@ button.sync-badge {
 /* Bandeau de l'écran Lecture : la série en vedette (Flamme ou Cosy), le reste en discret */
 .rb { padding: 10px 12px; margin-bottom: 12px; overflow: hidden; position: relative; }
 .rb-flame { border-color: rgba(251, 146, 60, 0.5); background: radial-gradient(circle at 0% 0%, rgba(251, 146, 60, 0.32), rgba(239, 68, 68, 0.08) 45%, rgba(15, 23, 42, 0.5) 75%); }
-.rb-cosy {
-  border-color: rgba(165, 180, 252, 0.5);
-  background:
-    radial-gradient(1.5px 1.5px at 72% 18%, rgba(255, 255, 255, 0.85), transparent),
-    radial-gradient(1px 1px at 86% 52%, rgba(255, 255, 255, 0.7), transparent),
-    radial-gradient(1.5px 1.5px at 58% 70%, rgba(253, 230, 138, 0.8), transparent),
-    radial-gradient(1px 1px at 40% 14%, rgba(255, 255, 255, 0.6), transparent),
-    radial-gradient(circle at 0% 0%, rgba(129, 140, 248, 0.36), rgba(15, 23, 42, 0.55) 65%);
-}
 .rb-off { border-color: var(--border); background: rgba(15, 23, 42, 0.45); }
 .rb-hero { display: flex; align-items: center; gap: 10px; }
 .rb-streak { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -2266,12 +2258,12 @@ button.sync-badge {
 .rb-streak-line { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .rb-num { font-size: 1.9rem; font-weight: 900; line-height: 1; }
 .rb-flame .rb-num { color: #fbbf24; }
-.rb-cosy .rb-num { color: #c7d2fe; }
+.rb-cosy .rb-num { color: var(--cosy-ink); }
 .rb-off .rb-num { color: var(--muted); }
 .rb-unit { font-size: 0.9rem; font-weight: 700; color: var(--muted); }
 .rb-tier { font-size: 0.78rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); }
 .rb-flame .rb-tier { color: #fdba74; background: rgba(251, 146, 60, 0.18); }
-.rb-cosy .rb-tier { color: #fde68a; background: rgba(99, 102, 241, 0.28); }
+.rb-cosy .rb-tier { color: var(--cosy-ink); background: rgba(217, 119, 154, 0.26); }
 .rb-sub { font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rb-next { opacity: 0.8; }
 .rb-level { flex: none; position: relative; width: 46px; height: 46px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
@@ -2622,3 +2614,23 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .goal-flame-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .goal-flame-pills .pill { white-space: nowrap; font-size: 0.8rem; padding: 6px 4px; }
 .goal-flame-pills .pill:first-child { grid-column: 1 / -1; }
+
+/* Cosy : textes, pastilles « guirlande » et barres aux couleurs du mode */
+.rb-cosy .rb-unit, .rb-cosy .rb-main, .rb-cosy .rb-sub, .rb-cosy .rb-more, .rb-cosy .rb-goal-top { color: var(--cosy-muted); }
+.rb-cosy .rb-main b, .rb-cosy .rb-goal-top b { color: var(--cosy-ink); }
+.rb-cosy .rb-dots i { background: rgba(254, 243, 199, 0.18); }
+.rb-cosy .rb-dots i.on { background: var(--cosy-accent); box-shadow: 0 0 8px rgba(253, 230, 138, 0.65); }
+.rb-cosy .rb-goal-bar .progress-fill { background: linear-gradient(90deg, #e08dac, #fde68a); }
+.rb-flame .rb-goal-bar .progress-fill { background: linear-gradient(90deg, #f97316, #fbbf24); }
+.rb .rb-goal-bar .progress-fill.rb-challenge { background: #e879f9; }
+.rb .rb-goal-bar .progress-fill.is-done { background: #10b981; }
+/* Cosy à 0 semaine et 0 jour lu : une veilleuse chaude et atténuée, jamais un fond gris */
+.rb-cosy.rb-off {
+  border-color: rgba(244, 186, 146, 0.24);
+  background:
+    radial-gradient(120% 140% at 15% 110%, rgba(253, 214, 138, 0.14), transparent 60%),
+    radial-gradient(80% 100% at 100% 0%, rgba(217, 119, 154, 0.07), transparent 70%),
+    linear-gradient(160deg, rgba(76, 49, 38, 0.3), rgba(30, 27, 46, 0.45));
+}
+.rb-cosy.rb-off .rb-num, .rb-cosy.rb-off .rb-main b { color: rgba(254, 243, 199, 0.78); }
+.rb-cosy.rb-off .rb-tier { color: rgba(254, 243, 199, 0.8); background: rgba(217, 119, 154, 0.16); }
