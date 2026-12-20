@@ -1709,6 +1709,9 @@ function evaluateGoalItem(item) {
   if (item.metric === "books") {
     const fin = finishDateResolver();
     current = booksForGoal().filter((b) => b.status === "Terminé" && inPeriod(fin(b))).length;
+  } else if (item.metric === "days") {
+    // Jours de lecture : jours distincts avec au moins une lecture, chronométrée ou notée avec Marque-page
+    current = new Set(state.sessions.filter((s) => inPeriod(s.start_time)).map((s) => localDateKey(s.start_time))).size;
   } else {
     for (const s of state.sessions) {
       if (!inPeriod(s.start_time)) continue;
@@ -1722,7 +1725,7 @@ function evaluateGoalItem(item) {
   const displayCur = item.metric === "hours" ? Math.round(current * 10) / 10 : Math.round(current);
   const pct = Math.min(100, Math.round((current / target) * 100));
 
-  const unitLabelMap = { books: "livres", pages: "p.", minutes: "min", hours: "h" };
+  const unitLabelMap = { books: "livres", pages: "p.", minutes: "min", hours: "h", days: "j." };
   const periodLabelMap = { day: "aujourd'hui", week: "cette sem.", month: "ce mois", year: String(curYear) };
   const unit = unitLabelMap[item.metric] || "";
   const periodLbl = periodLabelMap[item.period] || "";
@@ -2107,6 +2110,7 @@ window.openGoalsModal = function (tab = "goals") {
         <div class="goal-add">
           <select id="new-goal-metric" aria-label="Mesure">
             <option value="books">Livres</option>
+            <option value="days">Jours de lecture</option>
             <option value="pages">Pages</option>
             <option value="minutes">Minutes</option>
             <option value="hours">Heures</option>
@@ -2248,7 +2252,7 @@ window.addCustomGoalItem = function () {
   const metric = document.getElementById("new-goal-metric").value;
   const period = document.getElementById("new-goal-period").value;
   const target = Math.max(1, Number(document.getElementById("new-goal-target").value || 10));
-  const mNames = { books: "Livres", pages: "Pages", minutes: "Minutes", hours: "Heures" };
+  const mNames = { books: "Livres", pages: "Pages", minutes: "Minutes", hours: "Heures", days: "Jours de lecture" };
   const pNames = { day: "par jour", week: "par semaine", month: "par mois", year: "cette année" };
   cfg.items.push({
     id: `g_custom_${Date.now()}`,
@@ -2259,6 +2263,39 @@ window.addCustomGoalItem = function () {
     target,
     label: `${mNames[metric] || metric} ${pNames[period] || ""}`.trim()
   });
+  window.saveGoalsConfigToServer(false);
+  window.openGoalsModal("goals");
+};
+
+/**
+ * Objectifs proposés en un appui : d'abord les plus doux, puis ceux qui supposent le chrono.
+ * Pas de « jours par semaine » : c'est déjà la série Cosy.
+ */
+const GOAL_PRESETS = [
+  { metric: "books", period: "year", target: 12, label: "Livres cette année" },
+  { metric: "books", period: "month", target: 2, label: "Livres ce mois-ci" },
+  { metric: "days", period: "month", target: 12, label: "Jours de lecture ce mois-ci" },
+  { metric: "pages", period: "year", target: 5000, label: "Pages cette année" },
+  { metric: "minutes", period: "day", target: 20, label: "Minutes par jour", chrono: true },
+  { metric: "hours", period: "week", target: 4, label: "Heures par semaine", chrono: true }
+];
+window.GOAL_PRESETS = GOAL_PRESETS;
+
+/**
+ * Ajoute un objectif proposé. Appariement par mesure + période (jamais par identifiant) : un objectif retiré
+ * auparavant est réactivé tel quel (sa cible est gardée), jamais dupliqué. Épinglé s'il reste de la place (2 au plus).
+ */
+window.addGoalPreset = function (metric, period) {
+  const preset = GOAL_PRESETS.find((p) => p.metric === metric && p.period === period);
+  if (!preset) return;
+  const cfg = getGoalsConfig();
+  const room = cfg.items.filter((x) => x.enabled && x.pinned).length < 2;
+  const existing = cfg.items.find((x) => x.metric === metric && x.period === period);
+  if (existing) {
+    if (!existing.enabled) Object.assign(existing, { enabled: true, pinned: room });
+  } else {
+    cfg.items.push({ id: `g_${metric}_${period}`, enabled: true, pinned: room, metric, period, target: preset.target, label: preset.label });
+  }
   window.saveGoalsConfigToServer(false);
   window.openGoalsModal("goals");
 };

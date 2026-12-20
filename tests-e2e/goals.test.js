@@ -7,9 +7,20 @@ import assert from "node:assert/strict";
 import { launch, login, wait } from "./helpers.js";
 
 let ctx;
-before(async () => { ctx = await launch(); await login(ctx.page); await wait(2500); });
+let original;
+before(async () => {
+  ctx = await launch();
+  await login(ctx.page);
+  await wait(2500);
+  original = await ctx.page.evaluate(() => JSON.parse(JSON.stringify(window.getGoalsConfig())));
+});
+// Les objectifs du compte de démonstration sont remis comme avant (les autres tests en dépendent)
 after(async () => {
-  await ctx.page.evaluate(() => window.syncFromServer());
+  await ctx.page.evaluate(async (cfg) => {
+    window.closeModal();
+    window.state.goals.config = cfg;
+    await window.saveGoalsConfigToServer(false);
+  }, original);
   await ctx.browser.close();
 });
 
@@ -46,4 +57,46 @@ test("objectifs sur Lecture : épinglés seulement, repli pour les anciens régl
   assert.deepEqual(await ids({ items: [{ ...books, pinned: false }, { ...minutes, pinned: false }] }, true), [], "zéro épinglé : aucune ligne");
   const noPin = [item("a", "books", "year"), item("b", "pages", "year"), item("c", "books", "month")];
   assert.deepEqual(await ids({ items: noPin }, true), ["a", "b"], "ancien réglage sans épingle : les deux premiers");
+});
+
+test("objectif « jours de lecture » : jours distincts, Marque-page compris ; presets sans doublon", async () => {
+  const { page, errors } = ctx;
+  const r = await page.evaluate(() => {
+    const keep = window.state.sessions;
+    const d = (dayOffset, h) => { const x = new Date(); x.setDate(x.getDate() - dayOffset); x.setHours(h, 0, 0, 0); return x.toISOString(); };
+    const sameMonth = (iso) => iso.slice(0, 7) === new Date().toISOString().slice(0, 7);
+    window.state.sessions = [
+      { id: "g1", book_id: 1, start_time: d(0, 9), duration_minutes: 0, pages_read: 0 },
+      { id: "g2", book_id: 1, start_time: d(0, 21), duration_minutes: 30, pages_read: 20 }
+    ];
+    const today = window.evaluateGoalItem({ metric: "days", period: "month", target: 12 });
+    const yesterdayIso = d(1, 12);
+    window.state.sessions.push({ id: "g3", book_id: 1, start_time: yesterdayIso, duration_minutes: 0, pages_read: 0, time_unknown: true });
+    const withYesterday = window.evaluateGoalItem({ metric: "days", period: "month", target: 12 });
+    window.state.sessions = keep;
+    return { today: today.current, unit: today.unit, withYesterday: withYesterday.current, yesterdayInMonth: sameMonth(yesterdayIso) };
+  });
+  assert.equal(r.today, 1, "deux lectures le même jour = un jour");
+  assert.equal(r.unit, "j.");
+  assert.equal(r.withYesterday, r.yesterdayInMonth ? 2 : 1);
+
+  // Presets : ajout, puis réactivation d'un objectif retiré sans doublon
+  const cfg = await page.evaluate(() => {
+    window.closeModal();
+    window.addGoalPreset("days", "month");
+    window.addGoalPreset("days", "month");
+    const c = window.getGoalsConfig();
+    const daily = c.items.find((x) => x.metric === "minutes" && x.period === "day");
+    const n = c.items.length;
+    if (daily) { daily.enabled = false; daily.target = 45; }
+    window.addGoalPreset("minutes", "day");
+    const after = window.getGoalsConfig();
+    window.closeModal();
+    return { days: after.items.filter((x) => x.metric === "days" && x.period === "month").length, sameCount: after.items.length === n,
+      daily: after.items.find((x) => x.metric === "minutes" && x.period === "day") };
+  });
+  assert.equal(cfg.days, 1, "pas de doublon");
+  assert.equal(cfg.sameCount, true, "réactivé, pas recréé");
+  assert.deepEqual([cfg.daily.enabled, cfg.daily.target], [true, 45], "cible d'origine gardée");
+  assert.deepEqual(errors, []);
 });
