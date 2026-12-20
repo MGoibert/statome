@@ -174,3 +174,62 @@ test("modale : objectifs actifs seulement, « Retirer » sans effacer, propositi
   await page.evaluate(() => window.closeModal());
   assert.deepEqual(errors, []);
 });
+
+test("Flamme : « Une lecture suffit » par défaut ; avec un minimum, seules les journées qui l'atteignent comptent, avec avertissement", async () => {
+  const { page, errors } = ctx;
+  const r = await page.evaluate(() => {
+    const keep = window.state.sessions;
+    const at = (daysAgo, min) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(20, 0, 0, 0); return { id: `f${daysAgo}-${min}`, book_id: 1, start_time: d.toISOString(), duration_minutes: min, pages_read: 5 }; };
+    // Aujourd'hui 25 min (en deux fois), hier 5 min, avant-hier Marque-page sans durée, il y a 3 jours 40 min
+    window.state.sessions = [at(0, 15), at(0, 10), at(1, 5), at(2, 0), at(3, 40)];
+    const res = { any: window.flameStreak(0), twenty: window.flameStreak(20), def: window.normalizeGoalsConfig({ config: { streak_mode: "daily", items: [] } }).flame_min_minutes };
+    window.state.sessions = keep;
+    return res;
+  });
+  assert.equal(r.def, 0, "par défaut : une lecture suffit");
+  assert.deepEqual([r.any.current, r.any.validToday], [4, true], "toute lecture compte, Marque-page compris");
+  assert.deepEqual([r.twenty.current, r.twenty.validToday, r.twenty.todayMinutes], [1, true, 25], "25 min cumulées valident la journée, 5 min non");
+
+  // Réglage dans la modale : pastilles, avertissement si la série raccourcit, plus de « minutes par jour » en doublon
+  await page.evaluate(async () => {
+    const at = (daysAgo) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(12, 0, 0, 0); return d.toISOString(); };
+    window.__keep = window.state.sessions;
+    window.state.sessions = [0, 1, 2].map((n) => ({ id: `w${n}`, book_id: 1, start_time: at(n), duration_minutes: 0, pages_read: 0 }));
+    const c = window.getGoalsConfig();
+    c.streak_mode = "daily";
+    c.flame_min_minutes = 0;
+    c.items = [{ id: "g_daily_min", enabled: true, pinned: true, metric: "minutes", period: "day", target: 30, label: "Lecture quotidienne" }];
+    window.openGoalsModal("goals");
+  });
+  await wait(300);
+  assert.deepEqual(await page.$$eval(".goal-flame-pills .pill", (els) => els.map((e) => e.innerText.trim())), ["Une lecture suffit", "10 min", "20 min", "30 min", "1 h"]);
+  await page.evaluate(() => { window.setFlameMinimum(20); });
+  await page.waitForSelector("#ui-dialog[open]");
+  assert.match(await page.$eval("#ui-dialog", (d) => d.innerText), /passerait de 3 à 0 jour/);
+  await page.click('[data-ui="cancel"]');
+  await wait(300);
+  assert.equal(await page.evaluate(() => window.getGoalsConfig().flame_min_minutes), 0, "annuler ne change rien");
+  await page.evaluate(() => { window.setFlameMinimum(20); });
+  await page.waitForSelector("#ui-dialog[open]");
+  await page.click('[data-ui="ok"]');
+  await wait(400);
+  const cfg = await page.evaluate(() => window.getGoalsConfig());
+  assert.equal(cfg.flame_min_minutes, 20);
+  assert.equal(cfg.items[0].enabled, false, "l'objectif « minutes par jour » ferait doublon : il est retiré");
+  assert.match(await page.$eval("#modal-content", (el) => el.innerText), /Seules les lectures avec une durée comptent/);
+  await page.$eval(".goal-add-box", (d) => { d.open = true; });
+  assert.doesNotMatch(await page.$eval(".goal-add-box", (el) => el.innerText), /Minutes par jour/);
+  // Bandeau : icône, nom du palier, minutes du jour, sur une ligne à 375 px
+  await page.setViewport({ width: 375, height: 812, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.evaluate(() => { window.closeModal(); window.getGoalsConfig().show_on_reading = true; window.switchTab("reading"); });
+  await wait(300);
+  if (await page.$("#view-reading .rb-row")) {
+    const row = await page.$eval("#view-reading .rb-row", (el) => ({ text: el.innerText, h: el.getBoundingClientRect().height, sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.match(row.text, /0\/20 min/);
+    assert.ok(row.h < 52 && row.sw <= row.cw + 1, JSON.stringify(row));
+    assert.ok(await page.$("#view-reading .rb-compact .rb-tier"), "nom du palier");
+  }
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.evaluate(() => { window.state.sessions = window.__keep; });
+  assert.deepEqual(errors, []);
+});

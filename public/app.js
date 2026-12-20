@@ -172,6 +172,7 @@ function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30, gentle = 
     streak_mode: gentle ? "weekly" : "daily", // "daily" (Flamme) | "weekly" (Cosy)
     count_tomes: true, // les tomes de manga / BD comptent dans l'objectif de livres et les quêtes
     weekly_days_target: gentle ? 3 : 4,
+    flame_min_minutes: 0, // Flamme : minutes cumulées pour valider une journée (0 = une lecture suffit)
     show_on_reading: true, // série et objectifs en haut de l'écran Lecture (faux : écran zen)
     items: [
       { id: "g_year_books", enabled: true, pinned: true, metric: "books", period: "year", target: Number(annualBooks || (gentle ? 12 : 24)), label: "Livres cette année" },
@@ -188,6 +189,9 @@ function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30, gentle = 
   };
 }
 
+/** Minimums proposés pour la Flamme (minutes par jour) ; 0 = une lecture suffit. */
+const FLAME_MINIMUMS = [0, 10, 20, 30, 60];
+
 function normalizeGoalsConfig(rawGoals) {
   const gentle = Boolean(rawGoals && rawGoals.gentle_defaults);
   const cfg = rawGoals && rawGoals.config && typeof rawGoals.config === "object" ? rawGoals.config : null;
@@ -200,6 +204,7 @@ function normalizeGoalsConfig(rawGoals) {
     streak_mode: cfg.streak_mode === "weekly" ? "weekly" : "daily",
     count_tomes: cfg.count_tomes !== false,
     weekly_days_target: Math.max(1, Math.min(7, Number(cfg.weekly_days_target || 4))),
+    flame_min_minutes: FLAME_MINIMUMS.includes(Number(cfg.flame_min_minutes)) ? Number(cfg.flame_min_minutes) : 0,
     show_on_reading: cfg.show_on_reading !== false,
     // Une liste vide est un choix (« aucun objectif ») : elle n'est jamais remplacée par les défauts
     items: Array.isArray(cfg.items) ? cfg.items : base.items,
@@ -1571,6 +1576,41 @@ function getMondayOfDate(d) {
   return copy;
 }
 
+/**
+ * Série Flamme pour un minimum donné (minutes cumulées par jour ; 0 = une lecture suffit), sur tout l'historique.
+ * @returns {{current:number, best:number, validToday:boolean, todayMinutes:number}}
+ */
+function flameStreak(minMinutes = 0) {
+  const minutesByDay = new Map();
+  for (const s of state.sessions) {
+    const dk = localDateKey(s.start_time);
+    if (dk) minutesByDay.set(dk, (minutesByDay.get(dk) || 0) + Number(s.duration_minutes || 0));
+  }
+  const valid = new Set([...minutesByDay].filter(([, m]) => minMinutes <= 0 || m >= minMinutes).map(([dk]) => dk));
+  const today = new Date();
+  const todayKey = localDateKey(today);
+  const validToday = valid.has(todayKey);
+  let current = 0;
+  const cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (!validToday) cursor.setDate(cursor.getDate() - 1);
+  while (valid.has(localDateKey(cursor))) {
+    current++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  let best = current;
+  let run = 0;
+  let prev = null;
+  for (const dk of [...valid].sort()) {
+    const [y, m, d] = dk.split("-").map(Number);
+    const date = new Date(y, m - 1, d);
+    run = prev && Math.round((date - prev) / 86400000) === 1 ? run + 1 : 1;
+    if (run > best) best = run;
+    prev = date;
+  }
+  return { current, best, validToday, todayMinutes: Math.round(minutesByDay.get(todayKey) || 0) };
+}
+window.flameStreak = flameStreak;
+
 function computeReadingStreakAndGoals() {
   const cfg = getGoalsConfig();
   const activeDaySet = new Set();
@@ -1584,33 +1624,12 @@ function computeReadingStreakAndGoals() {
     if (dk) activeDaySet.add(dk);
   }
 
-  const readToday = activeDaySet.has(todayKey);
-
-  // 1. Streak Quotidien (jours consécutifs)
-  let currentStreak = 0;
-  const cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  if (!readToday) cursor.setDate(cursor.getDate() - 1);
-  while (activeDaySet.has(localDateKey(cursor))) {
-    currentStreak++;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-
-  let bestStreak = currentStreak;
-  const sortedDays = Array.from(activeDaySet).sort();
-  let run = 0;
-  let prevDate = null;
-  for (const dk of sortedDays) {
-    const [y, m, day] = dk.split("-").map(Number);
-    const curDate = new Date(y, m - 1, day);
-    if (prevDate) {
-      const diffDays = Math.round((curDate - prevDate) / 86400000);
-      run = diffDays === 1 ? run + 1 : 1;
-    } else {
-      run = 1;
-    }
-    if (run > bestStreak) bestStreak = run;
-    prevDate = curDate;
-  }
+  // 1. Série quotidienne (Flamme) : avec un minimum, seuls les jours qui l'atteignent comptent
+  const flameMin = Number(cfg.flame_min_minutes || 0);
+  const flame = flameStreak(flameMin);
+  const readToday = flame.validToday;
+  const currentStreak = flame.current;
+  const bestStreak = flame.best;
 
   // 2. Streak Hebdomadaire bienveillant (semaines consécutives avec >= N jours lus)
   const weekCounts = {};
@@ -1662,6 +1681,9 @@ function computeReadingStreakAndGoals() {
     currentStreak,
     bestStreak,
     readToday,
+    readAnyToday: activeDaySet.has(todayKey),
+    flameMin,
+    todayMinutes: flame.todayMinutes,
     weeklyTarget,
     thisWeekDays,
     weeklyStreak,
@@ -1965,15 +1987,20 @@ function compactBannerHtml(sg, goals) {
   const dots = Array.from({ length: sg.weeklyTarget }, (_, i) => `<i class="${i < sg.thisWeekDays ? "on" : ""}"></i>`).join("");
   const label = isWeekly
     ? `Série de ${val} semaine${val > 1 ? "s" : ""} (${tier.name}). ${weekText}. Ouvrir les objectifs`
-    : `Série de ${val} jour${val > 1 ? "s" : ""} (${tier.name}), ${sg.readToday ? "lu aujourd'hui" : "pas encore lu aujourd'hui"}. Ouvrir les objectifs`;
+    : `Série de ${val} jour${val > 1 ? "s" : ""} (${tier.name}), ${sg.flameMin > 0
+      ? (sg.readToday ? "flamme entretenue aujourd'hui" : `aujourd'hui ${sg.todayMinutes} sur ${sg.flameMin} minutes`)
+      : (sg.readToday ? "lu aujourd'hui" : "pas encore lu aujourd'hui")}. Ouvrir les objectifs`;
   return `
     <div class="card rb rb-compact ${isWeekly ? "rb-cosy" : "rb-flame"} ${val > 0 ? "" : "rb-off"}">
       <button type="button" class="rb-row" onclick="window.openGoalsModal('goals')" aria-label="${escapeHtml(label)}">
         <span class="rb-emoji-s ${anim}" aria-hidden="true">${tier.emoji}</span>
         <span class="rb-main"><b>${val}</b> ${isWeekly ? "sem." : "j."}</span>
+        <span class="rb-tier">${escapeHtml(tier.name)}</span>
         ${isWeekly
           ? `<span class="rb-dots" title="${escapeHtml(weekText)}" aria-hidden="true">${dots}</span>`
-          : `<span class="rb-state">· ${sg.readToday ? "Lu aujourd'hui" : "Pas encore lu aujourd'hui"}</span>`}
+          : `<span class="rb-state">${sg.flameMin > 0
+            ? (sg.readToday ? "Entretenue" : `${sg.todayMinutes}/${sg.flameMin} min`)
+            : (sg.readToday ? "Lu aujourd'hui" : "Pas encore lu")}</span>`}
         <span class="rb-more">Objectifs ›</span>
       </button>
       ${goals.length > 0 ? `
@@ -2052,6 +2079,7 @@ window.openGoalsModal = function (tab = "goals") {
   goalsModalTab = tab;
   const cfg = getGoalsConfig();
   const isWeekly = cfg.streak_mode === "weekly";
+  const flameMin = Number(cfg.flame_min_minutes || 0);
   const G = window.STATOME_GAMING;
   const g = gamingSnapshot();
   const unlockedCount = g.achievements.filter((x) => x.unlocked).length;
@@ -2092,7 +2120,8 @@ window.openGoalsModal = function (tab = "goals") {
   const isActive = (p) => cfg.items.some((x) => x.enabled && x.metric === p.metric && x.period === p.period);
   const presetBtn = (p) => `<button type="button" class="goal-preset" onclick="window.addGoalPreset('${p.metric}', '${p.period}')">${icon("plus", { size: 14 })} ${escapeHtml(p.label)}</button>`;
   const softPresets = GOAL_PRESETS.filter((p) => !p.chrono && !isActive(p));
-  const chronoPresets = GOAL_PRESETS.filter((p) => p.chrono && !isActive(p));
+  // En Flamme avec un minimum, « minutes par jour » ferait doublon avec la série
+  const chronoPresets = GOAL_PRESETS.filter((p) => p.chrono && !isActive(p) && !(!isWeekly && flameMin > 0 && p.metric === "minutes" && p.period === "day"));
   const weekDays = Math.max(1, Math.min(7, Number(cfg.weekly_days_target || 4)));
   const sgv = g.sg;
   const streakNow = isWeekly ? sgv.weeklyStreak : sgv.currentStreak;
@@ -2128,7 +2157,14 @@ window.openGoalsModal = function (tab = "goals") {
         </div>
         <div class="goal-status">Cette semaine : <b>${sgv.thisWeekDays}</b> / ${sgv.weeklyTarget} jours lus · série de ${streakNow} semaine${streakNow > 1 ? "s" : ""}</div>
       ` : `
-        <div class="goal-status"><b>${streakNow}</b> jour${streakNow > 1 ? "s" : ""} de suite · ${sgv.readToday ? "lu aujourd'hui" : "pas encore lu aujourd'hui"}</div>
+        <div class="goal-help" style="margin-bottom:6px;">Pour entretenir la flamme chaque jour :</div>
+        <div class="goal-days-pills goal-flame-pills" role="group" aria-label="Minimum de lecture par jour">
+          ${FLAME_MINIMUMS.map((n) => `<button type="button" class="pill ${n === flameMin ? "active" : ""}" aria-pressed="${n === flameMin}" onclick="window.setFlameMinimum(${n})">${n === 0 ? "Une lecture suffit" : (n === 60 ? "1 h" : `${n} min`)}</button>`).join("")}
+        </div>
+        ${flameMin > 0 ? `<div class="goal-help" style="margin-top:6px;">Seules les lectures avec une durée comptent : le chrono, ou Marque-page avec une durée.</div>` : ""}
+        <div class="goal-status"><b>${streakNow}</b> jour${streakNow > 1 ? "s" : ""} de suite · ${flameMin > 0
+          ? (sgv.readToday ? "flamme entretenue aujourd'hui" : `aujourd'hui : ${sgv.todayMinutes} / ${flameMin} min`)
+          : (sgv.readToday ? "lu aujourd'hui" : "pas encore lu aujourd'hui")}</div>
       `}
     </div>
 
@@ -2289,6 +2325,30 @@ window.updateWeeklyDaysTarget = function (val, reopen = false) {
   cfg.weekly_days_target = Math.max(1, Math.min(7, Number(val || 4)));
   window.saveGoalsConfigToServer(false);
   if (reopen) window.openGoalsModal("goals");
+};
+
+/**
+ * Minimum de la Flamme. La série est recalculée sur tout l'historique : si elle raccourcit, on prévient avant.
+ * Un objectif « minutes par jour » actif ferait doublon : il est retiré (gardé, réactivable).
+ */
+window.setFlameMinimum = async function (minutes) {
+  const cfg = getGoalsConfig();
+  const next = FLAME_MINIMUMS.includes(Number(minutes)) ? Number(minutes) : 0;
+  const before = flameStreak(Number(cfg.flame_min_minutes || 0)).current;
+  const after = flameStreak(next).current;
+  if (after < before) {
+    const ok = await confirmDialog(
+      `Ta série passerait de ${before} à ${after} jour${after > 1 ? "s" : ""} : les jours où tu as lu moins de ${next} minutes (ou sans durée) ne comptent plus.`,
+      { title: "Changer le minimum de la flamme ?", confirmLabel: "Appliquer" }
+    );
+    if (!ok) return window.openGoalsModal("goals");
+  }
+  cfg.flame_min_minutes = next;
+  if (next > 0) {
+    for (const it of cfg.items) if (it.metric === "minutes" && it.period === "day") Object.assign(it, { enabled: false, pinned: false });
+  }
+  window.saveGoalsConfigToServer(false);
+  window.openGoalsModal("goals");
 };
 
 /** « Retirer » : l'objectif quitte la liste et l'écran Lecture, sans être effacé (un preset le réactive tel quel). */

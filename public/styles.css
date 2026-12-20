@@ -2603,3 +2603,22 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .goal-presets-title { margin-top: 14px; font-size: 0.78rem; font-weight: 700; color: var(--muted); }
 .goal-custom { margin-top: 14px; font-size: 0.82rem; }
 .goal-custom summary { cursor: pointer; color: var(--primary-light); font-weight: 600; }
+
+/* Bandeau compact : l'icône de la série et son palier donnent la chaleur du bandeau */
+.rb-compact .rb-emoji-s { font-size: 2.1rem; width: 38px; text-align: center; }
+.rb-compact .rb-tier { flex: none; font-size: 0.72rem; padding: 2px 7px; }
+.rb-compact .rb-state { flex: 1 1 auto; }
+.goal-flame-pills { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.goal-flame-pills .pill { font-size: 0.76rem; line-height: 1.15; padding: 6px 4px; white-space: normal; }
+
+/* Une seule ligne à 375 px, même avec le palier et 7 pastilles : le palier cède en premier (points de suspension) */
+.rb-compact .rb-row { gap: 6px; }
+.rb-compact .rb-emoji-s { font-size: 1.95rem; width: 34px; }
+.rb-compact .rb-tier { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 0.68rem; padding: 2px 6px; }
+.rb-compact .rb-dots { gap: 3px; }
+.rb-compact .rb-dots i { width: 6px; height: 6px; }
+.rb-compact .rb-state { flex: 0 1 auto; min-width: 0; }
+/* « Une lecture suffit » sur sa propre ligne, les 4 durées en dessous */
+.goal-flame-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.goal-flame-pills .pill { white-space: nowrap; font-size: 0.8rem; padding: 6px 4px; }
+.goal-flame-pills .pill:first-child { grid-column: 1 / -1; }
