@@ -81,6 +81,10 @@ test("lecture du jour à compléter : rappel sur la carte, page d'arrivée ajout
   await page.$eval("#bmc-end", (e) => { e.value = "70"; });
   await page.click("#modal-content .btn-primary");
   await wait(900);
+  // Retour à la feuille Marque-page, prête pour une nouvelle lecture
+  await page.waitForSelector('[data-bm-day="now"]');
+  assert.equal(await page.$(".bm-open"), null, "plus rien à compléter");
+  await page.evaluate(() => window.closeModal());
   const s = await sessionsOfBook(page);
   assert.equal(s.length, 1, "pas de seconde lecture");
   assert.deepEqual({ pages: s[0].pages, dur: s[0].dur }, { pages: 30, dur: 0 });

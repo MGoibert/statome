@@ -420,7 +420,8 @@ window.saveBookmarkCompletion = async function (bookId, sessionId) {
   const useDur = Boolean(document.getElementById("bmc-use-dur")?.checked);
   const durationMin = useDur ? Math.max(0, Math.min(24 * 60, Number(document.getElementById("bmc-dur")?.value || 0))) : 0;
   const startPage = Number(s.start_page || 0);
-  if (endPage === null && durationMin === 0) { window.closeModal(); return; }
+  // Rien de saisi : retour à la feuille Marque-page
+  if (endPage === null && durationMin === 0) { window.openBookmarkSheet(book.id); return; }
   if (endPage !== null && endPage < startPage) return toast("La page d'arrivée doit être après la page de départ.", "error");
   if (endPage === null) endPage = startPage;
   const fragmented = Boolean(document.getElementById("bmc-fragmented")?.checked);
@@ -443,7 +444,10 @@ window.saveBookmarkCompletion = async function (bookId, sessionId) {
     return;
   }
   toast(endPage > startPage ? `Lecture complétée : +${endPage - startPage} p.` : "Lecture complétée.", "success");
-  await afterBookmark(book, c, endPage, finished || (endPage >= c.totP && endPage > c.curP));
+  const done = finished || (endPage >= c.totP && endPage > c.curP);
+  await afterBookmark(book, c, endPage, done);
+  // Lecture complétée : retour à la feuille Marque-page, prête pour une nouvelle lecture (sauf livre ou tome terminé)
+  if (!done) window.openBookmarkSheet(book.id);
 };
 
 // Ancien point d'entrée : la saisie manuelle d'une session passe désormais par le marque-page
