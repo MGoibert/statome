@@ -78,6 +78,9 @@ test("lecture du jour à compléter : rappel sur la carte, page d'arrivée ajout
   assert.match(await page.$eval("#modal-content", (e) => e.innerText), /Lecture de \d+\sh\s\d\d[\s\S]*sans page d'arrivée[\s\S]*Nouvelle lecture[\s\S]*Début de ta lecture/);
   await page.click(".bm-open .btn");
   await page.waitForSelector("#bmc-end");
+  // Mêmes champs qu'une nouvelle lecture, préremplis
+  assert.equal(await page.$eval("#bmc-start", (e) => e.value), "40");
+  assert.ok(await page.$("#bmc-dur") && await page.$("#bmc-time") && await page.$("#bmc-fragmented") && await page.$("#bmc-finished"));
   await page.$eval("#bmc-end", (e) => { e.value = "70"; });
   await page.click("#modal-content .btn-primary");
   await wait(900);

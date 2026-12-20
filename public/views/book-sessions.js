@@ -370,34 +370,42 @@ window.saveBookmark = async function (bookId) {
   await afterBookmark(book, c, endPage, finished || (endPage >= c.totP && endPage > c.curP));
 };
 
-/** Compléter la lecture du jour : page d'arrivée, fin du livre, et la durée écoulée si on la veut. */
+/**
+ * Compléter la lecture du jour : les mêmes champs qu'une nouvelle lecture (heure de début, page de départ et d'arrivée,
+ * durée, lecture fragmentée, fin du livre), préremplis avec ce qui est déjà noté.
+ */
 window.openBookmarkCompletion = function (bookId, sessionId) {
   const book = state.books.find((b) => b.id === Number(bookId));
   const s = state.sessions.find((x) => String(x.id) === String(sessionId));
   if (!book || !s) return;
-  const c = bookmarkCtx(book);
+  // La page de départ proposée est celle de cette lecture, pas la page actuelle du livre
+  const c = { ...bookmarkCtx(book), curP: Number(s.start_page || 0) };
   bookmarkMode = c.useAudio ? "audio" : "pages";
-  // Durée proposée : le temps écoulé depuis le début (décochée, et seulement s'il est plausible)
-  const elapsed = Math.round((Date.now() - new Date(s.start_time).getTime()) / 60000);
+  const start = new Date(s.start_time);
+  // Durée écoulée depuis le début : proposée d'un appui, seulement si elle est plausible
+  const elapsed = Math.round((Date.now() - start.getTime()) / 60000);
   const suggest = !s.time_unknown && elapsed >= 1 && elapsed <= 240;
+  const timeVal = s.time_unknown ? "" : `${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`;
   openModal(`
     <div class="modal-header">
       <h3 style="margin:0;">${escapeHtml(window.bookmarkLabel(s))}</h3>
       <button class="btn btn-icon" onclick="window.closeModal()" aria-label="Fermer">${icon("x")}</button>
     </div>
-    <div class="bm-book">${escapeHtml(book.title)}${c.activeTome ? ` · tome ${escapeHtml(String(c.activeTome.number))}` : ""} · depuis la page ${Number(s.start_page || 0)}</div>
+    <div class="bm-book">${escapeHtml(book.title)}${c.activeTome ? ` · tome ${escapeHtml(String(c.activeTome.number))}` : ""}</div>
+
+    <div class="bm-time" style="max-width:none;">
+      <label for="bmc-time">Heure de début${s.time_unknown ? ' <span class="bm-optional">facultatif</span>' : ""}</label>
+      <input type="time" id="bmc-time" value="${timeVal}" style="max-width:220px;" />
+    </div>
 
     <div class="bm-label">Où en es-tu ? ${modeSwitchHtml(c)}</div>
-    ${progressFieldsHtml(c, "bmc", false)}
+    ${progressFieldsHtml(c, "bmc", true)}
+    <div class="grid-2" style="margin-top:6px;">
+      <div><label for="bmc-dur">Durée (min)</label><input type="number" id="bmc-dur" min="0" step="1" placeholder="—" /></div>
+      ${suggest ? `<div style="display:flex;align-items:flex-end;"><button type="button" class="btn" style="width:100%;" onclick="document.getElementById('bmc-dur').value = '${elapsed}'">≈ ${elapsed} min écoulées</button></div>` : ""}
+    </div>
+    ${c.canFragment ? `<label class="bm-check"><input type="checkbox" id="bmc-fragmented" ${s.is_focused === false ? "checked" : ""} /> <span>Lecture fragmentée <small>(avec une durée : ne compte pas dans ta vitesse)</small></span></label>` : ""}
     <label class="bm-check"><input type="checkbox" id="bmc-finished" /> <span>J'ai terminé ${c.activeTome ? `le tome ${escapeHtml(String(c.activeTome.number))}` : "le livre"}</span></label>
-    ${suggest ? `
-      <label class="bm-check"><input type="checkbox" id="bmc-use-dur" onchange="document.getElementById('bmc-dur-row').hidden = !this.checked" />
-        <span>Compter la durée : environ ${elapsed} min <small>(depuis ${clockLabel(new Date(s.start_time))})</small></span></label>
-      <div id="bmc-dur-row" class="bm-time" hidden>
-        <label for="bmc-dur">Durée (min)</label><input type="number" id="bmc-dur" min="1" value="${elapsed}" />
-        ${c.canFragment ? `<label class="bm-check"><input type="checkbox" id="bmc-fragmented" /> <span>Lecture fragmentée <small>(ne compte pas dans ta vitesse)</small></span></label>` : ""}
-      </div>
-    ` : ""}
 
     <div class="bm-actions">
       <button class="btn" onclick="window.openBookmarkSheet(${book.id})">Retour</button>
@@ -411,25 +419,37 @@ window.saveBookmarkCompletion = async function (bookId, sessionId) {
   const s = state.sessions.find((x) => String(x.id) === String(sessionId));
   if (!book || !s) return;
   const c = bookmarkCtx(book);
-  let { endPage, audioEnd } = readProgress(c, "bmc");
+  let { startPage, endPage, audioEnd } = readProgress({ ...c, curP: Number(s.start_page || 0) }, "bmc");
   const finished = Boolean(document.getElementById("bmc-finished")?.checked);
   if (finished && endPage === null) {
     endPage = c.totP;
     if (c.useAudio) audioEnd = c.audioTotal;
   }
-  const useDur = Boolean(document.getElementById("bmc-use-dur")?.checked);
-  const durationMin = useDur ? Math.max(0, Math.min(24 * 60, Number(document.getElementById("bmc-dur")?.value || 0))) : 0;
-  const startPage = Number(s.start_page || 0);
-  // Rien de saisi : retour à la feuille Marque-page
-  if (endPage === null && durationMin === 0) { window.openBookmarkSheet(book.id); return; }
   if (endPage !== null && endPage < startPage) return toast("La page d'arrivée doit être après la page de départ.", "error");
   if (endPage === null) endPage = startPage;
+  const durRaw = Number(document.getElementById("bmc-dur")?.value || 0);
+  const durationMin = Number.isFinite(durRaw) && durRaw > 0 ? Math.min(24 * 60, durRaw) : 0;
   const fragmented = Boolean(document.getElementById("bmc-fragmented")?.checked);
+
+  // Heure de début modifiée (ou enfin précisée) : même jour, nouvelle heure
+  const start = new Date(s.start_time);
+  const time = String(document.getElementById("bmc-time")?.value || "").trim();
+  let startedAtMs = null;
+  let timeUnknown;
+  if (time) {
+    const [h, m] = time.split(":").map(Number);
+    const at = new Date(start.getFullYear(), start.getMonth(), start.getDate(), h, m).getTime();
+    if (at > Date.now()) return toast("Cette heure n'est pas encore passée.", "error");
+    if (s.time_unknown || Math.abs(at - start.getTime()) >= 60000) {
+      startedAtMs = at;
+      timeUnknown = false;
+    }
+  }
 
   window.closeModal();
   try {
     await window.editSession(s.id, {
-      startPage, endPage, durationMin, startedAtMs: null,
+      startPage, endPage, durationMin, startedAtMs, timeUnknown,
       isFocused: c.isAudio ? false : !(durationMin > 0 && fragmented)
     });
     // La progression du livre suit (le tome en cours est mis à jour plus bas)
