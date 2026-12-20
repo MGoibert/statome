@@ -10,6 +10,7 @@ import {
   neonTransaction,
   parseJsonArray,
   pgBool,
+  pgTimestampIso,
   ensureSchema,
   normalizeBook,
   normalizeSession,
@@ -510,10 +511,11 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       ? sessionDuration(cur.duration_minutes === null || cur.duration_minutes === undefined ? 1 : cur.duration_minutes, 1)
       : sessionDuration(body.duration_minutes, Number(cur.duration_minutes || 1));
     const nowMs = Date.now();
-    const reqStart = body.started_at ? new Date(body.started_at).getTime() : new Date(cur.start_time).getTime();
-    const startMs = isNaN(reqStart) ? new Date(cur.start_time).getTime() : Math.min(nowMs, Math.max(nowMs - 366 * 86400000, reqStart));
+    const curStartMs = new Date(pgTimestampIso(cur.start_time)).getTime();
+    const reqStart = body.started_at ? new Date(body.started_at).getTime() : curStartMs;
+    const startMs = isNaN(reqStart) ? curStartMs : Math.min(nowMs, Math.max(nowMs - 366 * 86400000, reqStart));
     // Si seuls les pages ou le mode changent, l'amplitude réelle (début → dernière pause) est conservée
-    const oldSpan = new Date(cur.end_time).getTime() - new Date(cur.start_time).getTime();
+    const oldSpan = new Date(pgTimestampIso(cur.end_time)).getTime() - curStartMs;
     const keepSpan = !body.started_at && body.duration_minutes === undefined && Number.isFinite(oldSpan);
     const endMs = startMs + Math.max(durationMin * 60000, keepSpan ? oldSpan : 0);
     const pagesRead = endPage - startPage;

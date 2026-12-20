@@ -34,6 +34,29 @@ async function neonFetch(connStr, payload) {
   return resp.json();
 }
 
+/**
+ * Horodatage Postgres (format texte) → ISO 8601 en UTC, lisible pareil par tous les navigateurs.
+ * Une base créée avant les migrations peut avoir des colonnes « timestamp » SANS fuseau : Postgres renvoie alors
+ * « 2026-12-21 12:47:00.123 », que le navigateur lisait comme une heure LOCALE (une heure de retard à Paris
+ * l'hiver). Le serveur n'écrit que de l'UTC : une valeur sans fuseau est donc de l'UTC.
+ */
+export function pgTimestampIso(v) {
+  if (v === null || v === undefined || v === "") return v;
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : v.toISOString();
+  const s = String(v).trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i);
+  if (!m) {
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? s : d.toISOString();
+  }
+  let tz = (m[5] || "Z").toUpperCase();
+  if (/^[+-]\d{2}$/.test(tz)) tz += ":00";
+  else if (/^[+-]\d{4}$/.test(tz)) tz = `${tz.slice(0, 3)}:${tz.slice(3)}`;
+  const ms = m[4] ? `.${m[4].slice(0, 3).padEnd(3, "0")}` : "";
+  const d = new Date(`${m[1]}T${m[2]}:${m[3] || "00"}${ms}${tz}`);
+  return isNaN(d.getTime()) ? s : d.toISOString();
+}
+
 /** Exécute une requête paramétrée et renvoie ses lignes (valeurs au format texte Postgres). */
 export async function neonQuery(connStr, query, params = []) {
   const data = await neonFetch(connStr, { query, params });
@@ -278,8 +301,8 @@ export function normalizeSession(row, booksById) {
     book_title: b.title || row.book_title || "",
     book_cover: b.cover_url || row.book_cover || "",
     volume_key: row.volume_key || null,
-    start_time: row.start_time,
-    end_time: row.end_time,
+    start_time: pgTimestampIso(row.start_time),
+    end_time: pgTimestampIso(row.end_time),
     duration_minutes: Math.round(Number(row.duration_minutes || 0) * 100) / 100,
     start_page: Number(row.start_page || 0),
     end_page: Number(row.end_page || 0),
@@ -297,7 +320,7 @@ export function normalizeNote(row, booksById) {
     id: Number(row.id),
     book_id: Number(row.book_id),
     book_title: b.title || "",
-    created_at: row.created_at,
+    created_at: pgTimestampIso(row.created_at),
     page_number: row.page_number !== null && row.page_number !== undefined ? Number(row.page_number) : null,
     chapter_number: row.chapter_number !== null && row.chapter_number !== undefined ? Number(row.chapter_number) : null,
     note_type: row.note_type || "Commentaire",

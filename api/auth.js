@@ -7,7 +7,7 @@
  */
 import crypto from "node:crypto";
 import { Buffer } from "node:buffer";
-import { neonQuery, neonTransaction, ensureSchema, pgBool } from "./db.js";
+import { neonQuery, neonTransaction, ensureSchema, pgBool, pgTimestampIso } from "./db.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 256;
@@ -547,7 +547,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
           user_name: f.user_name || "Lecteur",
           category: f.category || "Idée",
           message: f.message || "",
-          created_at: f.created_at
+          created_at: pgTimestampIso(f.created_at)
         })),
         users: usersRows.map((u) => ({
           id: Number(u.id),
@@ -557,7 +557,7 @@ export async function handleAccountOrAdminAction({ action, connStr, body, user, 
           plan: u.plan || "beta",
           source: u.signup_source || "",
           email_opt_in: pgBool(u.email_opt_in),
-          created_at: u.created_at,
+          created_at: pgTimestampIso(u.created_at),
           books_count: Number(u.books_count || 0),
           sessions_count: Number(u.sessions_count || 0),
           installed: Boolean(u.installed_at),
