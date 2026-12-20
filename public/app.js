@@ -172,9 +172,10 @@ function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30, gentle = 
     streak_mode: gentle ? "weekly" : "daily", // "daily" (Flamme) | "weekly" (Cosy)
     count_tomes: true, // les tomes de manga / BD comptent dans l'objectif de livres et les quêtes
     weekly_days_target: gentle ? 3 : 4,
+    show_on_reading: true, // série et objectifs en haut de l'écran Lecture (faux : écran zen)
     items: [
-      { id: "g_year_books", enabled: true, pinned: true, metric: "books", period: "year", target: Number(annualBooks || 24), label: "Livres cette année" },
-      { id: "g_daily_min", enabled: true, pinned: !gentle, metric: "minutes", period: "day", target: Number(dailyMinutes || 30), label: "Lecture quotidienne" },
+      { id: "g_year_books", enabled: true, pinned: true, metric: "books", period: "year", target: Number(annualBooks || (gentle ? 12 : 24)), label: "Livres cette année" },
+      { id: "g_daily_min", enabled: !gentle, pinned: !gentle, metric: "minutes", period: "day", target: Number(dailyMinutes || 30), label: "Lecture quotidienne" },
       { id: "g_year_pages", enabled: false, pinned: false, metric: "pages", period: "year", target: 10000, label: "Pages cette année" },
       { id: "g_week_hours", enabled: false, pinned: false, metric: "hours", period: "week", target: 4, label: "Heures cette semaine" }
     ],
@@ -188,16 +189,20 @@ function createDefaultGoalsConfig(annualBooks = 24, dailyMinutes = 30, gentle = 
 }
 
 function normalizeGoalsConfig(rawGoals) {
+  const gentle = Boolean(rawGoals && rawGoals.gentle_defaults);
+  const cfg = rawGoals && rawGoals.config && typeof rawGoals.config === "object" ? rawGoals.config : null;
+  // Nouveau compte jamais configuré : 12 livres par an (le serveur garde 24 par défaut tant que rien n'est enregistré)
   const annual = Number((rawGoals && rawGoals.annual_books) || 24);
   const daily = Number((rawGoals && rawGoals.daily_minutes) || 30);
-  const base = createDefaultGoalsConfig(annual, daily, Boolean(rawGoals && rawGoals.gentle_defaults));
-  const cfg = rawGoals && rawGoals.config && typeof rawGoals.config === "object" ? rawGoals.config : null;
+  const base = createDefaultGoalsConfig(gentle && !cfg ? 12 : annual, daily, gentle);
   if (!cfg) return base;
   return {
     streak_mode: cfg.streak_mode === "weekly" ? "weekly" : "daily",
     count_tomes: cfg.count_tomes !== false,
     weekly_days_target: Math.max(1, Math.min(7, Number(cfg.weekly_days_target || 4))),
-    items: Array.isArray(cfg.items) && cfg.items.length > 0 ? cfg.items : base.items,
+    show_on_reading: cfg.show_on_reading !== false,
+    // Une liste vide est un choix (« aucun objectif ») : elle n'est jamais remplacée par les défauts
+    items: Array.isArray(cfg.items) ? cfg.items : base.items,
     challenges: Array.isArray(cfg.challenges) && cfg.challenges.length > 0 ? cfg.challenges : base.challenges
   };
 }
@@ -212,7 +217,7 @@ function loadLocalCache() {
       state.notes = parsed.notes || [];
       if (parsed.goals) {
         state.goals = {
-          annual_books: Number(parsed.goals.annual_books || 24),
+          annual_books: parsed.goals.gentle_defaults && !parsed.goals.config ? 12 : Number(parsed.goals.annual_books || 24),
           daily_minutes: Number(parsed.goals.daily_minutes || 30),
           gentle_defaults: Boolean(parsed.goals.gentle_defaults),
           config: normalizeGoalsConfig(parsed.goals)
@@ -873,7 +878,7 @@ window.syncFromServer = async function (manual = false) {
     if (data.goals) state.goalsChosen = Boolean(data.goals.config);
     if (data.goals) {
       state.goals = {
-        annual_books: Number(data.goals.annual_books || 24),
+        annual_books: data.goals.gentle_defaults && !data.goals.config ? 12 : Number(data.goals.annual_books || 24),
         daily_minutes: Number(data.goals.daily_minutes || 30),
         gentle_defaults: Boolean(data.goals.gentle_defaults),
         config: normalizeGoalsConfig(data.goals)
@@ -1546,7 +1551,7 @@ function getGoalsConfig() {
   if (!state.goals || !state.goals.config) {
     const gentle = Boolean(state.goals && state.goals.gentle_defaults);
     state.goals = {
-      annual_books: Number((state.goals && state.goals.annual_books) || 24),
+      annual_books: Number((state.goals && state.goals.annual_books) || (gentle ? 12 : 24)),
       daily_minutes: Number((state.goals && state.goals.daily_minutes) || 30),
       gentle_defaults: gentle,
       config: createDefaultGoalsConfig(
@@ -1841,13 +1846,26 @@ function computeCostPerHour(books, sessions) {
   };
 }
 
+/**
+ * Objectifs montrés sur l'écran Lecture (2 au plus) : les objectifs actifs épinglés. Un ancien réglage sans aucune
+ * épingle (`pinned` jamais défini) garde son repli sur les deux premiers. Les objectifs de temps (minutes, heures)
+ * attendent une première session chronométrée : pas de « 0/30 min » pour qui lit sans chrono.
+ */
+function readingBannerGoals(cfg, timed = hasTimedHistory()) {
+  const items = (cfg && cfg.items) || [];
+  const enabled = items.filter((it) => it && it.enabled);
+  const pinDefined = items.some((it) => it && typeof it.pinned === "boolean");
+  return (pinDefined ? enabled.filter((it) => it.pinned) : enabled)
+    .filter((it) => timed || !["minutes", "hours"].includes(it.metric))
+    .slice(0, 2);
+}
+window.readingBannerGoals = readingBannerGoals;
+
 function renderStreakGoalsBannerHtml(expanded = false) {
   const sg = computeReadingStreakAndGoals();
   const cfg = sg.config;
   const enabledItems = (cfg.items || []).filter((it) => it.enabled);
-  const shownItems = expanded
-    ? enabledItems
-    : (enabledItems.filter((it) => it.pinned).length > 0 ? enabledItems.filter((it) => it.pinned).slice(0, 2) : enabledItems.slice(0, 2));
+  const shownItems = expanded ? enabledItems : readingBannerGoals(cfg);
 
   const isWeekly = sg.streakMode === "weekly";
 
