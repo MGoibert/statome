@@ -8,12 +8,12 @@ after(async () => { await ctx.browser.close(); });
 
 const modalText = (page) => page.$eval("#modal-content", (el) => el.innerText);
 
-test("objectifs : niveau, modes Flamme et Cosy (plus de « Souple »), palier de série", async () => {
+test("objectifs : modes Flamme et Cosy (plus de « Souple »), jours par semaine en pastilles ; le niveau est dans Succès", async () => {
   const { page, errors } = ctx;
-  await page.evaluate(() => window.openGoalsModal("goals"));
+  await page.evaluate(() => { window.setGoalsStreakMode("daily"); });
   await wait(400);
   let text = await modalText(page);
-  assert.match(text, /NIV\./);
+  assert.doesNotMatch(text, /NIV\./, "le niveau quitte l'onglet Objectifs");
   assert.match(text, /Flamme/);
   assert.match(text, /Cosy/);
   assert.ok(!/Souple/.test(text), "l'ancien nom « Souple » ne doit plus apparaître");
@@ -24,13 +24,20 @@ test("objectifs : niveau, modes Flamme et Cosy (plus de « Souple »), palier de
   await wait(400);
   text = await modalText(page);
   assert.match(text, /semaine/);
-  assert.ok(await page.$("#goal-weekly-days"), "réglage des jours par semaine");
+  assert.equal((await page.$$(".goal-days-pills .pill")).length, 7, "jours par semaine : pastilles 1 à 7");
+  await page.evaluate(() => [...document.querySelectorAll(".goal-days-pills .pill")][4].click());
+  await wait(300);
+  assert.equal(await page.evaluate(() => window.getGoalsConfig().weekly_days_target), 5);
+  assert.equal(await page.$eval(".goal-days-pills .pill.active", (el) => el.textContent.trim()), "5");
   assert.match(text, /Cette semaine : \d+ \/ \d+ jours lus/);
   assert.equal(await page.$eval(".mode-card.mode-weekly", (el) => el.getAttribute("aria-pressed")), "true");
 
   await page.evaluate(() => window.setGoalsStreakMode("daily"));
   await wait(300);
   assert.equal(await page.$eval(".mode-card.mode-daily", (el) => el.getAttribute("aria-pressed")), "true");
+  await page.evaluate(() => window.openGoalsModal("achievements"));
+  await wait(300);
+  assert.match(await modalText(page), /NIV\./);
   assert.deepEqual(errors, []);
 });
 

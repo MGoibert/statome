@@ -133,3 +133,44 @@ test("bandeau compact : tient sur une ligne à 375 px ; écran zen sans bandeau,
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   assert.deepEqual(errors, []);
 });
+
+test("modale : objectifs actifs seulement, « Retirer » sans effacer, propositions puis « Avec le chrono », écran zen dans Préférences", async () => {
+  const { page, errors } = ctx;
+  await page.evaluate(async () => {
+    const c = window.getGoalsConfig();
+    c.show_on_reading = true;
+    c.items = [
+      { id: "g_year_books", enabled: true, pinned: true, metric: "books", period: "year", target: 12, label: "Livres cette année" },
+      { id: "g_daily_min", enabled: false, pinned: false, metric: "minutes", period: "day", target: 30, label: "Lecture quotidienne" },
+      { id: "g_custom_1", enabled: true, pinned: false, metric: "pages", period: "month", target: 400, label: "Pages par mois" }
+    ];
+    await window.saveGoalsConfigToServer(false);
+    window.openGoalsModal("goals");
+  });
+  await wait(300);
+  const text = await page.$eval("#modal-content", (el) => el.innerText);
+  assert.match(text, /Ma série de lecture[\s\S]*Mes objectifs[\s\S]*Ajouter un objectif[\s\S]*Préférences/);
+  assert.equal((await page.$$("#modal-content .goal-row-figures")).length, 2, "objectif inactif absent de la liste");
+  assert.match(text, /Dans Stats uniquement/);
+  // « Retirer » : désactivé et désépinglé, gardé dans la config
+  await page.evaluate(() => window.removeGoalItem(0));
+  await wait(200);
+  const after = await page.evaluate(() => window.getGoalsConfig().items[0]);
+  assert.deepEqual([after.id, after.enabled, after.pinned], ["g_year_books", false, false]);
+  // Propositions : douces d'abord, puis « Avec le chrono » ; un objectif personnalisé se supprime
+  await page.$eval(".goal-add-box", (d) => { d.open = true; });
+  const presets = await page.$eval(".goal-add-box", (el) => el.innerText);
+  assert.match(presets, /Livres cette année[\s\S]*Jours de lecture ce mois-ci[\s\S]*Avec le chrono[\s\S]*Minutes par jour/);
+  assert.match(await page.$eval("#modal-content", (el) => el.innerText), /Supprimer/);
+  // Plus aucun objectif : message apaisé
+  await page.evaluate(() => { window.deleteGoalItem(2); });
+  await wait(200);
+  assert.match(await page.$eval("#modal-content", (el) => el.innerText), /Aucun objectif actif/);
+  // Préférences : écran zen
+  await page.evaluate(() => window.setShowOnReading(false));
+  await wait(200);
+  assert.equal(await page.evaluate(() => window.getGoalsConfig().show_on_reading), false);
+  await page.evaluate(() => window.setShowOnReading(true));
+  await page.evaluate(() => window.closeModal());
+  assert.deepEqual(errors, []);
+});

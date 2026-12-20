@@ -2056,37 +2056,47 @@ window.openGoalsModal = function (tab = "goals") {
   const g = gamingSnapshot();
   const unlockedCount = g.achievements.filter((x) => x.unlocked).length;
 
+  const pinDefined = cfg.items.some((it) => it && typeof it.pinned === "boolean");
+  const timed = hasTimedHistory();
   const goalRow = (it, idx) => {
     const ev = evaluateGoalItem(it);
+    const custom = String(it.id || "").startsWith("g_custom_");
+    // Où l'objectif apparaît : sur Lecture, seulement dans Stats, ou après une première session chronométrée
+    const where = pinDefined && !it.pinned
+      ? `Dans Stats uniquement · <button type="button" class="link-btn" onclick="window.toggleGoalItem(${idx}, 'pinned', true)">Afficher sur Lecture</button>`
+      : (["minutes", "hours"].includes(it.metric) && !timed ? "Sur Lecture dès ta première session chronométrée" : "Sur l'écran Lecture");
     return `
-      <div class="goal-row ${it.enabled ? "" : "off"}">
+      <div class="goal-row">
         <div class="goal-row-top">
           <div class="goal-row-title">${escapeHtml(plainLabel(it.label))}</div>
-          <div class="goal-row-actions">
-            <button type="button" class="icon-btn ${it.pinned ? "on" : ""}" aria-pressed="${Boolean(it.pinned)}" aria-label="Afficher sur l'écran Lecture" title="Afficher sur l'écran Lecture" onclick="window.toggleGoalItem(${idx}, 'pinned', ${!it.pinned})">${icon("pin", { size: 17 })}</button>
-            <label class="switch" title="Activer cet objectif">
-              <input type="checkbox" ${it.enabled ? "checked" : ""} aria-label="Activer l'objectif ${escapeHtml(plainLabel(it.label))}" onchange="window.toggleGoalItem(${idx}, 'enabled', this.checked)" />
-              <span class="switch-track"></span>
-            </label>
-          </div>
+          ${custom
+            ? `<button type="button" class="link-btn danger" onclick="window.deleteGoalItem(${idx})">Supprimer</button>`
+            : `<button type="button" class="link-btn" onclick="window.removeGoalItem(${idx})">Retirer</button>`}
         </div>
         <div class="goal-row-progress">
           <div class="progress-track"><div class="progress-fill" style="width:${ev.pct}%;${ev.pct >= 100 ? "background:#10B981;" : ""}"></div></div>
           <div class="goal-row-figures">
             <b>${ev.current}</b> /
-            <input class="goal-target" type="number" min="1" max="100000" value="${it.target}" aria-label="Cible" onchange="window.updateGoalItemTarget(${idx}, this.value)" />
+            <input class="goal-target" type="number" min="1" max="100000" value="${it.target}" aria-label="Cible : ${escapeHtml(plainLabel(it.label))}" onchange="window.updateGoalItemTarget(${idx}, this.value)" />
             <span>${escapeHtml(ev.unit)}</span>
           </div>
         </div>
         <div class="goal-row-meta">
           <span>${escapeHtml(ev.periodLbl)}${ev.paceText ? ` · <span style="color:${ev.paceColor};">${ev.paceText}</span>` : ""}</span>
-          ${cfg.items.length > 1 ? `<button type="button" class="link-btn danger" onclick="window.deleteGoalItem(${idx})">Supprimer</button>` : ""}
         </div>
+        <div class="goal-row-where">${where}</div>
       </div>
     `;
   };
-
-  const goalsTabHtml = `
+  const activeRows = cfg.items.map((it, idx) => (it && it.enabled ? goalRow(it, idx) : "")).join("");
+  const isActive = (p) => cfg.items.some((x) => x.enabled && x.metric === p.metric && x.period === p.period);
+  const presetBtn = (p) => `<button type="button" class="goal-preset" onclick="window.addGoalPreset('${p.metric}', '${p.period}')">${icon("plus", { size: 14 })} ${escapeHtml(p.label)}</button>`;
+  const softPresets = GOAL_PRESETS.filter((p) => !p.chrono && !isActive(p));
+  const chronoPresets = GOAL_PRESETS.filter((p) => p.chrono && !isActive(p));
+  const weekDays = Math.max(1, Math.min(7, Number(cfg.weekly_days_target || 4)));
+  const sgv = g.sg;
+  const streakNow = isWeekly ? sgv.weeklyStreak : sgv.currentStreak;
+  const playerCardHtml = `
     <div class="player-card">
       <div class="player-level"><b>${g.level.level}</b><span>NIV.</span></div>
       <div class="player-info">
@@ -2094,12 +2104,13 @@ window.openGoalsModal = function (tab = "goals") {
         <div class="progress-track" style="height:9px;"><div class="progress-fill" style="width:${g.level.pct}%;"></div></div>
         <div class="player-xp">${g.level.into} / ${g.level.needed} XP${g.level.nextTitle !== g.level.title ? ` · prochain titre : ${escapeHtml(g.level.nextTitle)}` : ""}</div>
       </div>
-    </div>
+    </div>`;
 
+  const goalsTabHtml = `
     <div class="goal-section">
       <div class="goal-section-title">Ma série de lecture</div>
       <div class="mode-cards">
-        ${["daily", "weekly"].map((m) => {
+        ${["weekly", "daily"].map((m) => {
           const ml = G.MODE_LABELS[m];
           const on = (m === "weekly") === isWeekly;
           return `
@@ -2110,44 +2121,30 @@ window.openGoalsModal = function (tab = "goals") {
             </button>`;
         }).join("")}
       </div>
-      <div class="streak-card ${isWeekly ? "cosy" : "flame"}">
-        <div class="streak-emoji ${g.tier.value > 0 ? (isWeekly ? "moon-glow" : "flame-flicker") : ""}" aria-hidden="true">${g.tier.emoji}</div>
-        <div class="streak-body">
-          <div class="streak-value">${g.tier.value} <span>${isWeekly ? (g.tier.value > 1 ? "semaines" : "semaine") : (g.tier.value > 1 ? "jours" : "jour")} de suite</span></div>
-          <div class="streak-tier">${escapeHtml(g.tier.name)}</div>
-          ${g.tier.next
-            ? `<div class="progress-track" style="height:8px;margin-top:8px;"><div class="progress-fill" style="width:${g.tier.pct}%;"></div></div>
-               <div class="streak-next">Encore ${g.tier.remaining} ${isWeekly ? (g.tier.remaining > 1 ? "semaines" : "semaine") : (g.tier.remaining > 1 ? "jours" : "jour")} pour « ${escapeHtml(g.tier.next.name)} »</div>`
-            : `<div class="streak-next">Palier maximal atteint, bravo !</div>`}
-          ${isWeekly
-            ? `<div class="streak-next">Cette semaine : <b>${g.sg.thisWeekDays}</b> / ${g.sg.weeklyTarget} jours lus</div>`
-            : (g.sg.readToday ? `<div class="streak-next" style="color:#6EE7B7;">Flamme entretenue aujourd'hui</div>` : `<div class="streak-next" style="color:#FCD34D;">Lis un peu aujourd'hui pour entretenir la flamme</div>`)}
-        </div>
-      </div>
       ${isWeekly ? `
-        <div class="goal-help">
-          Une semaine est validée dès que tu lis
-          <input class="goal-target" type="number" id="goal-weekly-days" min="1" max="7" value="${cfg.weekly_days_target || 4}" aria-label="Jours par semaine" onchange="window.updateWeeklyDaysTarget(this.value)" />
-          jours sur 7.
-        </div>` : `<div class="goal-help">Un jour de lecture de plus et la flamme grandit. Tu as jusqu'à minuit.</div>`}
+        <div class="goal-help" style="margin-bottom:6px;">Jours de lecture par semaine pour la valider :</div>
+        <div class="goal-days-pills" role="group" aria-label="Jours de lecture par semaine">
+          ${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button type="button" class="pill ${n === weekDays ? "active" : ""}" aria-pressed="${n === weekDays}" onclick="window.updateWeeklyDaysTarget(${n}, true)">${n}</button>`).join("")}
+        </div>
+        <div class="goal-status">Cette semaine : <b>${sgv.thisWeekDays}</b> / ${sgv.weeklyTarget} jours lus · série de ${streakNow} semaine${streakNow > 1 ? "s" : ""}</div>
+      ` : `
+        <div class="goal-status"><b>${streakNow}</b> jour${streakNow > 1 ? "s" : ""} de suite · ${sgv.readToday ? "lu aujourd'hui" : "pas encore lu aujourd'hui"}</div>
+      `}
     </div>
 
     <div class="goal-section">
-      <div class="goal-section-title">Mes objectifs <span class="goal-hint">${icon("pin", { size: 13 })} = visible sur l'écran Lecture</span></div>
-      ${cfg.items.map(goalRow).join("")}
-      <div class="goal-row" style="margin-top:6px;">
-        <div class="goal-row-top">
-          <div class="goal-row-title">Les tomes de manga / BD comptent dans l'objectif de livres</div>
-          <label class="switch" title="Compter chaque tome">
-            <input type="checkbox" ${cfg.count_tomes !== false ? "checked" : ""} aria-label="Les tomes de manga et BD comptent dans l'objectif de livres" onchange="window.setCountTomes(this.checked)" />
-            <span class="switch-track"></span>
-          </label>
-        </div>
-        <div class="goal-row-meta"><span>${cfg.count_tomes !== false ? "Chaque tome terminé compte pour un livre (et pour les quêtes)." : "Seules les séries entières comptent : les tomes ne remplissent plus l'objectif."}</span></div>
-      </div>
+      <div class="goal-section-title">Mes objectifs</div>
+      ${activeRows || `<div class="goal-empty">Aucun objectif actif. Tu lis librement, à ton rythme.</div>`}
+    </div>
 
-      <details class="add-volume-box" style="margin-top:10px;">
-        <summary>Ajouter un objectif</summary>
+    <details class="add-volume-box goal-add-box">
+      <summary>Ajouter un objectif</summary>
+      ${softPresets.length > 0 ? `<div class="goal-presets">${softPresets.map(presetBtn).join("")}</div>` : ""}
+      ${chronoPresets.length > 0 ? `
+        <div class="goal-presets-title">Avec le chrono</div>
+        <div class="goal-presets">${chronoPresets.map(presetBtn).join("")}</div>` : ""}
+      <details class="goal-custom">
+        <summary>Personnalisé</summary>
         <div class="goal-add">
           <select id="new-goal-metric" aria-label="Mesure">
             <option value="books">Livres</option>
@@ -2166,7 +2163,31 @@ window.openGoalsModal = function (tab = "goals") {
         </div>
         <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="window.addCustomGoalItem()">${icon("plus", { size: 16 })} Ajouter</button>
       </details>
-    </div>
+    </details>
+
+    <details class="add-volume-box goal-prefs">
+      <summary>Préférences</summary>
+      <div class="goal-row">
+        <div class="goal-row-top">
+          <div class="goal-row-title">Afficher la série et les objectifs sur l'écran Lecture</div>
+          <label class="switch" title="Afficher sur l'écran Lecture">
+            <input type="checkbox" ${cfg.show_on_reading !== false ? "checked" : ""} aria-label="Afficher la série et les objectifs sur l'écran Lecture" onchange="window.setShowOnReading(this.checked)" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        <div class="goal-row-meta"><span>${cfg.show_on_reading !== false ? "Une ligne discrète en haut de l'écran Lecture." : "Écran Lecture épuré : un lien « Objectifs & série » sous tes actions."}</span></div>
+      </div>
+      <div class="goal-row">
+        <div class="goal-row-top">
+          <div class="goal-row-title">Les tomes de manga / BD comptent dans l'objectif de livres</div>
+          <label class="switch" title="Compter chaque tome">
+            <input type="checkbox" ${cfg.count_tomes !== false ? "checked" : ""} aria-label="Les tomes de manga et BD comptent dans l'objectif de livres" onchange="window.setCountTomes(this.checked)" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        <div class="goal-row-meta"><span>${cfg.count_tomes !== false ? "Chaque tome terminé compte pour un livre (et pour les quêtes)." : "Seules les séries entières comptent : les tomes ne remplissent plus l'objectif."}</span></div>
+      </div>
+    </details>
   `;
 
   const mq = g.quests;
@@ -2219,6 +2240,7 @@ window.openGoalsModal = function (tab = "goals") {
   `;
 
   const achievementsTabHtml = `
+    ${playerCardHtml}
     <div class="goal-help" style="margin-bottom:10px;"><b>${unlockedCount}</b> succès débloqués sur ${g.achievements.length}. Ils se débloquent tout seuls en lisant.</div>
     <div class="badge-grid">
       ${[...g.achievements].sort((x, y) => Number(y.unlocked) - Number(x.unlocked)).map((a) => `
@@ -2262,10 +2284,27 @@ window.setGoalsStreakMode = function (mode) {
   window.openGoalsModal("goals");
 };
 
-window.updateWeeklyDaysTarget = function (val) {
+window.updateWeeklyDaysTarget = function (val, reopen = false) {
   const cfg = getGoalsConfig();
   cfg.weekly_days_target = Math.max(1, Math.min(7, Number(val || 4)));
   window.saveGoalsConfigToServer(false);
+  if (reopen) window.openGoalsModal("goals");
+};
+
+/** « Retirer » : l'objectif quitte la liste et l'écran Lecture, sans être effacé (un preset le réactive tel quel). */
+window.removeGoalItem = function (idx) {
+  const cfg = getGoalsConfig();
+  if (cfg.items[idx]) Object.assign(cfg.items[idx], { enabled: false, pinned: false });
+  window.saveGoalsConfigToServer(false);
+  window.openGoalsModal("goals");
+};
+
+/** Préférence « écran Lecture » : bandeau compact (vrai) ou écran zen sans série ni objectifs (faux). */
+window.setShowOnReading = function (checked) {
+  const cfg = getGoalsConfig();
+  cfg.show_on_reading = Boolean(checked);
+  window.saveGoalsConfigToServer(false);
+  window.openGoalsModal("goals");
 };
 
 window.toggleGoalItem = function (idx, field, val) {
