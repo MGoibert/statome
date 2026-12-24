@@ -1032,6 +1032,8 @@ function renderLibraryResultsOnly() {
     })
     .join("");
 
+  // Livres affichés (filtres, recherche et ordre compris) : c'est ce que le bouton « Partager » propose
+  state.libShareIds = filtered.map((b) => b.id);
   const showPickerHint = ["Tous", "À lire"].includes(state.libFilter);
   // La PAL du mois est un sous-ensemble de « À lire » : simple pastille dans cette vue, seulement s'il y en a une
   const palCount = state.books.filter((b) => normalizeBookStatus(b.status) === "Bibliothèque" && b.pal_month === curMonth).length;
@@ -1041,6 +1043,7 @@ function renderLibraryResultsOnly() {
   resultsEl.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
       <span style="font-size:0.85rem;color:var(--muted);"><b>${filtered.length}</b> livre(s)</span>
+      ${filtered.length > 0 ? `<button type="button" class="btn lib-share-btn" onclick="window.openLibraryShare()">${icon("share", { size: 14 })} Partager</button>` : ""}
       ${palToggle}
       ${showPickerHint ? `<button class="btn" style="padding:5px 10px;font-size:0.75rem;color:var(--primary-light);border-color:rgba(129,140,248,0.4);" onclick="window.openPalPickerModal(true)">🎲 Que lire maintenant ?</button>` : ""}
     </div>

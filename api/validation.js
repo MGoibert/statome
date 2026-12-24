@@ -64,7 +64,8 @@ export const BOOK_FIELD_RULES = {
   magazine_ref_number: INT(0, 1e7),
   volumes_published: INT(1, 2000),
   volumes_published_manual: INT(1, 2000),
-  volumes_checked_at: DATE
+  volumes_checked_at: DATE,
+  wish_priority: INT(1, 3)
 };
 
 /** Jour réel du calendrier ? (« 2026-02-31 » est refusé) */

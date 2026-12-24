@@ -289,7 +289,8 @@ export function normalizeBook(row) {
     magazine_ref_number: row.magazine_ref_number ? Number(row.magazine_ref_number) : null,
     volumes_published: row.volumes_published ? Number(row.volumes_published) : null,
     volumes_published_manual: row.volumes_published_manual ? Number(row.volumes_published_manual) : null,
-    volumes_checked_at: row.volumes_checked_at ? String(row.volumes_checked_at).slice(0, 10) : null
+    volumes_checked_at: row.volumes_checked_at ? String(row.volumes_checked_at).slice(0, 10) : null,
+    wish_priority: row.wish_priority ? Number(row.wish_priority) : null
   };
 }
 

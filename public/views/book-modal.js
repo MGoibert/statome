@@ -507,6 +507,15 @@ window.openBookDetailModal = function (bookId, subTab = "info", pushModal = fals
           `) : ""}
         </div>
 
+        ${normStatus === "Wishlist" ? `
+          <div style="margin-top:9px;">
+            <label for="m-wish-priority" style="margin-top:0;font-size:0.75rem;">Priorité dans ma wishlist</label>
+            <select id="m-wish-priority" onchange="window.setWishPriority(${book.id}, this.value)">
+              ${[[1, "Haute"], [2, "Normale"], [3, "Basse"]].map(([v, l]) => `<option value="${v}" ${window.STATOME_SHARE.priorityOf(book) === v ? "selected" : ""}>${l}</option>`).join("")}
+            </select>
+          </div>
+        ` : ""}
+
         ${normStatus === "Bibliothèque" && !isMagBook ? `
           <button class="btn btn-success" style="width:100%;margin-top:9px;padding:9px;font-size:0.83rem;" onclick="window.startPickedBook(${book.id})">
             ▶️ Commencer cette lecture maintenant

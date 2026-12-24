@@ -344,6 +344,14 @@ export const MIGRATIONS = [
       // Les lectures sans durée de la version précédente étaient toutes à une heure fictive (midi)
       "UPDATE reading_sessions SET time_unknown = TRUE WHERE duration_minutes = 0"
     ]
+  },
+  {
+    version: 15,
+    name: "wishlist_priority",
+    statements: [
+      // Priorité d'un livre de la wishlist : 1 = haute, 3 = basse, vide = normale
+      "ALTER TABLE books ADD COLUMN IF NOT EXISTS wish_priority SMALLINT"
+    ]
   }
 ];
 

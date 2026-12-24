@@ -815,7 +815,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       "rating_world", "rating_writing", "rating_plot", "final_review",
       "read_history", "loaned_to", "loaned_at",
       "magazine_frequency", "magazine_last_release_date", "magazine_ref_number",
-      "volumes_published", "volumes_published_manual", "volumes_checked_at",
+      "volumes_published", "volumes_published_manual", "volumes_checked_at", "wish_priority",
       "genres", "tags", "fantasy_subgenre"
     ];
 
@@ -900,7 +900,7 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       "rating_global", "rating_pacing", "rating_chars", "rating_world", "rating_writing", "rating_plot", "final_review",
       "read_history", "loaned_to", "loaned_at", "audio_duration_minutes", "audio_current_minutes",
       "magazine_frequency", "magazine_last_release_date", "magazine_ref_number", "popularity_count", "popularity_source",
-      "volumes_published", "volumes_published_manual", "volumes_checked_at"
+      "volumes_published", "volumes_published_manual", "volumes_checked_at", "wish_priority"
     ];
     const toRow = (b) => [
       userId, text(b.isbn, 20), text(b.title, 500) || "Sans titre", text(b.series_name, 300), num(b.series_volume),
@@ -916,7 +916,8 @@ async function routeApiRequest({ query = {}, headers = {}, body = {}, env = {}, 
       text(b.loaned_to, 200), date(b.loaned_at), num(b.audio_duration_minutes), num(b.audio_current_minutes) || 0,
       text(b.magazine_frequency, 30), text(b.magazine_last_release_date, 10), num(b.magazine_ref_number),
       num(b.popularity_count), text(b.popularity_source, 60),
-      num(b.volumes_published), num(b.volumes_published_manual), date(b.volumes_checked_at)
+      num(b.volumes_published), num(b.volumes_published_manual), date(b.volumes_checked_at),
+      [1, 3].includes(num(b.wish_priority)) ? num(b.wish_priority) : null
     ];
 
     // 1. Livres (par lots), en mémorisant la correspondance ancien id → nouvel id
