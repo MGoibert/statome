@@ -2642,8 +2642,10 @@ html:not(.no-landing) #account-btn { display: none !important; }
 .share-row-text b { font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-row-text span { font-size: 0.74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-prio { flex: none; min-height: 32px; min-width: 70px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 0.74rem; font-weight: 700; cursor: pointer; }
-.share-prio-1 { color: #fdba74; border-color: rgba(251, 146, 60, 0.55); background: rgba(251, 146, 60, 0.12); }
-.share-prio-3 { color: #94a3b8; }
+/* Haute : orange ; normale : bleu ; basse : violet pâle. Trois teintes bien distinctes, lisibles sur fond sombre */
+.share-prio-1 { color: #fdba74; border-color: rgba(251, 146, 60, 0.6); background: rgba(251, 146, 60, 0.14); }
+.share-prio-2 { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.12); }
+.share-prio-3 { color: #c4b5fd; border-color: rgba(167, 139, 250, 0.55); background: rgba(167, 139, 250, 0.13); }
 .share-options { margin-top: 10px; }
 .share-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
 .share-actions .btn { flex: 1 1 0; min-width: 96px; justify-content: center; display: inline-flex; align-items: center; gap: 6px; padding: 11px 10px; }
